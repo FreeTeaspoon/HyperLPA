@@ -157,6 +157,7 @@ import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavMotion
 import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
@@ -359,7 +360,7 @@ fun HyperLpaApp(
                     onContinue = viewModel::downloadProfile,
                 )
             }
-            entry<AppRoute.ScanQrCode>(swipeDismiss = swipeBackDirection) {
+            entry<AppRoute.ScanQrCode>(transition = ScannerTransition, swipeDismiss = swipeBackDirection) {
                 val resources = LocalResources.current
                 ScanQrCodeScreen(
                     active = backStack.lastOrNull() == AppRoute.ScanQrCode,
@@ -1070,6 +1071,12 @@ internal fun OnNavEntrySettled(key: Any?, onSettled: () -> Unit) {
         snapshotFlow { !motion.isRunning && motion.relativeDepth == 0f }.first { it }
         currentOnSettled()
     }
+}
+
+// Keep the page behind Download Profile composed through the camera round trip.
+// Rebuilding it at the end of Back otherwise stalls the last frame of the slide.
+private object ScannerTransition : NavTransition by NavTransitions.MiuixDefault {
+    override val opaqueDepth = 2f
 }
 
 // No motion, no dim and a zero-length settle, so a stack correction never shows as a transition.

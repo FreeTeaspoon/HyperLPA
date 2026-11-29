@@ -12,6 +12,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.hardware.display.DisplayManager
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -40,7 +41,8 @@ internal class QrCameraPreview(context: Context) : TextureView(context), Texture
     private var active = false
     private var session: QrSession? = null
     private var previewSize: Size? = null
-    private var rotationDegrees = 0
+    private var sensorDegrees = 0
+    @Volatile private var displayDegrees = 0
     private var firstFrame = true
     @Volatile private var scanEnabled = false
 
@@ -88,14 +90,8 @@ internal class QrCameraPreview(context: Context) : TextureView(context), Texture
     private fun startIfReady() {
         if (!hostStarted || !active || session != null || !isAvailable) return
         val texture = surfaceTexture ?: return
-        val displayDegrees = when (display?.rotation) {
-            Surface.ROTATION_90 -> 90
-            Surface.ROTATION_180 -> 180
-            Surface.ROTATION_270 -> 270
-            else -> 0
-        }
         firstFrame = true
-        session = QrSession(texture, displayDegrees, scanEnabled).also { it.start() }
+        session = QrSession(texture, scanEnabled).also { it.start() }
     }
 
     private fun stop() {
@@ -105,17 +101,52 @@ internal class QrCameraPreview(context: Context) : TextureView(context), Texture
         onTorchChanged(null)
     }
 
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == display?.displayId) updateDisplayRotation()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateDisplayRotation()
+        context.getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, main)
+    }
+
+    override fun onDetachedFromWindow() {
+        context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        super.onDetachedFromWindow()
+    }
+
+    private fun updateDisplayRotation() {
+        val degrees = when (display?.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        if (displayDegrees != degrees) {
+            displayDegrees = degrees
+            updateTransform()
+        }
+    }
+
     private fun updateTransform() {
         val source = previewSize ?: return
         if (width == 0 || height == 0) return
-        val sideways = rotationDegrees % 180 != 0
-        val rotatedWidth = if (sideways) source.height else source.width
-        val rotatedHeight = if (sideways) source.width else source.height
+        // Camera2 already orients the TextureView producer buffer to the natural display.
+        val naturalWidth = if (sensorDegrees % 180 == 0) source.width else source.height
+        val naturalHeight = if (sensorDegrees % 180 == 0) source.height else source.width
+        val sideways = displayDegrees % 180 != 0
+        val rotatedWidth = if (sideways) naturalHeight else naturalWidth
+        val rotatedHeight = if (sideways) naturalWidth else naturalHeight
         val scale = maxOf(width.toFloat() / rotatedWidth, height.toFloat() / rotatedHeight)
         setTransform(Matrix().apply {
             setTranslate(-width / 2f, -height / 2f)
-            postScale(source.width.toFloat() / width, source.height.toFloat() / height)
-            postRotate(rotationDegrees.toFloat())
+            postScale(naturalWidth.toFloat() / width, naturalHeight.toFloat() / height)
+            postRotate(-displayDegrees.toFloat())
             postScale(scale, scale)
             postTranslate(width / 2f, height / 2f)
         })
@@ -123,7 +154,6 @@ internal class QrCameraPreview(context: Context) : TextureView(context), Texture
 
     private inner class QrSession(
         private val texture: SurfaceTexture,
-        private val displayDegrees: Int,
         private var analysing: Boolean,
     ) {
         private var device: CameraDevice? = null
@@ -157,16 +187,15 @@ internal class QrCameraPreview(context: Context) : TextureView(context), Texture
                     val outputs = checkNotNull(characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
                     val preview = chooseSize(outputs.getOutputSizes(SurfaceTexture::class.java), 960, 720)
                     val analysis = chooseSize(outputs.getOutputSizes(ImageFormat.YUV_420_888), 640, 480)
-                    val rotation = ((characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) -
-                        displayDegrees + 360) % 360
+                    val sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
                     canFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                     texture.setDefaultBufferSize(preview.width, preview.height)
                     previewSurface = Surface(texture)
                     analysisReader = ImageReader.newInstance(analysis.width, analysis.height, ImageFormat.YUV_420_888, 3)
-                        .apply { setOnImageAvailableListener({ analyse(it, rotation) }, worker) }
+                        .apply { setOnImageAvailableListener({ analyse(it, (sensorOrientation - displayDegrees + 360) % 360) }, worker) }
                     onMain {
                         previewSize = preview
-                        rotationDegrees = rotation
+                        sensorDegrees = sensorOrientation
                         updateTransform()
                     }
                     manager.openCamera(cameraId, workerExecutor, object : CameraDevice.StateCallback() {

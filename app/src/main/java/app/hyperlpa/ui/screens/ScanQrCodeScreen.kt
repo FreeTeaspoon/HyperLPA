@@ -97,6 +97,24 @@ fun ScanQrCodeScreen(
     val currentOnResult by rememberUpdatedState(onResult)
     val preview = if (granted && !cameraFailed) remember(context) { QrCameraPreview(context) } else null
     if (preview != null) {
+        // Camera activation can make Android switch refresh rates halfway through a slide.
+        // Keep the window's current display mode until the leaving preview is disposed.
+        DisposableEffect(activity) {
+            val window = activity?.window
+            val mode = activity?.display?.mode
+            if (window != null && mode != null && mode.refreshRate > 60f &&
+                window.attributes.preferredDisplayModeId == 0
+            ) {
+                window.attributes = window.attributes.apply { preferredDisplayModeId = mode.modeId }
+                onDispose {
+                    if (window.attributes.preferredDisplayModeId == mode.modeId) {
+                        window.attributes = window.attributes.apply { preferredDisplayModeId = 0 }
+                    }
+                }
+            } else {
+                onDispose {}
+            }
+        }
         DisposableEffect(preview, hostOwner, entryOwner) {
             preview.onTorchChanged = { torchOn = it }
             preview.onCameraError = { cameraFailed = true }
