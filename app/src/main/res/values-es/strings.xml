@@ -270,10 +270,6 @@
     <string name="appearance_predictive_back_summary">Muestra una vista previa de la pantalla anterior al deslizar para volver</string>
     <string name="appearance_interface_scale">Escala de la interfaz</string>
     <string name="appearance_interface_scale_summary">Ajusta la escala de toda la interfaz (80–110 %)</string>
-    <string name="appearance_floating_bottom_bar">Barra de navegación flotante</string>
-    <string name="appearance_floating_bottom_bar_summary">Utilice una barra de navegación inferior flotante en los teléfonos</string>
-    <string name="appearance_floating_bar_style">Estilo de la barra de navegación flotante</string>
-    <string name="appearance_bar_style_ios">Estilo iOS (Liquid Glass)</string>
     <string name="appearance_bottom_bar_options">Opciones de la barra inferior</string>
     <string name="appearance_bar_icons_text">Icono y texto</string>
     <string name="profile_display_layout_section">Distribución</string>
@@ -1100,7 +1096,6 @@
     <string name="appearance_palette_neutral">Neutra (Neutral)</string>
     <string name="appearance_palette_vibrant">Viva (Vibrant)</string>
     <string name="appearance_palette_expressive">Expresiva (Expressive)</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
     <string name="onboarding_sample_personal_tag">Personal</string>
     <string name="notification_history_status_failed">Fallido</string>
     <string name="notification_history_failure_exception">Error</string>

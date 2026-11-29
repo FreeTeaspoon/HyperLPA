@@ -32,9 +32,7 @@ import app.hyperlpa.data.metadata.normalizeEuiccEid
 import app.hyperlpa.data.metadata.providerIconKey
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.AppSettingsStore
-import app.hyperlpa.data.settings.FloatingBottomBarStyle
 import app.hyperlpa.data.settings.NavigationLabels
-import app.hyperlpa.data.settings.NavigationStyle
 import app.hyperlpa.data.settings.ProfileLayout
 import app.hyperlpa.data.settings.PhoneFormatStrategy
 import app.hyperlpa.data.settings.ProfileNameRedactionMode
@@ -1439,9 +1437,6 @@ class HyperLpaViewModel(
     fun setBlurEnabled(value: Boolean) = launch { settingsStore.setBlurEnabled(value) }
     fun setPredictiveBack(value: Boolean) = launch { settingsStore.setPredictiveBack(value) }
     fun setDensityScale(value: Float) = launch { settingsStore.setDensityScale(value) }
-    fun setNavigationStyle(value: NavigationStyle) = launch { settingsStore.setNavigationStyle(value) }
-    fun setFloatingBottomBarStyle(value: FloatingBottomBarStyle) =
-        launch { settingsStore.setFloatingBottomBarStyle(value) }
     fun setNavigationLabels(value: NavigationLabels) = launch { settingsStore.setNavigationLabels(value) }
     fun setProfileLayout(value: ProfileLayout) = launch { settingsStore.setProfileLayout(value) }
     fun setProfileSort(value: ProfileSort) = launch { settingsStore.setProfileSort(value) }

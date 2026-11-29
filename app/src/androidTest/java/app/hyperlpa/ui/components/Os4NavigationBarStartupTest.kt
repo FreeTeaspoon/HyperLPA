@@ -2,7 +2,12 @@ package app.hyperlpa.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import top.yukonga.miuix.kmp.basic.Badge
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -31,6 +36,29 @@ class Os4NavigationBarStartupTest {
     @Test fun solidBarDrawsSelectionOnFirstFrame() = checkFirstDraw(blur = false)
 
     @Test fun glassBarDrawsSelectionOnFirstFrame() = checkFirstDraw(blur = true)
+
+    @Test fun inboxBadgeAppearsAndClearsOnTheFloatingBar() {
+        val hasNewArrivals = mutableStateOf(true)
+        compose.setContent {
+            HyperLpaTheme(AppSettings(blurEnabled = false)) {
+                GlassNavigationBar(
+                    items = listOf(
+                        GlassNavigationItem(MiuixIcons.BankCards, "Profiles"),
+                        GlassNavigationItem(MiuixIcons.BankCards, "Inbox", badge = {
+                            if (hasNewArrivals.value) Badge(Modifier.testTag("inbox-badge"))
+                        }),
+                    ),
+                    selectedIndex = 0,
+                    onSelect = {},
+                    backdrop = null,
+                )
+            }
+        }
+        val badge = compose.onNodeWithTag("inbox-badge", useUnmergedTree = true)
+        badge.assertIsDisplayed()
+        compose.runOnIdle { hasNewArrivals.value = false }
+        badge.assertDoesNotExist()
+    }
 
     private fun checkFirstDraw(blur: Boolean) {
         assumeTrue(!blur || (isRenderEffectSupported() && isRuntimeShaderSupported()))

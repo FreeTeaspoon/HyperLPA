@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026, compose-miuix-ui contributors
+     SPDX-License-Identifier: Apache-2.0
+     Miuix Ok symbol at its regular weight, from revision 302bd32e. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1330"
+    android:viewportHeight="1330">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M1155,303Q1162,294 1160.5,283Q1159,272 1150,265L1122,242Q1113,235 1102,236.5Q1091,238 1084,247L532,956Q530,959 527,959Q524,959 522,956L241,602Q234,594 223,592.5Q212,591 203,598L175,621Q166,628 164.5,639Q163,650 170,658L486,1054Q496,1067 510.5,1072Q525,1077 539.5,1073Q554,1069 563,1057Z" />
+</vector>

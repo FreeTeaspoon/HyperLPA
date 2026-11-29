@@ -60,18 +60,6 @@ enum class ThemePalette {
 }
 
 @Serializable
-enum class NavigationStyle {
-    STANDARD,
-    FLOATING,
-}
-
-@Serializable
-enum class FloatingBottomBarStyle {
-    MIUIX,
-    IOS_LIKE,
-}
-
-@Serializable
 enum class NavigationLabels {
     ICON_AND_TEXT,
     ICON_ONLY,
@@ -135,8 +123,6 @@ data class AppSettings(
     val blurEnabled: Boolean = true,
     val predictiveBack: Boolean = false,
     val densityScale: Float = DEFAULT_INTERFACE_SCALE,
-    val navigationStyle: NavigationStyle = NavigationStyle.STANDARD,
-    val floatingBottomBarStyle: FloatingBottomBarStyle = FloatingBottomBarStyle.MIUIX,
     val navigationLabels: NavigationLabels = NavigationLabels.ICON_AND_TEXT,
     val profileLayout: ProfileLayout = ProfileLayout.LIST,
     val profileSort: ProfileSort = ProfileSort.SLOT_ORDER,
@@ -235,9 +221,6 @@ class AppSettingsStore(context: Context) {
     suspend fun setBlurEnabled(value: Boolean) = set(Keys.BlurEnabled, value)
     suspend fun setPredictiveBack(value: Boolean) = set(Keys.PredictiveBack, value)
     suspend fun setDensityScale(value: Float) = set(Keys.DensityScale, normalizedInterfaceScale(value))
-    suspend fun setNavigationStyle(value: NavigationStyle) = set(Keys.NavigationStyle, value.name)
-    suspend fun setFloatingBottomBarStyle(value: FloatingBottomBarStyle) =
-        set(Keys.FloatingBottomBarStyle, value.name)
     suspend fun setNavigationLabels(value: NavigationLabels) = set(Keys.NavigationLabels, value.name)
     suspend fun setProfileLayout(value: ProfileLayout) = set(Keys.ProfileLayout, value.name)
     suspend fun setProfileSort(value: ProfileSort) = set(Keys.ProfileSort, value.name)
@@ -392,8 +375,6 @@ class AppSettingsStore(context: Context) {
         this[Keys.BlurEnabled] = settings.blurEnabled
         this[Keys.PredictiveBack] = settings.predictiveBack
         this[Keys.DensityScale] = normalizedInterfaceScale(settings.densityScale)
-        this[Keys.NavigationStyle] = settings.navigationStyle.name
-        this[Keys.FloatingBottomBarStyle] = settings.floatingBottomBarStyle.name
         this[Keys.NavigationLabels] = settings.navigationLabels.name
         this[Keys.ProfileLayout] = settings.profileLayout.name
         this[Keys.ProfileSort] = settings.profileSort.name
@@ -503,11 +484,6 @@ class AppSettingsStore(context: Context) {
         predictiveBack = preferences[Keys.PredictiveBack] ?: false,
         densityScale = normalizedInterfaceScale(
             preferences[Keys.DensityScale] ?: DEFAULT_INTERFACE_SCALE,
-        ),
-        navigationStyle = preferences.enum(Keys.NavigationStyle, NavigationStyle.STANDARD),
-        floatingBottomBarStyle = preferences.enum(
-            Keys.FloatingBottomBarStyle,
-            FloatingBottomBarStyle.MIUIX,
         ),
         navigationLabels = preferences.enum(Keys.NavigationLabels, NavigationLabels.ICON_AND_TEXT),
         profileLayout = preferences.enum(Keys.ProfileLayout, ProfileLayout.LIST),
@@ -619,8 +595,6 @@ class AppSettingsStore(context: Context) {
         val BlurEnabled = booleanPreferencesKey("blur_enabled")
         val PredictiveBack = booleanPreferencesKey("predictive_back")
         val DensityScale = floatPreferencesKey("density_scale")
-        val NavigationStyle = stringPreferencesKey("navigation_style")
-        val FloatingBottomBarStyle = stringPreferencesKey("floating_bottom_bar_style")
         val NavigationLabels = stringPreferencesKey("navigation_labels")
         val ProfileLayout = stringPreferencesKey("profile_layout")
         val ProfileSort = stringPreferencesKey("profile_sort")

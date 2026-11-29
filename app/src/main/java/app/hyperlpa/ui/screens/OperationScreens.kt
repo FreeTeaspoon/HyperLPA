@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -165,6 +168,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.basic.IconButton as PlainIconButton
+import app.hyperlpa.ui.components.LocalDialogBackdrop
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -213,7 +220,6 @@ fun ProfileDetailsScreen(
     var deleteStep by remember(profile?.iccid) { mutableStateOf<DeleteProfileStep?>(null) }
     var showClearReminder by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
-    var editableTags by remember(profile?.tags) { mutableStateOf(profile?.tags.orEmpty()) }
     var showReminder by remember { mutableStateOf(false) }
     var showCustomReminderDatePicker by rememberSaveable { mutableStateOf(false) }
     var pendingCustomReminderDate by rememberSaveable { mutableStateOf<String?>(null) }
@@ -324,7 +330,6 @@ fun ProfileDetailsScreen(
         else -> stringResource(R.string.reader_loading)
     }
     val openTagsEditor: () -> Unit = {
-        editableTags = profile?.tags.orEmpty()
         showTags = true
     }
     val openReminderEditor: () -> Unit = {
@@ -618,57 +623,52 @@ fun ProfileDetailsScreen(
         )
     }
 
-    OverlayBottomSheet(
+    ProfileTagsSheet(
         show = showTags,
         title = stringResource(R.string.profile_tags_title),
-        onDismissRequest = { showTags = false },
-    ) {
-        ProfileTagsEditor(
-            tags = editableTags,
-            suggestedTags = suggestedTags,
-            onTagsChange = { editableTags = it },
-            onCancel = { showTags = false },
-            onSave = { tags ->
-                onSetTags(tags)
-                showTags = false
-            },
-        )
-    }
+        initialTags = profile?.tags.orEmpty(),
+        suggestedTags = suggestedTags,
+        onCancel = { showTags = false },
+        onSave = { tags ->
+            onSetTags(tags)
+            showTags = false
+        },
+    )
 
+    val reminderScroll = rememberScrollState()
     OverlayBottomSheet(
+        scrollOffset = { reminderScroll.value.toFloat() },
         show = showReminder,
         title = stringResource(R.string.profile_reminder_title_sheet),
         onDismissRequest = { showReminder = false },
-    ) {
-        Column {
-            ReminderOption(
+    ) { padding ->
+        Column(Modifier.verticalScroll(reminderScroll).padding(padding)) {
+            SheetOption(
                 stringResource(R.string.reminder_week),
-                stringResource(R.string.reminder_week_summary),
+                reminderToday.plusDays(7).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
             ) {
                 setReminder(reminderToday.plusDays(7).toReminderInstant(reminderZone))
             }
-            ReminderOption(
+            SheetOption(
                 stringResource(R.string.reminder_month),
-                stringResource(R.string.reminder_month_summary),
+                reminderToday.plusDays(30).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
             ) {
                 setReminder(reminderToday.plusDays(30).toReminderInstant(reminderZone))
             }
-            ReminderOption(
-                stringResource(R.string.reminder_custom),
-                stringResource(R.string.reminder_custom_summary),
+            SheetOption(
+                stringResource(R.string.reminder_choose_date),
             ) {
                 if (showReminder) {
                     showReminder = false
                     showCustomReminderDatePicker = true
                 }
             }
-            ReminderOption(
-                stringResource(R.string.reminder_clear),
-                profile?.reminderAt?.formatReminderDate() ?: stringResource(R.string.profile_no_reminder),
-            ) {
-                if (showReminder) {
-                    showReminder = false
-                    showClearReminder = true
+            profile?.reminderAt?.let { saved ->
+                SheetOption(stringResource(R.string.reminder_clear), saved.formatReminderDate(), destructive = true) {
+                    if (showReminder) {
+                        showReminder = false
+                        showClearReminder = true
+                    }
                 }
             }
             BottomSheetFooterSpacer()
@@ -695,86 +695,91 @@ fun ProfileDetailsScreen(
         },
     )
 
+    val iconOptionsScroll = rememberScrollState()
     OverlayBottomSheet(
+        scrollOffset = { iconOptionsScroll.value.toFloat() },
         show = showIconOptions,
         title = stringResource(R.string.profile_custom_icon),
         onDismissRequest = { showIconOptions = false },
-    ) {
-        Column {
-            ReminderOption(
-                stringResource(R.string.profile_icon_choose_profile),
-                stringResource(R.string.profile_icon_choose_profile_summary),
-            ) {
-                if (showIconOptions) {
-                    pickForProvider = false
-                    showIconOptions = false
-                    runCatching { pickIcon.launch("image/*") }
-                        .onFailure { showSnackbar(filePickerUnavailable, SnackbarDuration.Long) }
-                }
-            }
-            if (canShareByProvider) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_choose_provider, providerLabel),
-                    stringResource(R.string.profile_icon_choose_provider_summary),
+    ) { padding ->
+        Column(Modifier.verticalScroll(iconOptionsScroll).padding(padding)) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                SheetOption(
+                    stringResource(R.string.profile_icon_choose_profile),
                 ) {
                     if (showIconOptions) {
-                        pickForProvider = true
+                        pickForProvider = false
                         showIconOptions = false
-                        runCatching { pickIcon.launch("image/*") }.onFailure {
-                            pickForProvider = false
-                            showSnackbar(filePickerUnavailable, SnackbarDuration.Long)
+                        runCatching { pickIcon.launch("image/*") }
+                            .onFailure { showSnackbar(filePickerUnavailable, SnackbarDuration.Long) }
+                    }
+                }
+                if (hasProviderIcon && isProviderIconHidden) {
+                    SheetOption(
+                        stringResource(R.string.profile_icon_restore_profile),
+                    ) {
+                        onSetProviderIconHidden(false, reportIconUpdateResult)
+                        showIconOptions = false
+                    }
+                }
+                if (hasProfileIcon) {
+                    SheetOption(
+                        stringResource(R.string.profile_icon_remove_profile),
+                        destructive = true,
+                    ) {
+                        if (showIconOptions) {
+                            showIconOptions = false
+                            showRemoveProfileIconConfirmation = true
+                        }
+                    }
+                }
+                if (hasProviderIcon && !hasProfileIcon && !isProviderIconHidden) {
+                    SheetOption(
+                        stringResource(R.string.profile_icon_remove_shared_profile),
+                        destructive = true,
+                    ) {
+                        if (showIconOptions) {
+                            showIconOptions = false
+                            showRemoveSharedProviderIconForProfileConfirmation = true
                         }
                     }
                 }
             }
-            if (canShareByProvider && (hasProfileIcon || hasProviderIcon)) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_use_provider, providerLabel),
-                    stringResource(R.string.profile_icon_use_provider_summary),
-                ) {
-                    onApplyIconToProvider(reportIconUpdateResult)
-                    showIconOptions = false
-                }
-            }
-            if (hasProfileIcon) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_remove_profile),
-                    stringResource(R.string.profile_icon_remove_profile_summary),
-                ) {
-                    if (showIconOptions) {
-                        showIconOptions = false
-                        showRemoveProfileIconConfirmation = true
+            if (canShareByProvider || hasProviderIcon) {
+                Spacer(Modifier.height(8.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    if (canShareByProvider) {
+                        SheetOption(
+                            stringResource(R.string.profile_icon_choose_provider, providerLabel),
+                        ) {
+                            if (showIconOptions) {
+                                pickForProvider = true
+                                showIconOptions = false
+                                runCatching { pickIcon.launch("image/*") }.onFailure {
+                                    pickForProvider = false
+                                    showSnackbar(filePickerUnavailable, SnackbarDuration.Long)
+                                }
+                            }
+                        }
                     }
-                }
-            }
-            if (hasProviderIcon && !hasProfileIcon && !isProviderIconHidden) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_remove_shared_profile),
-                    stringResource(R.string.profile_icon_remove_shared_profile_summary),
-                ) {
-                    if (showIconOptions) {
-                        showIconOptions = false
-                        showRemoveSharedProviderIconForProfileConfirmation = true
+                    if (canShareByProvider && (hasProfileIcon || hasProviderIcon)) {
+                        SheetOption(
+                            stringResource(R.string.profile_icon_use_provider, providerLabel),
+                        ) {
+                            onApplyIconToProvider(reportIconUpdateResult)
+                            showIconOptions = false
+                        }
                     }
-                }
-            }
-            if (hasProviderIcon && isProviderIconHidden) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_restore_profile),
-                    stringResource(R.string.profile_icon_restore_profile_summary),
-                ) {
-                    onSetProviderIconHidden(false, reportIconUpdateResult)
-                    showIconOptions = false
-                }
-            }
-            if (hasProviderIcon) {
-                ReminderOption(
-                    stringResource(R.string.profile_icon_remove_provider, providerLabel),
-                    stringResource(R.string.profile_icon_remove_provider_summary),
-                ) {
-                    if (showIconOptions) {
-                        showIconOptions = false
-                        showRemoveProviderIconConfirmation = true
+                    if (hasProviderIcon) {
+                        SheetOption(
+                            stringResource(R.string.profile_icon_remove_provider, providerLabel),
+                            destructive = true,
+                        ) {
+                            if (showIconOptions) {
+                                showIconOptions = false
+                                showRemoveProviderIconConfirmation = true
+                            }
+                        }
                     }
                 }
             }
@@ -2398,7 +2403,6 @@ fun TagManagerScreen(
 ) {
     var selected by remember { mutableStateOf<ProfileInfo?>(null) }
     var showTagEditor by remember { mutableStateOf(false) }
-    var editableTags by remember { mutableStateOf(emptySet<String>()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     // Typing starts a settled result set. Tapping a tag or clearing that selection
     // retargets the existing rows so the heading follows their changing height.
@@ -2512,30 +2516,24 @@ fun TagManagerScreen(
                     onClick = {
                         selected = profile
                         showTagEditor = true
-                        editableTags = profile.tags
                     },
                 )
             }
         }
     }
-    OverlayBottomSheet(
+    ProfileTagsSheet(
         show = showTagEditor,
+        title = selected?.nickname?.ifBlank { selected?.name.orEmpty() }?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.profile_tags_title),
+        initialTags = selected?.tags.orEmpty(),
+        suggestedTags = allTags.mapTo(linkedSetOf()) { it.first },
+        onCancel = { showTagEditor = false },
         onDismissFinished = { if (!showTagEditor) selected = null },
-        title = selected?.nickname?.ifBlank { selected?.name.orEmpty() }
-            ?.ifBlank { stringResource(R.string.profile_tags_title) },
-        onDismissRequest = { showTagEditor = false },
-    ) {
-        ProfileTagsEditor(
-            tags = editableTags,
-            suggestedTags = allTags.mapTo(linkedSetOf()) { it.first },
-            onTagsChange = { editableTags = it },
-            onCancel = { showTagEditor = false },
-            onSave = { tags ->
-                selected?.let { onSetTags(it.iccid, tags) }
-                showTagEditor = false
-            },
-        )
-    }
+        onSave = { tags ->
+            selected?.let { onSetTags(it.iccid, tags) }
+            showTagEditor = false
+        },
+    )
 }
 
 @Composable
@@ -2987,90 +2985,102 @@ private fun ProfileHeroTagChip(text: String) {
 }
 
 @Composable
-private fun ReminderOption(title: String, summary: String, onClick: () -> Unit) {
-    ArrowPreference(title = title, summary = summary, onClick = onClick)
+private fun SheetOption(title: String, summary: String? = null, destructive: Boolean = false, onClick: () -> Unit) {
+    BasicComponent(
+        title = title,
+        summary = summary,
+        titleColor = if (destructive) BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error)
+            else BasicComponentDefaults.titleColor(),
+        onClick = onClick,
+    )
 }
 
 @Composable
-private fun ProfileTagsEditor(
-    tags: Set<String>,
+internal fun ProfileTagsSheet(
+    show: Boolean,
+    title: String,
+    initialTags: Set<String>,
     suggestedTags: Set<String>,
-    onTagsChange: (Set<String>) -> Unit,
     onCancel: () -> Unit,
+    onDismissFinished: (() -> Unit)? = null,
     onSave: (Set<String>) -> Unit,
 ) {
-    val rows = remember {
-        mutableStateListOf<String>().apply {
-            addAll(tags.sortedBy(String::lowercase))
-            addAll(
-                suggestedTags
-                    .filter { suggestion -> tags.none { it.equals(suggestion, ignoreCase = true) } }
-                    .sortedBy(String::lowercase)
-                    .take(6),
+    // Keep the draft visible through the exit and start a fresh draft on each opening.
+    var lastOpening by remember { mutableStateOf<Any?>(null) }
+    val opening = remember(show) { if (show) Any() else null }
+    if (opening != null) lastOpening = opening
+    val draftKey = lastOpening ?: return
+    var tags by remember(draftKey) { mutableStateOf(initialTags) }
+    var showAddTag by remember(draftKey) { mutableStateOf(false) }
+    var options by remember(draftKey) {
+        mutableStateOf(
+            initialTags.sortedBy(String::lowercase) + suggestedTags.sortedBy(String::lowercase)
+                .filter { suggestion -> initialTags.none { it.equals(suggestion, ignoreCase = true) } }.take(6),
+        )
+    }
+    val scroll = androidx.compose.runtime.key(draftKey) { rememberScrollState() }
+    GlassBottomSheet(
+        show = show,
+        title = title,
+        backdrop = LocalDialogBackdrop.current,
+        onDismissRequest = onCancel,
+        onDismissFinished = {
+            lastOpening = null
+            onDismissFinished?.invoke()
+        },
+        startAction = {
+            PlainIconButton(onClick = onCancel) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sheet_close),
+                    contentDescription = stringResource(R.string.common_cancel),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        endAction = {
+            PlainIconButton(onClick = { if (show) onSave(tags) }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sheet_confirm),
+                    contentDescription = stringResource(R.string.common_save),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+        },
+    ) { padding ->
+        Column(Modifier.verticalScroll(scroll).padding(padding)) {
+            options.forEach { tag ->
+                val checked = tags.any { it.equals(tag, ignoreCase = true) }
+                CheckboxPreference(
+                    title = tag,
+                    checked = checked,
+                    checkboxLocation = CheckboxLocation.End,
+                    enabled = checked || tags.size < MaxProfileTags,
+                    onCheckedChange = { add ->
+                        tags = if (add) tags + tag else tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
+                    },
+                )
+            }
+            ArrowPreference(
+                title = stringResource(R.string.tags_add),
+                enabled = tags.size < MaxProfileTags,
+                onClick = { if (show) showAddTag = true },
             )
+            BottomSheetFooterSpacer()
         }
     }
-    val initialRows = remember { rows.toSet() }
-    var showAddTag by remember { mutableStateOf(false) }
-    val atLimit = tags.size >= MaxProfileTags
-
-    Column {
-        Text(
-            text = stringResource(R.string.tags_editor_summary),
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-        rows.forEach { tag -> androidx.compose.runtime.key(tag) {
-            val presence = remember { MutableTransitionState(tag in initialRows).apply { targetState = true } }
-            val visibility = rememberTransition(presence, label = "Tag option")
-            PreferenceExpansion(visibility, visibility.preferenceExpansionLayer(blur = true)) {
-            val checked = tags.any { it.equals(tag, ignoreCase = true) }
-            CheckboxPreference(
-                title = tag,
-                checked = checked,
-                checkboxLocation = CheckboxLocation.End,
-                enabled = checked || !atLimit,
-                onCheckedChange = { add ->
-                    onTagsChange(
-                        if (add) {
-                            tags.withTagInput(tag)
-                        } else {
-                            tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
-                        },
-                    )
-                },
-            )
-            }
-        } }
-        ArrowPreference(
-            title = stringResource(R.string.tags_add),
-            summary = stringResource(if (atLimit) R.string.tags_limit_reached else R.string.tags_add_summary),
-            enabled = !atLimit,
-            onClick = { showAddTag = true },
-        )
-        Spacer(Modifier.height(8.dp))
-        DialogActionRow(
-            onCancel = onCancel,
-            confirmText = stringResource(R.string.common_save),
-            onConfirm = { onSave(tags) },
-        )
-        BottomSheetFooterSpacer()
-    }
-
     TextInputDialog(
-        show = showAddTag,
+        show = show && showAddTag,
         title = stringResource(R.string.tags_add),
-        summary = stringResource(R.string.tags_add_dialog_summary),
         label = stringResource(R.string.tags_input_label),
         initialValue = "",
         confirmText = stringResource(R.string.common_add),
         onDismiss = { showAddTag = false },
         onConfirm = { input ->
-            val updated = tags.withTagInput(input)
-            updated.filter { tag -> rows.none { it.equals(tag, ignoreCase = true) } }.forEach(rows::add)
-            onTagsChange(updated)
-            showAddTag = false
+            if (show && showAddTag) {
+                tags = tags.withTagInput(input)
+                options = options + tags.filter { tag -> options.none { it.equals(tag, ignoreCase = true) } }
+                showAddTag = false
+            }
         },
     )
 }

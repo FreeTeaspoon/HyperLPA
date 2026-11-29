@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.focusRequester
 import app.hyperlpa.ui.components.FieldError
 import androidx.compose.ui.Modifier
@@ -57,7 +56,6 @@ import app.hyperlpa.BuildConfig
 import app.hyperlpa.R
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.DefaultIsdrAids
-import app.hyperlpa.data.settings.FloatingBottomBarStyle
 import app.hyperlpa.data.settings.IsdrAidValidationError
 import app.hyperlpa.data.settings.IsdrAidValidationException
 import app.hyperlpa.data.settings.MaximumAidCandidates
@@ -67,7 +65,6 @@ import app.hyperlpa.data.settings.MaximumRemoteReaderEndpoints
 import app.hyperlpa.data.settings.MAX_INTERFACE_SCALE
 import app.hyperlpa.data.settings.MIN_INTERFACE_SCALE
 import app.hyperlpa.data.settings.NavigationLabels
-import app.hyperlpa.data.settings.NavigationStyle
 import app.hyperlpa.data.settings.PhoneFormatStrategy
 import app.hyperlpa.data.settings.ProfileLayout
 import app.hyperlpa.data.settings.ProfileNameRedactionMode
@@ -147,7 +144,6 @@ fun AppearanceSettingsScreen(
     val themeModeLabels = ThemeMode.entries.map { stringResource(it.labelResource()) }
     val paletteLabels = ThemePalette.entries.map { stringResource(it.labelResource()) }
     val accentLabels = ThemeAccent.entries.map { stringResource(it.labelResource()) }
-    val floatingBarLabels = FloatingBottomBarStyle.entries.map { stringResource(it.labelResource()) }
     val navigationLabelOptions = NavigationLabels.entries.map { stringResource(it.labelResource()) }
 
     DetailLazyScaffold(
@@ -266,30 +262,6 @@ fun AppearanceSettingsScreen(
                 item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.appearance_bottom_navigation)) }
                 item {
                     GroupedCard {
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_floating_bottom_bar),
-                            summary = stringResource(R.string.appearance_floating_bottom_bar_summary),
-                            checked = settings.navigationStyle == NavigationStyle.FLOATING,
-                            onCheckedChange = { enabled ->
-                                viewModel.setNavigationStyle(
-                                    if (enabled) NavigationStyle.FLOATING else NavigationStyle.STANDARD,
-                                )
-                            },
-                        )
-                        PreferenceExpansion(visible = settings.navigationStyle == NavigationStyle.FLOATING, blur = true) {
-                            Column {
-                            OverlayDropdownPreference(
-                                title = stringResource(R.string.appearance_floating_bar_style),
-                                summary = floatingBarLabels[settings.floatingBottomBarStyle.ordinal],
-                                items = floatingBarLabels,
-                                selectedIndex = settings.floatingBottomBarStyle.ordinal,
-                                onSelectedIndexChange = { index ->
-                                    FloatingBottomBarStyle.entries.getOrNull(index)
-                                        ?.let(viewModel::setFloatingBottomBarStyle)
-                                },
-                            )
-                            }
-                        }
                         OverlayDropdownPreference(
                             title = stringResource(R.string.appearance_bottom_bar_options),
                             summary = navigationLabelOptions[settings.navigationLabels.ordinal],
@@ -1678,11 +1650,6 @@ private fun ThemeAccent.labelResource(): Int = when (this) {
     ThemeAccent.YELLOW -> R.string.appearance_accent_yellow
     ThemeAccent.GREEN -> R.string.appearance_accent_green
     ThemeAccent.TEAL -> R.string.appearance_accent_teal
-}
-
-private fun FloatingBottomBarStyle.labelResource(): Int = when (this) {
-    FloatingBottomBarStyle.MIUIX -> R.string.appearance_bar_style_miuix
-    FloatingBottomBarStyle.IOS_LIKE -> R.string.appearance_bar_style_ios
 }
 
 private fun NavigationLabels.labelResource(): Int = when (this) {

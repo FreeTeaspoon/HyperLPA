@@ -15,13 +15,14 @@ import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun rememberAppBackdrop(captureContent: Boolean = true): LayerBackdrop? {
+fun rememberAppBackdrop(captureContent: Boolean? = null): LayerBackdrop? {
     if (
         !LocalBlurEnabled.current ||
         !isRenderEffectSupported() ||
         !isRuntimeShaderSupported()
     ) return null
     val surface = MiuixTheme.colorScheme.surface
+    if (captureContent == null) return rememberLayerBackdrop(backgroundColor = surface)
     return rememberLayerBackdrop {
         drawRect(surface)
         if (captureContent) drawContent()
@@ -35,7 +36,7 @@ fun rememberContentBackdrop(): LayerBackdrop? {
         !isRenderEffectSupported() ||
         !isRuntimeShaderSupported()
     ) return null
-    return rememberLayerBackdrop { drawContent() }
+    return rememberLayerBackdrop()
 }
 
 @Composable

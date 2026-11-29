@@ -102,7 +102,7 @@ fun HyperLpaTheme(
     val interfaceScale by animateFloatAsState(normalizedInterfaceScale(settings.densityScale), tween(150), label = "Interface scale")
     val blurAmount = animateFloatAsState(if (settings.blurEnabled) 1f else 0f, tween(150), label = "Blur amount")
     val keepBackdrop by remember(blurAmount) { derivedStateOf { blurAmount.value > 0f } }
-    AnimatedPaletteTheme(colors) {
+    AnimatedPaletteTheme(controller, colors) {
         val platformDensity = LocalDensity.current
         val scaledDensity = remember(platformDensity, interfaceScale) {
             Density(
@@ -126,7 +126,7 @@ fun HyperLpaTheme(
 }
 
 @Composable
-private fun AnimatedPaletteTheme(colors: Colors, content: @Composable () -> Unit) {
+private fun AnimatedPaletteTheme(controller: ThemeController, colors: Colors, content: @Composable () -> Unit) {
     // Palette frames only update this theme. Resolving Android's dynamic palette stays outside it.
     var displayColors by remember { mutableStateOf(colors) }
     LaunchedEffect(colors) {
@@ -138,7 +138,9 @@ private fun AnimatedPaletteTheme(colors: Colors, content: @Composable () -> Unit
             displayColors = colors
         }
     }
-    MiuixTheme(colors = displayColors, content = content)
+    MiuixTheme(controller = controller) {
+        MiuixTheme(colors = displayColors, content = content)
+    }
 }
 
 @Composable

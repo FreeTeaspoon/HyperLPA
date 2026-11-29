@@ -188,7 +188,6 @@ fun DetailLazyScaffold(
                         backdrop = backdrop, scrollBehavior = scrollBehavior,
                         viewport = rememberHeaderViewport(listState),
                         fixed = hasBackground || title.isBlank(),
-                        overPageArtwork = hasBackground,
                         artworkFallbackAlpha = if (fadeArtwork) ({ collapsedBarProgress }) else null,
                         titleAlpha = { if (hasBackground) collapsedBarProgress else 1f },
                         navigationIcon = navigationIcon, actions = actions,

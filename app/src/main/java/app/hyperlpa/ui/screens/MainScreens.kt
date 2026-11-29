@@ -72,7 +72,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.data.LpaRepositoryState
@@ -117,7 +116,6 @@ import app.hyperlpa.ui.components.pageStateTransition
 import app.hyperlpa.ui.components.ResolvedProfileArtwork
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.SectionHeading
-import app.hyperlpa.ui.components.ValuePreference
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.TextInputDialog
@@ -135,8 +133,6 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
@@ -145,7 +141,6 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -379,7 +374,8 @@ fun ProfilesScreen(
                             .fillMaxSize()
                             .padding(top = listTopPadding, bottom = listBottomPadding),
                     )
-                } else key(shownReader?.id, inlineReaderLoading) {
+                } else {
+                    // Keep the reader dropdown attached while its selection changes and the menu closes.
                     AnimatedContent(
                     targetState = useGrid,
                     transitionSpec = { pageStateTransition() },
@@ -1629,15 +1625,18 @@ private fun NotificationDetailsSheet(
     onDismissRequest: () -> Unit,
     onDismissFinished: () -> Unit,
 ) {
+    val sheetList = rememberLazyListState()
     WindowBottomSheet(
         show = show,
         title = profileName ?: stringResource(R.string.notification_details_title),
         startAction = { NotificationSheetCloseButton(onDismissRequest) },
-        insideMargin = DpSize(24.dp, 0.dp),
+        scrollOffset = { if (sheetList.firstVisibleItemIndex > 0) Float.MAX_VALUE else sheetList.firstVisibleItemScrollOffset.toFloat() },
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
-    ) {
+    ) { padding ->
         LazyColumn(
+            state = sheetList,
+            contentPadding = padding,
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1714,15 +1713,18 @@ private fun NotificationHistoryDetailsSheet(
     onDismissFinished: () -> Unit,
 ) {
     val operationLabel = localizedNotificationOperation(entry.notificationOperation)
+    val sheetList = rememberLazyListState()
     WindowBottomSheet(
         show = show,
         title = entry.profileName ?: operationLabel,
         startAction = { NotificationSheetCloseButton(onDismissRequest) },
-        insideMargin = DpSize(24.dp, 0.dp),
+        scrollOffset = { if (sheetList.firstVisibleItemIndex > 0) Float.MAX_VALUE else sheetList.firstVisibleItemScrollOffset.toFloat() },
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
-    ) {
+    ) { padding ->
         LazyColumn(
+            state = sheetList,
+            contentPadding = padding,
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1879,7 +1881,7 @@ private fun NotificationDetailLine(
     value: String,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(

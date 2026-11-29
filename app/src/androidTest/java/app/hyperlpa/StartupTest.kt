@@ -11,8 +11,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.hyperlpa.data.settings.AppSettings
-import app.hyperlpa.data.settings.FloatingBottomBarStyle
-import app.hyperlpa.data.settings.NavigationStyle
 import app.hyperlpa.data.settings.ProfileLayout
 import app.hyperlpa.data.settings.ThemeMode
 import app.hyperlpa.ui.HyperLpaViewModel
@@ -56,8 +54,6 @@ class StartupTest {
     fun savedAppearanceIsPresentBeforeUiFlowCollection() {
         val settings = AppSettings(
             themeMode = ThemeMode.DARK,
-            navigationStyle = NavigationStyle.FLOATING,
-            floatingBottomBarStyle = FloatingBottomBarStyle.IOS_LIKE,
             densityScale = 0.9f,
             compatibilityWizardCompleted = true,
         )
@@ -279,7 +275,7 @@ class StartupTest {
         }
         try {
             // Exercise lifecycle and saved flags independently of emulator glass-shader stalls.
-            // LiquidNavigationBarTest covers the hardware-rendered glass first draw separately.
+            // Os4NavigationBarStartupTest covers the hardware-rendered glass first draw separately.
             runBlocking { application.settingsStore.setBlurEnabled(false) }
             runBlocking { application.settingsStore.setPredictiveBack(predictiveBack) }
             if (togglePredictiveBack) {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026, compose-miuix-ui contributors
+     SPDX-License-Identifier: Apache-2.0
+     Miuix Close1 symbol at its regular weight, from revision 302bd32e. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1330"
+    android:viewportHeight="1330">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M347,283Q337,272 326.5,272Q316,272 305,283L283,305Q273,315 273,326Q273,337 283,347L601,663L284,980Q274,990 274,1000.5Q274,1011 284,1022L306,1044Q316,1054 327,1054Q338,1054 348,1044L665,727L981,1045Q1002,1066 1023,1045L1045,1023Q1056,1012 1056,1001.5Q1056,991 1045,981L729,663L1044,347Q1054,337 1054,326Q1054,315 1044,305L1022,283Q1012,272 1001.5,272Q991,272 980,283L665,599Z" />
+</vector>

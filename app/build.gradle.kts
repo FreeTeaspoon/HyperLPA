@@ -151,7 +151,9 @@ gradle.taskGraph.whenReady {
 
 android {
     namespace = "app.hyperlpa"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = "29.0.14206865"
 
     defaultConfig {

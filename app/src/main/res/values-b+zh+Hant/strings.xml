@@ -289,11 +289,6 @@
     <string name="appearance_interface_scale">介面縮放</string>
     <string name="appearance_interface_scale_summary">調整應用程式介面的整體縮放比例（80–110%）</string>
     <string name="appearance_bottom_navigation">底部導航</string>
-    <string name="appearance_floating_bottom_bar">懸浮底部導航欄</string>
-    <string name="appearance_floating_bottom_bar_summary">在手機上使用懸浮底部導航欄</string>
-    <string name="appearance_floating_bar_style">懸浮導航欄樣式</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
-    <string name="appearance_bar_style_ios">iOS 風格（液態玻璃）</string>
     <string name="appearance_bottom_bar_options">底部導航欄選項</string>
     <string name="appearance_bar_icons_text">圖示和文字</string>
     <string name="appearance_bar_icons_only">僅顯示圖示</string>

@@ -278,10 +278,6 @@
     <string name="appearance_interface_scale">Anzeigengröße</string>
     <string name="appearance_interface_scale_summary">Anzeigengröße der gesamten App einstellen (80–110 %)</string>
     <string name="appearance_bottom_navigation">Untere Navigation</string>
-    <string name="appearance_floating_bottom_bar_summary">Verwenden Sie eine schwimmende untere Navigationsleiste auf Telefonen</string>
-    <string name="appearance_floating_bar_style">Stil der schwebenden Navigationsleiste</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
-    <string name="appearance_bar_style_ios">iOS-Stil (Liquid Glass)</string>
     <string name="appearance_bottom_bar_options">Optionen der unteren Navigationsleiste</string>
     <string name="appearance_bar_icons_text">Icon und Text</string>
     <string name="appearance_bar_icons_only">Nur Icon</string>
@@ -1108,7 +1104,6 @@
     <string name="about_app_version">App-Version</string>
     <string name="profile_card_tags_description">Tags: %1$s</string>
     <string name="notification_details_trigger">Auslöser</string>
-    <string name="appearance_floating_bottom_bar">Schwebende Navigationsleiste</string>
     <string name="profile_display_layout_section">Layout</string>
     <string name="phone_format_international_mobile">International und Mobilfunk</string>
     <string name="phone_format_international_all">International und national</string>

@@ -286,10 +286,6 @@
     <string name="appearance_interface_scale">Escala de Interface</string>
     <string name="appearance_interface_scale_summary">Ajuste a escala de toda a interface (80 a 110%)</string>
     <string name="appearance_bottom_navigation">Navegação inferior</string>
-    <string name="appearance_floating_bottom_bar">Barra inferior flutuante</string>
-    <string name="appearance_floating_bottom_bar_summary">Usar uma barra de navegação flutuante no fundo dos telefones</string>
-    <string name="appearance_floating_bar_style">Estilo de Barra inferior flutuante</string>
-    <string name="appearance_bar_style_ios">Estilo iOS (Liquid Glass)</string>
     <string name="appearance_bottom_bar_options">Opções da barra inferior</string>
     <string name="appearance_bar_icons_text">Ícone e Texto</string>
     <string name="appearance_bar_icons_only">Apenas Ícone</string>
@@ -1127,7 +1123,6 @@
     <string name="profile_display_iccid">ICCID</string>
     <string name="euicc_eid">EID</string>
     <string name="remote_online">Online</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
     <string name="appearance_accent_teal">Verde-azulado</string>
     <string name="privacy_iccid_redaction">Ocultar o ICCID</string>
     <string name="advanced_mss_bytes">%1$d bytes</string>

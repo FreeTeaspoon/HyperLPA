@@ -1,5 +1,7 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +48,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hyperlpa.BuildConfig
@@ -57,8 +58,6 @@ import app.hyperlpa.ui.components.rememberHeaderViewport
 import app.hyperlpa.ui.components.effect.AboutBackgroundEffect
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import app.hyperlpa.ui.theme.LocalDarkTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -68,9 +67,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.material.*
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -102,6 +100,9 @@ fun AboutScreen(onBack: () -> Unit, animateBackground: Boolean = true, artwork: 
 
     val backdrop = rememberAppBackdrop()
 
+    val showTitle by remember { derivedStateOf { scrollProgress >= 0.45f } }
+    val titleAlpha = animateFloatAsState(if (showTitle) 1f else 0f, tween(200), label = "About title")
+
     Scaffold(
         topBar = {
                 Os4TopAppBar(
@@ -109,9 +110,7 @@ fun AboutScreen(onBack: () -> Unit, animateBackground: Boolean = true, artwork: 
                     title = stringResource(R.string.about_title),
                     scrollBehavior = scrollBehavior,
                     backdrop = backdrop, viewport = rememberHeaderViewport(lazyListState), fixed = true,
-                    overPageArtwork = true,
-                    titleAlpha = { ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) },
-                    defaultWindowInsetsPadding = false,
+                    titleAlpha = { titleAlpha.value },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
@@ -171,7 +170,7 @@ private fun AboutContent(
         }
     }
 
-    var logoHeight by remember { mutableStateOf(300.dp) }
+    var logoHeight by remember { mutableStateOf(0.dp) }
     val scrollPadding = PaddingValues(
         top = innerPadding.calculateTopPadding(),
         start = innerPadding.calculateStartPadding(layoutDirection),
@@ -192,14 +191,12 @@ private fun AboutContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .onSizeChanged { size -> with(density) { logoHeight = size.height.toDp() } }
                 .padding(
                     top = logoPadding.calculateTopPadding() + 52.dp,
                     start = logoPadding.calculateStartPadding(layoutDirection),
                     end = logoPadding.calculateEndPadding(layoutDirection),
-                )
-                .onSizeChanged { size ->
-                    with(density) { logoHeight = size.height.toDp() }
-                },
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -235,7 +232,7 @@ private fun AboutContent(
                             Modifier.textureBlur(
                                 backdrop = checkNotNull(contentBackdrop),
                                 shape = RoundedCornerShape(16.dp),
-                                blurRadius = 150f,
+                                blurRadius = 100f,
                                 colors = BlurColors(blendColors = logoBlendColors),
                                 contentBlendMode = BlendMode.DstIn,
                                 enabled = true,
@@ -288,8 +285,7 @@ private fun AboutContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(
-                            logoHeight + 52.dp + logoPadding.calculateTopPadding() -
-                                scrollPadding.calculateTopPadding() + 126.dp,
+                            (logoHeight - scrollPadding.calculateTopPadding() + 126.dp).coerceAtLeast(0.dp),
                     ),
                     contentAlignment = Alignment.TopCenter,
                     content = {},
@@ -301,10 +297,7 @@ private fun AboutContent(
                     Spacer(Modifier.fillParentMaxHeight())
                     Column(modifier = Modifier.padding(bottom = 12.dp)) {
                         app.hyperlpa.ui.components.SectionHeading(text = stringResource(R.string.about_project))
-                        AboutCard(
-                            blurEnabled = blurEnabled,
-                            backdrop = contentBackdrop,
-                        ) {
+                        GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                             ProjectPreference(
                                 title = "HyperLPA",
                                 summary = "github.com/FreeTeaspoon/HyperLPA",
@@ -349,39 +342,6 @@ private fun AboutContent(
             }
         }
     }
-}
-
-@Composable
-private fun AboutCard(
-    blurEnabled: Boolean,
-    backdrop: LayerBackdrop?,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp)
-            .then(
-                if (blurEnabled) {
-                    Modifier.glassPanel(
-                        backdrop = backdrop,
-                        shape = GlassShape(16.dp),
-                        style = GlassDefaults.style(LocalDarkTheme.current),
-                        material = GlassMaterials.puredThinGlass(LocalDarkTheme.current),
-                        stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current),
-                        shadow = null,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        colors = CardDefaults.defaultColors(
-            color = if (blurEnabled) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
-            contentColor = Color.Transparent,
-        ),
-        content = content,
-    )
 }
 
 @Composable

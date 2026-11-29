@@ -28,7 +28,7 @@ class Os4HeaderViewportTest {
             list = rememberLazyListState()
             val viewport = rememberHeaderViewport(list)
             val scroll = MiuixScrollBehavior()
-            blur = remember(viewport, scroll) { HeaderBlurState(viewport, scroll, 48f, 32f, true) }
+            blur = remember(viewport, scroll) { HeaderBlurState(viewport, scroll, 48f, true) }
             LazyColumn(Modifier.height(viewportHeight), state = list) {
                 items(count) { Box(Modifier.fillMaxWidth().height(itemHeight)) }
             }

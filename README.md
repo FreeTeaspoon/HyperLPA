@@ -78,11 +78,11 @@ Requires Android 13 or newer, a compatible eUICC, and a supported reader.
 > [!IMPORTANT]
 > A phone having an eSIM does not guarantee access. Hardware, firmware, Android
 > privileges, and the card's APK signing allowlist determine which readers work.
-> The ordinary release uses the public [9eSIM Community Key](https://github.com/9esim/9eSIMCommunityKey).
-> Sideloading a privileged APK does not grant system permissions.
+> The standard APK uses the public [9eSIM Community Key](https://github.com/9esim/9eSIMCommunityKey).
 
 Reader backends include Android OMAPI, NBridge / OTBridge, USB CCID,
-Bluetooth LE, RemoCard v2, and privileged telephony. For Bluetooth, pair your reader
+Bluetooth LE, and RemoCard v2. Privileged telephony is available in source builds
+for system integrations with the required Android permissions. For Bluetooth, pair your reader
 in Android settings first and grant Nearby devices permission.
 
 Other release APKs support older ARM devices and x86 emulators. Use the ABI that

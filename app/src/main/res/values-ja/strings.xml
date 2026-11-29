@@ -274,11 +274,6 @@
     <string name="appearance_interface_scale">表示倍率</string>
     <string name="appearance_interface_scale_summary">アプリ全体の表示倍率を調整（80～110%）</string>
     <string name="appearance_bottom_navigation">下部ナビゲーション</string>
-    <string name="appearance_floating_bottom_bar">フローティングボトムバー</string>
-    <string name="appearance_floating_bottom_bar_summary">電話のフローティングボトムナビゲーションバーを使用する</string>
-    <string name="appearance_floating_bar_style">フローティングバーのスタイル</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
-    <string name="appearance_bar_style_ios">iOS 風（Liquid Glass）</string>
     <string name="appearance_bottom_bar_options">ボトムバーオプション</string>
     <string name="appearance_bar_icons_text">アイコンとテキスト</string>
     <string name="appearance_bar_icons_only">アイコンのみ</string>

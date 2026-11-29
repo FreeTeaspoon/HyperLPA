@@ -285,10 +285,6 @@
     <string name="appearance_interface_scale">Échelle d\'interface</string>
     <string name="appearance_interface_scale_summary">Ajuster l’échelle de toute l’interface (80 à 110 %)</string>
     <string name="appearance_bottom_navigation">Navigation en bas de l’écran</string>
-    <string name="appearance_floating_bottom_bar">Barre inférieure flottante</string>
-    <string name="appearance_floating_bottom_bar_summary">Utiliser une barre de navigation flottante en bas sur les téléphones</string>
-    <string name="appearance_floating_bar_style">Style de la barre inférieure flottante</string>
-    <string name="appearance_bar_style_ios">Style iOS (Liquid Glass)</string>
     <string name="appearance_bottom_bar_options">Options de barre inférieure</string>
     <string name="appearance_bar_icons_text">Icône et texte</string>
     <string name="appearance_bar_icons_only">Icône seulement</string>
@@ -1128,7 +1124,6 @@
     <string name="profile_display_iccid">ICCID</string>
     <string name="phone_inbox_archive">Archiver</string>
     <string name="appearance_palette_vibrant">Éclatante (Vibrant)</string>
-    <string name="appearance_bar_style_miuix">Miuix</string>
     <string name="appearance_palette_monochrome">Monochrome</string>
     <string name="phone_format_international_mobile">International et mobile</string>
     <string name="phone_format_international_all">International et national</string>

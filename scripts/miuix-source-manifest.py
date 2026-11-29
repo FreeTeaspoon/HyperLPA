@@ -11,6 +11,6 @@ excluded = {'.git', '.gradle', '.kotlin', 'build', 'node_modules', 'dist', '.ide
 paths = sorted(p for p in files if p and (source / p).is_file()
                and not any(x in excluded for x in Path(p).parts)
                and Path(p).name != 'local.properties')
-text = '# Patched Miuix 9d4b9c85c18707c7da12cf8c497ea57955fcf81e; regenerate with scripts/miuix-source-manifest.py\n'
+text = '# Patched Miuix e636bd6c07f14d588fe084f0c3a5b57eafe20230; regenerate with scripts/miuix-source-manifest.py\n'
 text += ''.join(hashlib.sha256((source/p).read_bytes()).hexdigest() + '  ' + p + '\n' for p in paths)
 (root/'third_party/miuix-source.sha256').write_text(text)

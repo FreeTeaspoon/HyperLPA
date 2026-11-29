@@ -1,11 +1,9 @@
 package app.hyperlpa.ui
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +19,6 @@ import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,17 +34,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,9 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import app.hyperlpa.data.settings.FloatingBottomBarStyle
 import app.hyperlpa.data.settings.NavigationLabels
-import app.hyperlpa.data.settings.NavigationStyle
 import app.hyperlpa.data.metadata.providerIconKey
 import app.hyperlpa.domain.model.LpaOperation
 import app.hyperlpa.domain.model.ProfileState
@@ -66,15 +56,10 @@ import app.hyperlpa.ui.adaptive.rememberIsWideWindow
 import app.hyperlpa.ui.components.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import app.hyperlpa.data.settings.ProfileLayout
 import top.yukonga.miuix.kmp.glass.*
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassShadows
-import app.hyperlpa.ui.theme.LocalDarkTheme
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.appBackdropBlur
-import app.hyperlpa.ui.components.liquid.NzbLiquidGlassNavigationBar
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import app.hyperlpa.ui.navigation.AppRoute
 import app.hyperlpa.ui.navigation.AppTab
@@ -115,19 +100,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Badge
-import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
@@ -137,10 +116,9 @@ import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Settings
+import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
 import top.yukonga.miuix.kmp.icon.glass.Tune
 import top.yukonga.miuix.kmp.icon.glass.Messages
 import top.yukonga.miuix.kmp.icon.glass.BankCards
@@ -815,7 +793,7 @@ private fun MainShell(
         NavigationItem(stringResource(app.hyperlpa.R.string.nav_profiles), MiuixIcons.Glass.BankCards),
         NavigationItem(stringResource(app.hyperlpa.R.string.nav_notifications), MiuixIcons.Glass.Messages),
         NavigationItem(stringResource(app.hyperlpa.R.string.nav_tools), MiuixIcons.Glass.Tune),
-        NavigationItem(stringResource(app.hyperlpa.R.string.nav_settings), MiuixIcons.Glass.Settings),
+        NavigationItem(stringResource(app.hyperlpa.R.string.nav_settings), MiuixIcons.Glass.SettingsOutline),
     )
     val isWide = rememberIsWideWindow()
     val navigateTo: (Int) -> Unit = { index ->
@@ -865,66 +843,26 @@ private fun MainShell(
     } else {
         val profilesLoading = state.isProfilesLoading && mainPagerState.selectedPage == AppTab.PROFILES.ordinal
         val backdrop = rememberAppBackdrop(captureContent = !profilesLoading)
-        val blurActive = backdrop != null
         val showLabels = state.settings.navigationLabels == NavigationLabels.ICON_AND_TEXT
-        val regularBarColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
 
         Scaffold(
             containerColor = MiuixTheme.colorScheme.surface,
             snackbarHost = { SnackbarHost(state = snackbarHostState) },
             bottomBar = {
-                val floatingStyle = state.settings.floatingBottomBarStyle
-                    .takeIf { state.settings.navigationStyle == NavigationStyle.FLOATING }
-                MutationContent(floatingStyle to showLabels) { (shownStyle, showLabels) ->
-                if (shownStyle != null) {
-                    if (shownStyle == FloatingBottomBarStyle.IOS_LIKE) {
-                        NzbLiquidGlassNavigationBar(
-                            items = navigationItems,
-                            badge = { index -> inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal } },
-                            selectedIndex = mainPagerState.selectedPage,
-                            onItemClick = navigateTo,
-                            backdrop = backdrop,
-                            isBlurActive = blurActive,
-                            isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f,
-                            showLabels = showLabels,
+                GlassNavigationBar(
+                    modifier = Modifier.horizontalCutoutPadding().padding(horizontal = 24.dp),
+                    items = navigationItems.mapIndexed { index, item ->
+                        GlassNavigationItem(
+                            icon = item.icon,
+                            label = item.label.takeIf { showLabels },
+                            contentDescription = item.label,
+                            badge = inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal },
                         )
-                    } else {
-                        GlassNavigationBar(
-                            modifier = Modifier.horizontalCutoutPadding().padding(horizontal = 24.dp),
-                            items = navigationItems.map { GlassNavigationItem(it.icon, if (showLabels) it.label else null, it.label) },
-                            selectedIndex = mainPagerState.selectedPage, onSelect = navigateTo, backdrop = backdrop,
-                            style = GlassDefaults.style(LocalDarkTheme.current),
-                            stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current),
-                            badge = { index -> inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal }?.invoke() },
-                        )
-                    }
-                } else {
-                    Box(Modifier.glassPanel(backdrop = backdrop,
-                        shape = top.yukonga.miuix.kmp.material.GlassShape(0.dp),
-                        style = GlassDefaults.style(LocalDarkTheme.current),
-                        material = GlassNavigationBarDefaults.material(),
-                        stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current), shadow = null, shading = false)) {
-                        NavigationBar(
-                            color = regularBarColor,
-                            mode = if (showLabels) {
-                                NavigationBarDisplayMode.IconAndText
-                            } else {
-                                NavigationBarDisplayMode.IconOnly
-                            },
-                        ) {
-                            navigationItems.forEachIndexed { index, item ->
-                                NavigationBarItem(
-                                    selected = mainPagerState.selectedPage == index,
-                                    onClick = { navigateTo(index) },
-                                    icon = item.icon,
-                                    label = item.label,
-                                    badge = inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal },
-                                )
-                            }
-                        }
-                    }
-                }
-                }
+                    },
+                    selectedIndex = mainPagerState.selectedPage,
+                    onSelect = navigateTo,
+                    backdrop = backdrop,
+                )
             },
         ) { padding ->
             // Keep the capture's coordinates and layer through the first Profiles result.

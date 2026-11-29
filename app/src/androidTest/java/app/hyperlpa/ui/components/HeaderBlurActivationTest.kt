@@ -36,7 +36,7 @@ class HeaderBlurActivationTest {
 
     @Test fun transparentHeaderBuildsNoBlurUntilShortPageCollapses() = checkActivation(short = true)
 
-    @Test fun scrollBlurFollowsDistanceAndFadesAfterInstantReturn() {
+    @Test fun fixedHeaderFadesInOnOverlapAndClearsOnReturn() {
         val scroll = TopAppBarState(-100f, 0f, 0f)
         var pixelsPerDp = 0f
         compose.mainClock.autoAdvance = false
@@ -59,13 +59,14 @@ class HeaderBlurActivationTest {
         val clear = tint()
         compose.runOnIdle { scroll.contentOffset = -12 * pixelsPerDp }
         compose.mainClock.advanceTimeBy(500)
-        val partial = tint()
+        val overlapped = tint()
         compose.runOnIdle { scroll.contentOffset = -64 * pixelsPerDp }
         compose.mainClock.advanceTimeBy(500)
         val full = tint()
-        assertTrue("Tint should increase with scroll: $clear, $partial, $full", clear < partial && partial < full)
+        assertTrue("Overlap should tint a fixed header", overlapped > clear && kotlin.math.abs(overlapped - full) < .01f)
         compose.runOnIdle { scroll.contentOffset = 0f }
-        compose.mainClock.advanceTimeBy(160)
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(32)
         val leaving = tint()
         assertTrue("A jump to the top should leave a fading band: $clear, $leaving, $full", clear < leaving && leaving < full)
         compose.mainClock.advanceTimeBy(500)
@@ -92,15 +93,15 @@ class HeaderBlurActivationTest {
                         title = "Settings",
                         backdrop = backdrop,
                         scrollBehavior = scroll,
-                        viewport = HeaderViewport({ true }, { false }, { !short }, { if (short) 0f else 1000f }),
+                        viewport = HeaderViewport({ true }, { !short && scroll.state.contentOffset < 0f }, { !short }, { if (short) 0f else 1000f }),
                     )
                 }
             }
         }
         compose.runOnIdle {
             assertTrue("Fully transparent header allocated shaders: $requests", requests.isEmpty())
-            if (short) scroll.state.heightOffset = scroll.state.heightOffsetLimit
-            else scroll.state.contentOffset = -100f
+            scroll.state.heightOffset = scroll.state.heightOffsetLimit
+            if (!short) scroll.state.contentOffset = -100f
         }
         compose.runOnIdle {
             assertTrue("Visible header must retain the OS4 blur pipeline", requests.isNotEmpty())
