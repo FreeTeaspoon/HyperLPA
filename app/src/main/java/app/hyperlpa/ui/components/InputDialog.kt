@@ -119,13 +119,8 @@ fun TextInputDialog(
                 .fillMaxWidth()
                 .focusRequester(focusRequester),
         )
-        if (shownError != null) {
-            Text(
-                text = shownError,
-                color = MiuixTheme.colorScheme.error,
-                style = MiuixTheme.textStyles.footnote1,
-                modifier = Modifier.padding(top = 8.dp).semantics { error(shownError); liveRegion = LiveRegionMode.Polite },
-            )
+        MutationContent(shownError, contentKey = { it != null }) { message ->
+            if (message != null) FieldError(message)
         }
         Spacer(Modifier.height(12.dp))
         DialogActionRow(
@@ -139,6 +134,8 @@ fun TextInputDialog(
 
 @Composable
 fun FieldError(message: String, modifier: Modifier = Modifier) {
-    Text(message, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error,
-        modifier = modifier.padding(top = 8.dp).semantics { error(message); liveRegion = LiveRegionMode.Polite })
+    WithoutTextMotion {
+        Text(message, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error,
+            modifier = modifier.padding(top = 8.dp).semantics { error(message); liveRegion = LiveRegionMode.Polite })
+    }
 }

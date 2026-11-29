@@ -341,12 +341,6 @@ private fun AboutContent(
                                 url = "https://github.com/compose-miuix-ui/miuix",
                                 onOpenUrl = uriHandler::openUri,
                             )
-                            ProjectPreference(
-                                title = "quickie",
-                                summary = "github.com/G00fY2/quickie",
-                                url = "https://github.com/G00fY2/quickie",
-                                onOpenUrl = uriHandler::openUri,
-                            )
                         }
 
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))

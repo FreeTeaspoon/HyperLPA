@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
@@ -28,6 +29,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -65,7 +67,9 @@ internal fun OperationLoadingRow(message: String) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         InfiniteProgressIndicator(size = 24.dp, color = foreground)
-        Text(message, style = MiuixTheme.textStyles.body1, fontSize = 16.sp,
-            fontWeight = FontWeight.Normal, color = foreground, modifier = Modifier.weight(1f))
+        CompositionLocalProvider(LocalPlainTextMotion provides null) {
+            Text(message, style = MiuixTheme.textStyles.body1, fontSize = 16.sp,
+                fontWeight = FontWeight.Normal, color = foreground, modifier = Modifier.weight(1f))
+        }
     }
 }

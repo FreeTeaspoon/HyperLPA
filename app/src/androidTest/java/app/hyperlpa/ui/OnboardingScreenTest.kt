@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -37,9 +38,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 
 class OnboardingScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    private fun visibleScrollers() = compose.onAllNodes(hasScrollAction()).let { nodes ->
+        nodes.fetchSemanticsNodes().indices.map { nodes[it] }.filter { it.isDisplayed() }
+    }
 
     private fun showText(text: String) {
         val scrollTrace = mutableListOf<String>()
@@ -47,11 +53,12 @@ class OnboardingScreenTest {
             repeat(8) {
                 if (compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() &&
                     compose.onNodeWithText(text).isDisplayed()) return
-                if (compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isEmpty()) {
+                val scrollers = visibleScrollers()
+                if (scrollers.isEmpty()) {
                     compose.onNodeWithText(text).assertIsDisplayed()
                     return
                 }
-                val scroller = compose.onNode(hasScrollAction())
+                val scroller = scrollers.single()
                 val scrollNode = scroller.fetchSemanticsNode()
                 val axis = scrollNode.config[SemanticsProperties.VerticalScrollAxisRange]
                 scrollTrace += "up=$up, bounds=${scrollNode.boundsInRoot}, offset=${axis.value()}, max=${axis.maxValue()}"
@@ -69,13 +76,20 @@ class OnboardingScreenTest {
         assertEquals("Dots follow the last visible action without an empty button slot", 14f * pixelsPerDp, progress.top - action.bottom, 1f)
     }
 
-    @Test fun contentFadesWithoutHorizontalMovementAndFooterHasNoEmptyActionSlotInLtrAndRtl() {
+    @Test fun pagesSlideForwardAndBackInLtrAndRtlWithSharpFooterLabels() {
         val direction = mutableStateOf(LayoutDirection.Ltr)
+        val textMotionLabels = mutableSetOf<String>()
         var readerChecks = 0
         var pixelsPerDp = 1f
         compose.setContent {
             pixelsPerDp = LocalDensity.current.density
-            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction.value,
+                LocalPlainTextMotion provides { text, modifier, _, content ->
+                    textMotionLabels += text
+                    content(text, modifier)
+                },
+            ) {
                 HyperLpaTheme(AppSettings(blurEnabled = false)) {
                     OnboardingScreen(
                         state = HyperLpaUiState(settings = AppSettings(blurEnabled = false)),
@@ -88,7 +102,9 @@ class OnboardingScreenTest {
         }
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layout }
-            val welcomeLeft = compose.onNodeWithText("Welcome to HyperLPA").fetchSemanticsNode().boundsInRoot.left
+            val welcome = compose.onNodeWithText("Welcome to HyperLPA")
+            val reader = compose.onNodeWithText("Connect your reader")
+            val welcomeLeft = welcome.getUnclippedBoundsInRoot().left
             val buttonBounds = compose.onNodeWithTag("onboarding-next").fetchSemanticsNode().boundsInRoot
             val progressBounds = compose.onNodeWithTag("onboarding-progress").fetchSemanticsNode().boundsInRoot
             compose.onNodeWithTag("onboarding-skip").assertDoesNotExist()
@@ -101,31 +117,33 @@ class OnboardingScreenTest {
             compose.mainClock.autoAdvance = false
             compose.onNodeWithTag("onboarding-next").performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.advanceTimeBy(32)
-            assertReaderFooter()
-            val departingWelcome = compose.onNodeWithText("Welcome to HyperLPA").fetchSemanticsNode().boundsInRoot.left
-            assertEquals(welcomeLeft, departingWelcome, 1f)
-            val enteringReader = compose.onNodeWithText("Connect your reader").fetchSemanticsNode().boundsInRoot.left
+            compose.mainClock.advanceTimeBy(48)
+            val departingWelcome = welcome.getUnclippedBoundsInRoot().left
+            assertTrue(if (layout == LayoutDirection.Ltr) departingWelcome < welcomeLeft else departingWelcome > welcomeLeft)
             // Another tap while the content is moving must not start reader discovery.
             compose.onNodeWithTag("onboarding-next").performClick()
-            compose.mainClock.advanceTimeBy(128)
+            compose.mainClock.advanceTimeBy(1000)
             assertReaderFooter()
-            val readerLeft = compose.onNodeWithText("Connect your reader").fetchSemanticsNode().boundsInRoot.left
-            assertEquals(enteringReader, readerLeft, 1f)
-            compose.onNodeWithText("Welcome to HyperLPA").assertDoesNotExist()
+            val readerLeft = reader.getUnclippedBoundsInRoot().left
+            assertFalse(welcome.isDisplayed())
             assertEquals(0, readerChecks)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(48)
+            val departingReader = reader.getUnclippedBoundsInRoot().left
+            assertTrue(if (layout == LayoutDirection.Ltr) departingReader > readerLeft else departingReader < readerLeft)
+            compose.mainClock.advanceTimeBy(1000)
             assertEquals(buttonBounds, compose.onNodeWithTag("onboarding-next").fetchSemanticsNode().boundsInRoot)
             assertEquals(progressBounds, compose.onNodeWithTag("onboarding-progress").fetchSemanticsNode().boundsInRoot)
             assertProgressGap("onboarding-next", pixelsPerDp)
-            val returningWelcome = compose.onNodeWithText("Welcome to HyperLPA").fetchSemanticsNode().boundsInRoot.left
-            assertEquals(welcomeLeft, returningWelcome, 1f)
-            compose.mainClock.advanceTimeBy(128)
-            compose.onNodeWithText("Welcome to HyperLPA").assertIsDisplayed()
-            compose.onNodeWithText("Connect your reader").assertDoesNotExist()
+            welcome.assertIsDisplayed()
+            assertFalse(reader.isDisplayed())
             compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle {
+            assertTrue("Welcome to HyperLPA" in textMotionLabels)
+            assertFalse("Check this phone" in textMotionLabels)
+            assertFalse(textMotionLabels.any { it.matches(Regex("[12] of 5")) })
         }
     }
 
@@ -188,7 +206,7 @@ class OnboardingScreenTest {
                 }
             }
         }
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        assertEquals(0, visibleScrollers().size)
         val welcomeTop = compose.onNodeWithText("Welcome to HyperLPA").fetchSemanticsNode().boundsInRoot.top
         compose.onRoot().performTouchInput {
             down(Offset(width * .5f, height * .35f))
@@ -197,7 +215,7 @@ class OnboardingScreenTest {
         assertEquals(welcomeTop, compose.onNodeWithText("Welcome to HyperLPA").fetchSemanticsNode().boundsInRoot.top, 1f)
         compose.onRoot().performTouchInput { up() }
         compose.onNodeWithTag("onboarding-next").performClick()
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        assertEquals(0, visibleScrollers().size)
         val primary = compose.onNodeWithTag("onboarding-next").fetchSemanticsNode().boundsInRoot
         val skip = compose.onNodeWithTag("onboarding-skip").fetchSemanticsNode().boundsInRoot
         assertEquals(primary.width, skip.width, 1f)
@@ -205,19 +223,19 @@ class OnboardingScreenTest {
         assertProgressGap("onboarding-skip", pixelsPerDp)
         compose.onNodeWithTag("onboarding-skip").performClick()
         assertProgressGap("onboarding-next", pixelsPerDp)
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        assertEquals(0, visibleScrollers().size)
         compose.onNodeWithText("What connects to the internet?").performClick()
         compose.runOnIdle { viewportHeight.value = 500.dp }
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
+        assertEquals(1, visibleScrollers().size)
         showText("Measured sizes and custom icons remain available with these options off.")
         showText("What connects to the internet?")
         compose.onNodeWithText("What connects to the internet?").performClick()
         compose.runOnIdle { viewportHeight.value = 700.dp }
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        assertEquals(0, visibleScrollers().size)
         compose.onNodeWithTag("onboarding-next").performClick()
         assertProgressGap("onboarding-next", pixelsPerDp)
         compose.runOnIdle { viewportHeight.value = 500.dp }
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
+        assertEquals(1, visibleScrollers().size)
         showText("More options")
         compose.onNodeWithText("More options").performClick()
         showText("Profile name")
@@ -225,7 +243,7 @@ class OnboardingScreenTest {
         compose.runOnIdle { viewportHeight.value = 700.dp }
         compose.onNodeWithText("You are ready").assertIsDisplayed()
         assertProgressGap("onboarding-next", pixelsPerDp)
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        assertEquals(0, visibleScrollers().size)
     }
 
     @Test fun skipReaderChooseOnlineExtrasAndAppearanceThenFinish() {

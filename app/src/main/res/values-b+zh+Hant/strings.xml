@@ -22,7 +22,7 @@
     <string name="profile_reminder_private_text">打開 HyperLPA 查看此提醒</string>
     <string name="reader_none_title">未找到 eUICC 讀卡機</string>
     <string name="reader_none_message">請連接 USB 或藍牙讀卡機、安裝 NBridge，或啟用安全元件存取權限。</string>
-    <string name="compatibility_checking">正在檢查能否存取 eUICC…</string>
+    <string name="compatibility_checking">正在檢查能否存取 eUICC...</string>
     <string name="compatibility_result_ready">這部手機可以使用 HyperLPA 管理 eSIM 設定檔</string>
     <string name="compatibility_result_no_euicc">已找到讀卡機，但尚未偵測到 eUICC</string>
     <string name="compatibility_result_none">未找到 eUICC 讀卡機</string>
@@ -66,7 +66,7 @@
     <string name="last_profile_disable_title">要停用最後一個已啟用的 eSIM 設定檔嗎？</string>
     <string name="last_profile_disable_summary">停用後可能無法使用行動網路，也可能無法連接用於重新啟用該設定檔的讀卡機。請確認還有其他方式重新連接後再繼續。</string>
     <string name="last_profile_disable_action">停用 eSIM 設定檔</string>
-    <string name="common_loading">載入中…</string>
+    <string name="common_loading">載入中...</string>
     <string name="common_nothing_here">暫無內容</string>
     <string name="common_content_available_later">有內容時會在這裡顯示。</string>
     <string name="common_something_went_wrong">操作出現問題</string>
@@ -137,7 +137,7 @@
     <string name="profiles_active_reader">當前讀卡機</string>
     <string name="profiles_reader_switch_busy">請等待當前操作完成後再切換讀卡機。</string>
     <string name="profiles_select_reader">選擇讀卡機</string>
-    <string name="profiles_connecting_reader">正在連接 %1$s…</string>
+    <string name="profiles_connecting_reader">正在連接 %1$s...</string>
     <string name="profiles_search">搜索 eSIM 設定檔</string>
     <string name="profiles_optional_data_loading">正在載入電信業者圖示和設定檔大小估算…</string>
     <string name="profile_default_name">eSIM 設定檔</string>
@@ -522,11 +522,11 @@
     <string name="aid_manager_invalid_line">%1$d行必須包含10-32個十六進制字符,長度為均勻</string>
     <string name="aid_manager_duplicate_line">%1$d號線重復了早先的AID</string>
     <string name="reader_addresses_label">位址</string>
-    <string name="operation_reading_profiles">閱讀 eSIM 個簡介</string>
+    <string name="operation_reading_profiles">閱讀 eSIM 個簡介...</string>
     <string name="operation_resetting_memory">重設 eUICC 內存</string>
-    <string name="operation_updating_default_smdp">更新預設的 SM-DP+ 位址</string>
-    <string name="operation_discovering_profiles">發現可用的eSIM 設定檔</string>
-    <string name="operation_disconnecting_reader">從 eUICC 讀卡機斷開</string>
+    <string name="operation_updating_default_smdp">更新預設的 SM-DP+ 位址...</string>
+    <string name="operation_discovering_profiles">發現可用的eSIM 設定檔...</string>
+    <string name="operation_disconnecting_reader">從 eUICC 讀卡機斷開...</string>
     <string name="failure_reader_unavailable">無法取得請求的讀卡機</string>
     <string name="failure_profile_enable">無法啟用eSIM 設定檔</string>
     <string name="failure_profile_disable">無法禁用eSIM 設定檔</string>
@@ -672,6 +672,13 @@
     <string name="activation_error_clipboard_empty">剪貼簿沒有包含任何文本。</string>
     <string name="activation_error_download_not_started">無法開始下載。請等待其他下載完成後重試。</string>
     <string name="activation_scan_qr">掃描QR Code</string>
+    <string name="activation_scanner_starting">正在啟動相機…</string>
+    <string name="activation_scanner_camera_unavailable">無法使用相機</string>
+    <string name="activation_scanner_camera_error">請關閉其他正在使用相機的應用程式，然後重試。</string>
+    <string name="activation_scanner_camera_permission">允許存取相機</string>
+    <string name="activation_scanner_open_settings">打開設定</string>
+    <string name="activation_scanner_torch_on">打開補光燈</string>
+    <string name="activation_scanner_torch_off">關閉補光燈</string>
     <string name="activation_waiting_valid">等待輸入有效的啟用碼</string>
     <string name="activation_matching_id">匹配 ID</string>
     <string name="activation_not_included">未列入</string>
@@ -982,7 +989,7 @@
     <string name="remote_device_offline">該裝置已下線, 必須在兩個裝置上啟用遠端存取。</string>
     <string name="remote_outcome_unknown">目前無法確認操作結果。裝置重新連接後，HyperLPA 會查詢操作狀態。確認結果前請勿重復操作。</string>
     <string name="remote_working">正在等待遠端裝置...</string>
-    <string name="remote_host_working">配對裝置使用轉接器. .</string>
+    <string name="remote_host_working">配對裝置使用轉接器...</string>
     <string name="remote_request_conflict">此請求與原操作不匹配。</string>
     <string name="remote_command_expired">此命令在啟動前過期。重新整理轉接器並再次嘗試。</string>
     <string name="remote_card_changed">此轉接器中的卡已經更改。再次選擇轉接器。</string>
@@ -1069,7 +1076,7 @@
     <string name="remote_relay_test_failed">此位址未返回有效的 HyperLPA 中繼響應。</string>
     <string name="remote_relay_rejected">中繼服務拒絕了此裝置。請檢查中繼位址和註冊金鑰。</string>
     <string name="remote_pair_code_invalid">配對碼無效或已過期。請在另一台裝置上產生新的配對碼。</string>
-    <string name="phone_notifications_timeout">此裝置沒有回復。請檢查它的連接並拉動再次嘗試。</string>
+    <string name="phone_notifications_timeout">此裝置未回應。請檢查裝置連線後再試一次。</string>
     <string name="scale_validation">輸入從 80 到 110 的值。</string>
     <string name="common_disable">停用</string>
     <string name="common_reset">重設</string>
@@ -1116,7 +1123,7 @@
     <string name="phone_inbox_archive_empty_summary">歸檔後的通知會顯示在這裡。</string>
     <string name="phone_inbox_show_inbox">查看收件箱</string>
     <string name="app_name">HyperLPA</string>
-    <string name="reader_loading">正在尋找 eUICC 讀卡機…</string>
+    <string name="reader_loading">正在尋找 eUICC 讀卡機...</string>
     <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>
     <string name="onboarding_phone_hint">需要相容的 eSIM 卡和 SIM 卡槽。</string>
     <string name="profile_size_estimated">~%1$s</string>

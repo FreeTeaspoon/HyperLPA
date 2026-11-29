@@ -1,11 +1,13 @@
 package app.hyperlpa.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.data.settings.AppSettings
+import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
 import app.hyperlpa.ui.theme.HyperLpaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,10 +30,41 @@ import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /** A transparent failed GPU program would expose the red source instead of the green capture. */
 class BackdropRenderingTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun profileGradientUsesCachedColorsOnTheFirstFrameAfterReopening() {
+        val visible = mutableStateOf(true)
+        val artwork = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.RED)
+        }
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme(surface = Color.White)) {
+                Box(Modifier.size(100.dp).background(Color.White).testTag("gradient")) {
+                    if (visible.value) ProfileGradientBackdrop(artwork)
+                }
+            }
+        }
+
+        fun sample() = compose.onNodeWithTag("gradient").captureToImage().toPixelMap().let {
+            it[it.width / 2, it.height / 2]
+        }
+
+        compose.waitUntil(timeoutMillis = 5_000) { sample().green < 0.8f }
+        compose.waitForIdle()
+        val settled = sample()
+
+        compose.runOnIdle { visible.value = false }
+        assertEquals(Color.White, sample())
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { visible.value = true }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(settled, sample())
+    }
 
     @Test fun standardAndExtendedBlendsRenderCapturedPixelsWithAndWithoutMask() {
         compose.mainClock.autoAdvance = false

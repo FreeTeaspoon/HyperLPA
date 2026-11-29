@@ -47,8 +47,12 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
                     if (value.isEmpty()) Text(label, color = colors.disabledOnSurface, style = MiuixTheme.textStyles.body1)
                     field()
                 }
-                if (value.isNotEmpty()) IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
-                    Icon(MiuixIcons.Glass.Close, stringResource(R.string.common_clear), Modifier.size(20.dp), tint = colors.disabledOnSurface)
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    MutationVisibility(value.isNotEmpty(), resize = false) {
+                        IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
+                            Icon(MiuixIcons.Glass.Close, stringResource(R.string.common_clear), Modifier.size(20.dp), tint = colors.disabledOnSurface)
+                        }
+                    }
                 }
             }
         })

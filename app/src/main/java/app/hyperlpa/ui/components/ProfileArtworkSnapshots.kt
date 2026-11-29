@@ -21,6 +21,7 @@ internal object ProfileArtworkSnapshots {
     private const val WarmupReadyFiles = 32
     private const val MaxThumbnailDimension = 128
     private val filename = Regex("[a-f0-9]{64}\\.png")
+    private val diskWriteLock = Any()
     private val warmed = object : LruCache<String, Bitmap>(MaxSnapshotMemoryBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount.coerceAtLeast(1)
     }
@@ -28,11 +29,7 @@ internal object ProfileArtworkSnapshots {
     val ready = mutableReady.asStateFlow()
 
     suspend fun prewarm(context: Context) = withContext(Dispatchers.IO) {
-        val files = directory(context).listFiles()
-            .orEmpty()
-            .filter { it.isFile && filename.matches(it.name) }
-            .sortedByDescending(File::lastModified)
-            .take(MaxWarmupFiles)
+        val files = recentFiles(directory(context)).take(MaxWarmupFiles)
         // Make the most recently saved thumbnails available first. The page can then leave its
         // initial loading state without waiting for every reader's artwork to be decoded.
         try {
@@ -73,14 +70,16 @@ internal object ProfileArtworkSnapshots {
         val name = key(readerId, profile, isCustom)
         warmed.put(name, bitmap)
         val directory = directory(context)
-        if (!directory.isDirectory && !directory.mkdirs()) return
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) return
         val destination = File(directory, name)
         val temporary = runCatching { File.createTempFile("artwork-", ".tmp", directory) }.getOrNull()
             ?: return
         try {
             temporary.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
-            if (temporary.length() == 0L || !temporary.renameTo(destination)) return
-            prune(directory)
+            if (temporary.length() == 0L) return
+            synchronized(diskWriteLock) {
+                if (temporary.renameTo(destination)) prune(directory)
+            }
         } finally {
             temporary.delete()
         }
@@ -96,10 +95,13 @@ internal object ProfileArtworkSnapshots {
         return BitmapFactory.decodeFile(file.path)
     }
 
-    private fun prune(directory: File) {
-        val files = directory.listFiles().orEmpty()
+    private fun recentFiles(directory: File): List<File> =
+        newestArtworkSnapshots(directory.listFiles().orEmpty()
             .filter { it.isFile && filename.matches(it.name) }
-            .sortedByDescending(File::lastModified)
+        )
+
+    private fun prune(directory: File) {
+        val files = recentFiles(directory)
         var bytes = 0L
         files.forEachIndexed { index, file ->
             bytes += file.length()
@@ -129,5 +131,10 @@ internal object ProfileArtworkSnapshots {
         return digest.digest().joinToString("") { "%02x".format(it) } + ".png"
     }
 }
+
+internal fun newestArtworkSnapshots(files: List<File>): List<File> = files
+    .map { file -> file to file.lastModified() }
+    .sortedByDescending { (_, lastModified) -> lastModified }
+    .map { (file, _) -> file }
 
 internal data class ProfileArtworkSnapshot(val bitmap: Bitmap, val isCustom: Boolean)

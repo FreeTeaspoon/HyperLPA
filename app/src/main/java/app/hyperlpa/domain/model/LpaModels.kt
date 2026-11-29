@@ -325,7 +325,7 @@ sealed interface LpaOperation {
     @Serializable
     data class DiscoveringReaders(val message: String) : LpaOperation
     @Serializable
-    data class Connecting(val readerName: String) : LpaOperation
+    data class Connecting(val readerName: String, val readerId: String? = null) : LpaOperation
     @Serializable
     data class Refreshing(val message: String) : LpaOperation
     @Serializable

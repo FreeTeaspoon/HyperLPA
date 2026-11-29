@@ -113,7 +113,7 @@ data class HyperLpaUiState(
     val currentEuiccName: String?
         get() = normalizeEuiccEid(lpa.euiccInfo?.eid)?.let { eid -> euiccNames[eid] }
 
-    val profiles: List<ProfileInfo> by lazy {
+    val allProfiles: List<ProfileInfo> by lazy {
         val operationPreview = profilesWithOptimisticSwitch(lpa.profiles, lpa.operation)
         val switchPreview = requestedProfileSwitchIccid?.let { iccid ->
             profilesWithOptimisticSwitch(
@@ -143,15 +143,6 @@ data class HyperLpaUiState(
                         profileSizePredictions[profile.iccid] != null,
                 )
             }
-            .filter { profile ->
-                searchQuery.isBlank() || listOf(
-                    profile.nickname,
-                    profile.name,
-                    profile.providerName,
-                    profile.iccid,
-                    profile.tags.joinToString(" "),
-                ).any { value -> value.contains(searchQuery, ignoreCase = true) }
-            }
             .let { profiles ->
                 val comparator = when (settings.profileSort) {
                     ProfileSort.SLOT_ORDER -> compareBy<ProfileInfo> { lpa.profiles.indexOfFirst { source -> source.iccid == it.iccid } }
@@ -164,6 +155,13 @@ data class HyperLpaUiState(
                     .sortedWith(if (settings.sortAscending) comparator else comparator.reversed())
                     .sortedWith(compareByDescending<ProfileInfo> { it.isPinned })
             }
+    }
+
+    val profiles: List<ProfileInfo> by lazy {
+        if (searchQuery.isBlank()) allProfiles else allProfiles.filter { profile ->
+            listOf(profile.nickname, profile.name, profile.providerName, profile.iccid, profile.tags.joinToString(" "))
+                .any { value -> value.contains(searchQuery, ignoreCase = true) }
+        }
     }
 }
 
@@ -584,7 +582,7 @@ class HyperLpaViewModel(
                     lpa.pendingProfileDownload != null &&
                         (lpa.operation as? LpaOperation.Downloading)?.stage ==
                         app.hyperlpa.domain.model.DownloadStage.CONFIRMING &&
-                        (top == AppRoute.DownloadProfile || top == AppRoute.Shell) -> {
+                        top == AppRoute.DownloadProfile -> {
                         backStack.add(AppRoute.ConfirmProfileDownload)
                     }
                     lpa.completedProfileDownload != null &&
@@ -710,6 +708,7 @@ class HyperLpaViewModel(
             AppRoute.DownloadProfile -> {
                 pop()
                 activationCodeDraft.value = ""
+                if (singleDownloadActive.value) provisioningCoordinator.cancelSingleDownload()
             }
             AppRoute.CompatibilityWizard -> dismissCompatibilityWizard()
             is AppRoute.ProfileDownloadResult -> finishProfileDownload()
@@ -729,6 +728,16 @@ class HyperLpaViewModel(
             navigate(AppRoute.DownloadProfile)
         }
         return true
+    }
+
+    fun finishQrScan(value: String?): Int? {
+        if (backStack.lastOrNull() != AppRoute.ScanQrCode) return null
+        navigateBack(AppRoute.ScanQrCode)
+        return when {
+            value == null -> R.string.activation_error_qr_read
+            !handleActivationCode(value) -> R.string.activation_error_invalid
+            else -> null
+        }
     }
 
     fun setActivationCodeDraft(value: String) {
@@ -1746,6 +1755,7 @@ private fun NavKey?.toPersistedRoute(): String? = when (val route = this as? App
     AppRoute.FirstRunSetup -> "first-run-setup"
     is AppRoute.ProfileDetails -> "profile:${route.iccid}"
     AppRoute.DownloadProfile -> "download"
+    AppRoute.ScanQrCode -> "scan-qr"
     AppRoute.BatchDownload -> "batch"
     AppRoute.EuiccDetails -> "euicc"
     AppRoute.ReaderSettings -> "readers"
@@ -1785,6 +1795,7 @@ private fun String?.toAppRoute(): AppRoute? = when {
         "compatibility" -> AppRoute.CompatibilityWizard
         "first-run-setup" -> AppRoute.FirstRunSetup
         "download" -> AppRoute.DownloadProfile
+        "scan-qr" -> AppRoute.ScanQrCode
         "batch" -> AppRoute.BatchDownload
         "euicc" -> AppRoute.EuiccDetails
         "readers" -> AppRoute.ReaderSettings

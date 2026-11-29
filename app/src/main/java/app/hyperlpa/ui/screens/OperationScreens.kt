@@ -1,6 +1,11 @@
 package app.hyperlpa.ui.screens
 
+import app.hyperlpa.ui.components.PreferenceValueExpansion
+import app.hyperlpa.ui.components.ProfileTagChips
+import app.hyperlpa.ui.components.revealingPreferenceGroup
+import app.hyperlpa.ui.components.rememberRevealList
 import app.hyperlpa.ui.components.PageStart
+import app.hyperlpa.ui.components.WithoutTextMotion
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,12 +14,10 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,12 +101,19 @@ import app.hyperlpa.domain.model.buildActivationCode
 import app.hyperlpa.domain.model.normalizeRspServerAddress
 import app.hyperlpa.domain.model.takeUnicodeCodePoints
 import app.hyperlpa.ui.components.DialogActionRow
+import app.hyperlpa.ui.components.DisclosurePreference
 import app.hyperlpa.ui.components.TextInputDialog
 import app.hyperlpa.ui.components.EmptyState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import app.hyperlpa.ui.components.lazyGroup
 import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.mutationItem
+import app.hyperlpa.ui.components.rowMutation
+import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.InlineMetadata
+import app.hyperlpa.ui.components.preferenceExpansionLayer
 import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.Os4SearchField
 import app.hyperlpa.ui.components.PageStateKind
@@ -153,14 +164,13 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.UploadCloud
 import top.yukonga.miuix.kmp.icon.glass.Scan
 import top.yukonga.miuix.kmp.icon.extended.Alarm
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Years
@@ -327,9 +337,7 @@ fun ProfileDetailsScreen(
         collapsedTitle = collapsedTitle,
         collapsedBarRevealStart = 132.dp,
         fadeArtworkOnCollapse = true,
-        background = if (profile == null) null else {
-            { ProfileGradientBackdrop(bitmap = artwork.bitmap) }
-        },
+        background = { ProfileGradientBackdrop(bitmap = artwork.bitmap) },
         pageState = when {
             profile != null -> PageStateKind.CONTENT
             isProfileDetailsLoading(profile, lpa) -> PageStateKind.LOADING
@@ -461,7 +469,7 @@ fun ProfileDetailsScreen(
                         title = stringResource(R.string.profile_provider),
                         value = profile.providerName.ifBlank { stringResource(R.string.profile_unknown_value) },
                     )
-                    if (!profile.mcc.isNullOrBlank() || !profile.mnc.isNullOrBlank()) {
+                    PreferenceExpansion(visible = !profile.mcc.isNullOrBlank() || !profile.mnc.isNullOrBlank(), blur = true) {
                         ValuePreference(
                             title = stringResource(R.string.profile_network),
                             value = listOfNotNull(
@@ -470,7 +478,7 @@ fun ProfileDetailsScreen(
                             ).joinToString(", "),
                         )
                     }
-                    profile.estimatedBytes?.takeIf { it > 0 }?.let { bytes ->
+                    PreferenceValueExpansion(profile.estimatedBytes?.takeIf { it > 0 }) { bytes ->
                         ValuePreference(
                             title = stringResource(
                                 if (profile.sizeIsEstimated) {
@@ -491,33 +499,17 @@ fun ProfileDetailsScreen(
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.profile_advanced_section)) }
             item {
                 GroupedCard {
-                    BasicComponent(
+                    DisclosurePreference(
                         title = stringResource(R.string.profile_technical_data),
+                        expanded = technicalDetailsExpanded,
                         summary = if (technicalDetailsExpanded) {
                             stringResource(R.string.profile_technical_hide)
                         } else {
                             stringResource(R.string.profile_technical_summary)
                         },
-                        endActions = {
-                            Icon(
-                                imageVector = if (technicalDetailsExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
-                                contentDescription = stringResource(
-                                    if (technicalDetailsExpanded) {
-                                        R.string.accessibility_show_less
-                                    } else {
-                                        R.string.accessibility_show_more
-                                    },
-                                ),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        },
                         onClick = { technicalDetailsExpanded = !technicalDetailsExpanded },
                     )
-                    AnimatedVisibility(
-                        visible = technicalDetailsExpanded,
-                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                    ) {
+                    PreferenceExpansion(visible = technicalDetailsExpanded) {
                         Column {
                             profile.gid1?.takeIf(String::isNotBlank)?.let { ValuePreference("GID1", it) }
                             profile.gid2?.takeIf(String::isNotBlank)?.let { ValuePreference("GID2", it) }
@@ -554,8 +546,11 @@ fun ProfileDetailsScreen(
                 }
             }
             if (!settings.hideProfileDeletion) {
-                item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.profile_danger_zone)) }
-                item {
+                // Follow the animated height of Technical profile data directly.
+                mutationItem("profile-danger", contentType = PageStart.Heading, animatePlacement = false) {
+                    SectionHeading(stringResource(R.string.profile_danger_zone))
+                }
+                mutationItem("profile-delete", animatePlacement = false) {
                     GroupedCard {
                         ArrowPreference(
                             title = stringResource(R.string.profile_delete),
@@ -873,14 +868,14 @@ fun DownloadProfileScreen(
     val downloadNotStarted = stringResource(R.string.activation_error_download_not_started)
     val imageDecodeScope = rememberCoroutineScope()
     val barcodeScanner = remember {
-        BarcodeScanning.getClient(
-            BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build(),
-        )
+        lazy {
+            BarcodeScanning.getClient(
+                BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
+            )
+        }
     }
     DisposableEffect(barcodeScanner) {
-        onDispose(barcodeScanner::close)
+        onDispose { if (barcodeScanner.isInitialized()) barcodeScanner.value.close() }
     }
     fun acceptActivationCode(value: CharSequence?, missingError: String) {
         if (value.isNullOrBlank()) {
@@ -912,7 +907,7 @@ fun DownloadProfileScreen(
                 return@launch
             }
             try {
-                barcodeScanner.process(decoded.image)
+                barcodeScanner.value.process(decoded.image)
                     .addOnSuccessListener { barcodes ->
                         acceptActivationCode(barcodes.firstNotNullOfOrNull(Barcode::getRawValue), noQrError)
                     }
@@ -1036,11 +1031,11 @@ fun DownloadProfileScreen(
                     enabled = !busy && parsed != null,
                     onClick = { editingField = DownloadField.MatchingId; showFieldEditor = true },
                 )
-                parsed?.smdpOid?.takeIf(String::isNotBlank)?.let { smdpOid ->
+                PreferenceValueExpansion(parsed?.smdpOid?.takeIf(String::isNotBlank)) { smdpOid ->
                     ArrowPreference(
                         title = "SM-DP+ OID",
                         summary = smdpOid,
-                        enabled = !busy,
+                        enabled = !busy && parsed?.smdpOid == smdpOid,
                         onClick = { editingField = DownloadField.SmdpOid; showFieldEditor = true },
                     )
                 }
@@ -1065,7 +1060,8 @@ fun DownloadProfileScreen(
                     enabled = !busy,
                     onClick = { editingField = DownloadField.Imei; showFieldEditor = true },
                 )
-                if (readers.isEmpty()) {
+                MutationContent(readers, contentKey = { it.isEmpty() }) { visibleReaders ->
+                if (visibleReaders.isEmpty()) {
                     ArrowPreference(
                         title = stringResource(R.string.download_install_to),
                         summary = stringResource(R.string.profiles_find_readers),
@@ -1073,20 +1069,21 @@ fun DownloadProfileScreen(
                         onClick = onFindReaders,
                     )
                 } else {
-                    val selectedReader = readers.firstOrNull { it.id == selectedReaderId }
+                    val selectedReader = visibleReaders.firstOrNull { it.id == selectedReaderId }
                     OverlayDropdownPreference(
                         title = stringResource(R.string.download_install_to),
                         summary = selectedReader?.detail ?: stringResource(R.string.profiles_select_reader),
-                        items = readers.map { it.name },
-                        selectedIndex = readers.indexOf(selectedReader),
+                        items = visibleReaders.map { it.name },
+                        selectedIndex = visibleReaders.indexOf(selectedReader),
                         enabled = !busy && readerSelectable,
                         onSelectedIndexChange = { index -> readers.getOrNull(index)?.id?.let(onSelectReader) },
                     )
                 }
+                }
             }
         }
         requestResult.exceptionOrNull()?.takeIf { validationAttempted }?.let { error ->
-            item { PageErrorText(localizedDownloadRequestError(error)) }
+            mutationItem("activation-error") { PageErrorText(localizedDownloadRequestError(error)) }
         }
         if (
             validationAttempted &&
@@ -1094,13 +1091,13 @@ fun DownloadProfileScreen(
                 request.confirmationCodeRequired && request.confirmationCode.isNullOrBlank()
             } == true
         ) {
-            item { PageErrorText(stringResource(R.string.failure_confirmation_code_required)) }
+            mutationItem("activation-confirmation-required") { PageErrorText(stringResource(R.string.failure_confirmation_code_required)) }
         }
         imageScanError?.let { message ->
-            item { PageErrorText(message) }
+            mutationItem("activation-image-error") { PageErrorText(message) }
         }
         if (startRejected && !busy) {
-            item { PageErrorText(downloadNotStarted) }
+            mutationItem("activation-start-rejected") { PageErrorText(downloadNotStarted) }
         }
         item {
             PrimaryPageButton(
@@ -1285,17 +1282,19 @@ private fun localizedDownloadRequestError(error: Throwable): String =
 
 @Composable
 private fun BatchItemRow(title: String, value: String, failed: Boolean) {
-    BasicComponent(
-        title = title,
-        summary = value,
-        titleColor = BasicComponentDefaults.titleColor(
-            disabledColor = MiuixTheme.colorScheme.onBackground,
-        ),
-        summaryColor = BasicComponentDefaults.summaryColor(
-            disabledColor = if (failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        ),
-        enabled = false,
-    )
+    WithoutTextMotion {
+        BasicComponent(
+            title = title,
+            summary = value,
+            titleColor = BasicComponentDefaults.titleColor(
+                disabledColor = MiuixTheme.colorScheme.onBackground,
+            ),
+            summaryColor = BasicComponentDefaults.summaryColor(
+                disabledColor = if (failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            ),
+            enabled = false,
+        )
+    }
 }
 
 private fun batchLineErrorResource(error: Throwable?): Int = when ((error as? BatchLineException)?.reason) {
@@ -1309,14 +1308,16 @@ private fun batchLineErrorResource(error: Throwable?): Int = when ((error as? Ba
 
 @Composable
 private fun PageErrorText(text: String) {
-    Text(
-        text = text,
-        color = MiuixTheme.colorScheme.error,
-        style = MiuixTheme.textStyles.body2,
-        modifier = Modifier
-            .padding(horizontal = 28.dp, vertical = 6.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
+    WithoutTextMotion {
+        Text(
+            text = text,
+            color = MiuixTheme.colorScheme.error,
+            style = MiuixTheme.textStyles.body2,
+            modifier = Modifier
+                .padding(horizontal = 28.dp, vertical = 6.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
 @Composable
@@ -1436,33 +1437,17 @@ fun ProfileDownloadConfirmationScreen(
                         else -> stringResource(R.string.common_unavailable)
                     },
                 )
-                BasicComponent(
+                DisclosurePreference(
                     title = stringResource(R.string.download_more),
+                    expanded = moreExpanded,
                     summary = if (moreExpanded) {
                         stringResource(R.string.download_hide_technical)
                     } else {
                         stringResource(R.string.download_more_summary)
                     },
-                    endActions = {
-                        Icon(
-                            imageVector = if (moreExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
-                            contentDescription = stringResource(
-                                if (moreExpanded) {
-                                    R.string.accessibility_show_less
-                                } else {
-                                    R.string.accessibility_show_more
-                                },
-                            ),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    },
                     onClick = { moreExpanded = !moreExpanded },
                 )
-                AnimatedVisibility(
-                    visible = moreExpanded,
-                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                ) {
+                    PreferenceExpansion(visible = moreExpanded) {
                     Column {
                         ValuePreference(title = stringResource(R.string.profile_network), value = network)
                         ValuePreference(
@@ -1476,7 +1461,7 @@ fun ProfileDownloadConfirmationScreen(
             }
         }
         if (progressOperation == null) {
-            item {
+            mutationItem("download-action") {
                 PrimaryPageButton(
                     text = stringResource(R.string.common_download),
                     onClick = onDownload,
@@ -1544,17 +1529,21 @@ internal fun ProfileDownloadProgressBar(
     ) {
         NavigationBackHandler(state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
             isBackEnabled = true, onBackCompleted = {})
-        if (targetProgress == null) {
+        MutationContent(targetProgress != null) { determinate ->
+        if (!determinate) {
             app.hyperlpa.ui.components.OperationLoadingRow(stageText)
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(stageText, style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.download_progress_detail,
-                    ((targetProgress ?: 0f) * 100).roundToInt(), formatBytes(sentBytes ?: 0L), formatBytes(totalBytes ?: 0L)),
-                    style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                CompositionLocalProvider(LocalPlainTextMotion provides null) {
+                    Text(stageText, style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.download_progress_detail,
+                        (progress * 100).roundToInt(), formatBytes(sentBytes ?: 0L), formatBytes(totalBytes ?: 0L)),
+                        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
             }
             top.yukonga.miuix.kmp.basic.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
+        }
         }
     }
 }
@@ -1643,11 +1632,11 @@ fun ProfileDownloadResultScreen(
                         enabled = !busy,
                         onClick = { showRename = true },
                     )
-                    if (profile.state != ProfileState.ENABLED) {
+                    PreferenceExpansion(visible = profile.state != ProfileState.ENABLED, blur = true) {
                         ArrowPreference(
                             title = stringResource(R.string.download_enable_profile),
                             summary = stringResource(R.string.download_enable_profile_summary),
-                            enabled = !busy,
+                            enabled = !busy && profile.state != ProfileState.ENABLED,
                             onClick = onEnable,
                         )
                     }
@@ -1739,26 +1728,30 @@ fun BatchDownloadScreen(
             )
         }
         item {
-            GroupedCard {
-                ValuePreference(title = stringResource(R.string.batch_codes), value = lines.size.toString())
-                ValuePreference(title = stringResource(R.string.batch_valid), value = validCount.toString())
-                ValuePreference(
-                    title = stringResource(R.string.batch_invalid),
-                    value = (lines.size - validCount).toString(),
-                )
-                ValuePreference(
-                    title = stringResource(R.string.batch_queue_limit),
-                    value = stringResource(
-                        R.string.batch_queue_limit_value,
-                        lines.size,
-                        MaxProvisioningQueueItems,
-                    ),
-                )
-                if (duplicateCount > 0) {
+            WithoutTextMotion {
+                GroupedCard {
+                    ValuePreference(title = stringResource(R.string.batch_codes), value = lines.size.toString())
+                    ValuePreference(title = stringResource(R.string.batch_valid), value = validCount.toString())
                     ValuePreference(
-                        title = stringResource(R.string.batch_duplicates),
-                        value = duplicateCount.toString(),
+                        title = stringResource(R.string.batch_invalid),
+                        value = (lines.size - validCount).toString(),
                     )
+                    ValuePreference(
+                        title = stringResource(R.string.batch_queue_limit),
+                        value = stringResource(
+                            R.string.batch_queue_limit_value,
+                            lines.size,
+                            MaxProvisioningQueueItems,
+                        ),
+                    )
+                    MutationContent(duplicateCount, contentKey = { it > 0 }) { shownCount ->
+                        if (shownCount > 0) {
+                        ValuePreference(
+                            title = stringResource(R.string.batch_duplicates),
+                            value = shownCount.toString(),
+                        )
+                        }
+                    }
                 }
             }
         }
@@ -1769,24 +1762,26 @@ fun BatchDownloadScreen(
             item { PageErrorText(notice) }
         }
         item {
-            PrimaryPageButton(
-                text = if (state.running) {
-                    stringResource(R.string.batch_download_in_progress)
-                } else {
-                    pluralStringResource(R.plurals.batch_download_profiles, validCount, validCount)
-                },
-                onClick = { onDownload(parsedRequests) },
-                enabled = !state.loading &&
-                    !state.requiresClearBeforeNewBatch &&
-                    lines.isNotEmpty() &&
-                    withinQueueLimit &&
-                    validCount == lines.size &&
-                    duplicateCount == 0,
-                busy = state.running,
-            )
+            WithoutTextMotion {
+                PrimaryPageButton(
+                    text = if (state.running) {
+                        stringResource(R.string.batch_download_in_progress)
+                    } else {
+                        pluralStringResource(R.plurals.batch_download_profiles, validCount, validCount)
+                    },
+                    onClick = { onDownload(parsedRequests) },
+                    enabled = !state.loading &&
+                        !state.requiresClearBeforeNewBatch &&
+                        lines.isNotEmpty() &&
+                        withinQueueLimit &&
+                        validCount == lines.size &&
+                        duplicateCount == 0,
+                    busy = state.running,
+                )
+            }
         }
         if (state.items.isNotEmpty()) {
-            item(contentType = PageStart.Heading) {
+            mutationItem("batch-queue", contentType = PageStart.Heading) {
                 SectionHeading(
                     stringResource(
                         if (state.restored) R.string.batch_saved_queue else R.string.batch_queue,
@@ -1823,46 +1818,51 @@ fun BatchDownloadScreen(
                             },
                         )
             }
-            item {
-                GroupedCard {
-                    ValuePreference(
-                        title = stringResource(R.string.batch_progress),
-                        value = stringResource(
-                            R.string.batch_progress_value,
-                            state.completedCount,
-                            state.failedCount,
-                        ),
-                    )
+            mutationItem("batch-progress") {
+                WithoutTextMotion {
+                    GroupedCard {
+                        ValuePreference(
+                            title = stringResource(R.string.batch_progress),
+                            value = stringResource(
+                                R.string.batch_progress_value,
+                                state.completedCount,
+                                state.failedCount,
+                            ),
+                        )
+                    }
                 }
             }
         }
         val canResume = !state.running && state.resumableCount > 0
         val canRetry = !state.running && state.retryableCount > 0
-        if (state.items.isNotEmpty() && (state.running || canResume || canRetry)) {
-            item {
+        item(key = "batch-available-actions") {
+            PreferenceValueExpansion(state.takeIf { it.items.isNotEmpty() && (it.running || canResume || canRetry) }) { shown ->
                 GroupedCard {
-                    if (state.running) {
+                    PreferenceExpansion(visible = shown.running, blur = true) {
                         ArrowPreference(
                             title = stringResource(R.string.batch_cancel_remaining),
+                            enabled = state.running,
                             onClick = onCancel,
                         )
                     }
-                    if (canResume) {
+                    PreferenceExpansion(visible = !shown.running && shown.resumableCount > 0, blur = true) {
                         ArrowPreference(
+                            enabled = canResume,
                             title = pluralStringResource(
                                 R.plurals.batch_resume_pending,
-                                state.resumableCount,
-                                state.resumableCount,
+                                shown.resumableCount,
+                                shown.resumableCount,
                             ),
                             onClick = onResume,
                         )
                     }
-                    if (canRetry) {
+                    PreferenceExpansion(visible = !shown.running && shown.retryableCount > 0, blur = true) {
                         ArrowPreference(
+                            enabled = canRetry,
                             title = pluralStringResource(
                                 R.plurals.batch_retry_failed,
-                                state.retryableCount,
-                                state.retryableCount,
+                                shown.retryableCount,
+                                shown.retryableCount,
                             ),
                             onClick = onRetry,
                         )
@@ -1870,11 +1870,12 @@ fun BatchDownloadScreen(
                 }
             }
         }
-        if (!state.running && state.hasSavedQueue) {
-            item {
+        item(key = "batch-clear-action") {
+            PreferenceExpansion(visible = !state.running && state.hasSavedQueue, blur = true) {
                 GroupedCard {
                     ArrowPreference(
                         title = stringResource(R.string.batch_clear_saved),
+                        enabled = !state.running && state.hasSavedQueue,
                         titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                         onClick = { showClearConfirmation = true },
                     )
@@ -1918,18 +1919,27 @@ fun EuiccDetailsScreen(
     onSetDefaultSmdpAddress: (String) -> Unit,
     onDiscoverProfiles: (String?) -> Unit,
     onUseDiscoveredAddress: (String) -> Unit,
+    initializing: Boolean = false,
 ) {
     var resetStep by remember(info?.eid) { mutableStateOf<ResetEuiccStep?>(null) }
     var advancedDetailsExpanded by rememberSaveable(info?.eid) { mutableStateOf(false) }
     var showDefaultSmdpEditor by remember { mutableStateOf(false) }
     var showSmdsEditor by remember { mutableStateOf(false) }
     var showCardNameEditor by remember { mutableStateOf(false) }
+    val discovered = androidx.compose.runtime.key(info?.eid) {
+        rememberRevealList(discoveredSmdpAddresses) { it }
+    }
     DetailLazyScaffold(
         title = stringResource(R.string.euicc_information_title),
         onBack = onBack,
-        pageState = if (info == null) PageStateKind.EMPTY else PageStateKind.CONTENT,
-        pageStateContent = {
-            EmptyState(
+        pageState = when {
+            info != null -> PageStateKind.CONTENT
+            initializing -> PageStateKind.LOADING
+            else -> PageStateKind.EMPTY
+        },
+        pageStateContent = { kind ->
+            if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
+            else EmptyState(
                 title = stringResource(R.string.euicc_not_connected),
                 message = stringResource(R.string.euicc_not_connected_message),
                 icon = ReaderStateIcon,
@@ -2081,22 +2091,27 @@ fun EuiccDetailsScreen(
                     )
                 }
             }
-            if (discoveredSmdpAddresses.isNotEmpty()) {
-                item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
-                lazyGroup(discoveredSmdpAddresses, key = { it }, contentType = "discovered-profile") { address ->
-                            ArrowPreference(
-                                title = address,
-                                summary = stringResource(R.string.euicc_open_discovered_summary),
-                                onClick = { onUseDiscoveredAddress(address) },
-                            )
-
+            if (discovered.entries.isNotEmpty()) {
+                item("discovered-profiles-heading", contentType = PageStart.Heading) {
+                    discovered.Heading { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
+                }
+                lazyGroup(discovered.entries, key = { it }, contentType = "discovered-profile",
+                    rowModifier = { Modifier }, wrapRow = { address, content -> discovered.Row(address, content = content) },
+                ) { address ->
+                    ArrowPreference(
+                        title = address,
+                        summary = stringResource(R.string.euicc_open_discovered_summary),
+                        enabled = address in discoveredSmdpAddresses,
+                        onClick = { onUseDiscoveredAddress(address) },
+                    )
                 }
             }
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.profile_advanced_section)) }
             item {
                 GroupedCard {
-                    BasicComponent(
+                    DisclosurePreference(
                         title = stringResource(R.string.euicc_keys_policy),
+                        expanded = advancedDetailsExpanded,
                         summary = if (advancedDetailsExpanded) {
                             stringResource(R.string.euicc_keys_policy_hide)
                         } else {
@@ -2106,26 +2121,9 @@ fun EuiccDetailsScreen(
                                 info.verificationKeyIds.size,
                             )
                         },
-                        endActions = {
-                            Icon(
-                                imageVector = if (advancedDetailsExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
-                                contentDescription = stringResource(
-                                    if (advancedDetailsExpanded) {
-                                        R.string.accessibility_show_less
-                                    } else {
-                                        R.string.accessibility_show_more
-                                    },
-                                ),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        },
                         onClick = { advancedDetailsExpanded = !advancedDetailsExpanded },
                     )
-                    AnimatedVisibility(
-                        visible = advancedDetailsExpanded,
-                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                    ) {
+                    PreferenceExpansion(visible = advancedDetailsExpanded) {
                         Column {
                             ValuePreference(
                                 title = stringResource(R.string.euicc_signing_keys, info.signingKeyIds.size),
@@ -2147,8 +2145,8 @@ fun EuiccDetailsScreen(
                 }
             }
             if (!settings.hideEuiccMemoryReset) {
-                item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.euicc_maintenance)) }
-                item {
+                mutationItem("euicc-maintenance", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.euicc_maintenance)) }
+                mutationItem("euicc-reset") {
                     GroupedCard {
                         ArrowPreference(
                             title = stringResource(R.string.euicc_reset_memory),
@@ -2396,11 +2394,20 @@ fun TagManagerScreen(
     profiles: List<ProfileInfo>,
     onBack: () -> Unit,
     onSetTags: (String, Set<String>) -> Unit,
+    initializing: Boolean = false,
 ) {
     var selected by remember { mutableStateOf<ProfileInfo?>(null) }
     var showTagEditor by remember { mutableStateOf(false) }
     var editableTags by remember { mutableStateOf(emptySet<String>()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    // Typing starts a settled result set. Tapping a tag or clearing that selection
+    // retargets the existing rows so the heading follows their changing height.
+    var typedQuery by remember { mutableStateOf(searchQuery) }
+    fun editSearch(value: String) {
+        val query = value.take(MaxSearchQueryCharacters)
+        if (query.isNotEmpty() || searchQuery == typedQuery) typedQuery = query
+        searchQuery = query
+    }
     val allTags = profiles
         .flatMap(ProfileInfo::tags)
         .groupBy(String::lowercase)
@@ -2408,6 +2415,9 @@ fun TagManagerScreen(
         .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
     val visibleTags = allTags.filter { (tag, _) ->
         searchQuery.isBlank() || tag.contains(searchQuery, ignoreCase = true)
+    }
+    val activeTags = androidx.compose.runtime.key(typedQuery, profiles.isEmpty()) {
+        rememberRevealList(visibleTags) { it.first.lowercase() }
     }
     val filteredProfiles = profiles.filter { profile ->
         searchQuery.isBlank() || listOf(
@@ -2418,15 +2428,26 @@ fun TagManagerScreen(
         ).any { it.contains(searchQuery, ignoreCase = true) }
     }
 
+    // Start with the matching rows already in place on each tag selection. Clearing
+    // the search keeps this group mounted and expands the returning rows.
+    var tagSelectionRevision by remember { mutableIntStateOf(0) }
+    val results = androidx.compose.runtime.key(typedQuery, tagSelectionRevision, profiles.isEmpty()) {
+        rememberRevealList(filteredProfiles, ProfileInfo::iccid)
+    }
     val listState = rememberLazyListState()
 
     DetailLazyScaffold(
         title = stringResource(R.string.profile_tags_title),
         onBack = onBack,
         listState = listState,
-        pageState = if (profiles.isEmpty()) PageStateKind.EMPTY else PageStateKind.CONTENT,
-        pageStateContent = {
-            EmptyState(
+        pageState = when {
+            initializing && profiles.isEmpty() -> PageStateKind.LOADING
+            profiles.isEmpty() -> PageStateKind.EMPTY
+            else -> PageStateKind.CONTENT
+        },
+        pageStateContent = { kind ->
+            if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
+            else EmptyState(
                 stringResource(R.string.tags_no_profiles),
                 stringResource(R.string.tags_no_profiles_message),
                 icon = ProfilesStateIcon,
@@ -2438,58 +2459,62 @@ fun TagManagerScreen(
             item {
                 Os4SearchField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it.take(MaxSearchQueryCharacters) },
+                    onValueChange = ::editSearch,
                     label = stringResource(R.string.tags_search),
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
                 )
             }
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_active)) }
-            if (allTags.isEmpty() || visibleTags.isEmpty()) {
-                item { GroupedCard { ValuePreference(
-                    title = stringResource(if (allTags.isEmpty()) R.string.tags_none_yet else R.string.tags_no_matching),
-                    value = stringResource(if (allTags.isEmpty()) R.string.tags_none_yet_summary else R.string.tags_no_matching_summary),
-                ) } }
-            } else {
-                lazyGroup(visibleTags, key = { it.first }, contentType = "tag") { (tag, count) ->
-                            ArrowPreference(
-                                title = tag,
-                                summary = pluralStringResource(
-                                    R.plurals.tags_profile_count,
-                                    count,
-                                    count,
-                                ),
-                                onClick = { searchQuery = tag },
+            item("active-tags-empty") {
+                androidx.compose.runtime.key(searchQuery) {
+                    PreferenceValueExpansion(allTags.isEmpty().takeIf { visibleTags.isEmpty() }) { noTags ->
+                        GroupedCard {
+                            ValuePreference(
+                                title = stringResource(if (noTags) R.string.tags_none_yet else R.string.tags_no_matching),
+                                value = stringResource(if (noTags) R.string.tags_none_yet_summary else R.string.tags_no_matching_summary),
                             )
-                                        }
+                        }
+                    }
+                }
+            }
+            revealingPreferenceGroup(activeTags, listState, "tag", key = { it.first.lowercase() }) { (tag, count) ->
+                ArrowPreference(
+                    title = tag,
+                    summary = pluralStringResource(R.plurals.tags_profile_count, count, count),
+                    enabled = visibleTags.any { it.first == tag },
+                    onClick = {
+                        if (searchQuery != tag) {
+                            tagSelectionRevision++
+                            searchQuery = tag
+                        }
+                    },
+                )
             }
 
-            item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_profiles_section)) }
+            item("tag-results-heading", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_profiles_section)) }
             if (filteredProfiles.isEmpty()) {
                 inlinePageStateItem(key = "tags-none-found", listState = listState) { stateModifier ->
                     EmptyState(
                         title = stringResource(R.string.tags_none_found),
                         message = stringResource(R.string.tags_none_found_message),
                         icon = MiuixIcons.Search,
-                        actionText = stringResource(R.string.common_clear), onAction = { searchQuery = "" },
+                        actionText = stringResource(R.string.common_clear), onAction = { editSearch("") },
                         modifier = stateModifier,
                     )
                 }
-            } else {
-                lazyGroup(filteredProfiles, key = { it.iccid }, contentType = "tag-profile") { profile ->
-                            ArrowPreference(
-                                title = profile.nickname.ifBlank {
-                                    profile.name.ifBlank { stringResource(R.string.profile_default_name) }
-                                },
-                                summary = profile.tags.takeIf { it.isNotEmpty() }?.joinToString()
-                                    ?: stringResource(R.string.profile_no_tags),
-                                onClick = {
-                                    selected = profile
-                                    showTagEditor = true
-                                    editableTags = profile.tags
-                                },
-                            )
-
-                }
+            }
+            revealingPreferenceGroup(results, listState, "tag-profile", key = ProfileInfo::iccid) { profile ->
+                ArrowPreference(
+                    title = profile.nickname.ifBlank { profile.name.ifBlank { stringResource(R.string.profile_default_name) } },
+                    summary = profile.tags.takeIf { it.isNotEmpty() }?.joinToString()
+                        ?: stringResource(R.string.profile_no_tags),
+                    enabled = profile in filteredProfiles,
+                    onClick = {
+                        selected = profile
+                        showTagEditor = true
+                        editableTags = profile.tags
+                    },
+                )
             }
         }
     }
@@ -2518,6 +2543,7 @@ fun ScheduledRemindersScreen(
     profiles: List<ProfileInfo>,
     onBack: () -> Unit,
     onOpen: (ProfileInfo) -> Unit,
+    initializing: Boolean = false,
 ) {
     val scheduled = profiles.filter { it.reminderAt != null }.sortedBy { it.reminderAt }
     val now = Instant.now()
@@ -2526,9 +2552,14 @@ fun ScheduledRemindersScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.reminders_scheduled_title),
         onBack = onBack,
-        pageState = if (scheduled.isEmpty()) PageStateKind.EMPTY else PageStateKind.CONTENT,
-        pageStateContent = {
-            EmptyState(
+        pageState = when {
+            initializing && scheduled.isEmpty() -> PageStateKind.LOADING
+            scheduled.isEmpty() -> PageStateKind.EMPTY
+            else -> PageStateKind.CONTENT
+        },
+        pageStateContent = { kind ->
+            if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
+            else EmptyState(
                 title = stringResource(R.string.reminders_none),
                 message = stringResource(R.string.reminders_none_message),
                 icon = MiuixIcons.Years,
@@ -2538,14 +2569,14 @@ fun ScheduledRemindersScreen(
     ) { _ ->
         if (scheduled.isNotEmpty()) {
             if (upcoming.isNotEmpty()) {
-                if (pastDue.isNotEmpty()) item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_upcoming)) }
+                if (pastDue.isNotEmpty()) mutationItem("reminders-upcoming", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_upcoming)) }
                 lazyGroup(upcoming, key = { it.iccid }, contentType = "upcoming-reminder") { profile ->
                             ReminderManagerPreference(profile, onOpen)
 
                 }
             }
             if (pastDue.isNotEmpty()) {
-                if (upcoming.isNotEmpty()) item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_past_due)) }
+                if (upcoming.isNotEmpty()) mutationItem("reminders-overdue", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_past_due)) }
                 lazyGroup(pastDue, key = { it.iccid }, contentType = "overdue-reminder") { profile ->
                             ReminderManagerPreference(profile, onOpen)
 
@@ -2574,11 +2605,17 @@ fun StatisticsScreen(
     profiles: List<ProfileInfo>,
     notifications: List<LpaNotification>,
     onBack: () -> Unit,
+    initializing: Boolean = false,
 ) {
     val enabled = profiles.count { it.state == ProfileState.ENABLED }
     val tagged = profiles.count { it.tags.isNotEmpty() }
     val estimatedBytes = profiles.mapNotNull(ProfileInfo::estimatedBytes).sum()
-    DetailLazyScaffold(title = stringResource(R.string.statistics_title), onBack = onBack) { _ ->
+    DetailLazyScaffold(
+        title = stringResource(R.string.statistics_title),
+        onBack = onBack,
+        pageState = if (initializing) PageStateKind.LOADING else PageStateKind.CONTENT,
+        pageStateContent = { LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize()) },
+    ) { _ ->
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_profiles_section)) }
         item {
             GroupedCard {
@@ -2668,19 +2705,21 @@ fun LogsScreen(
     ) { _ ->
 
         item {
-            GroupedCard {
-                OverlayDropdownPreference(
-                    items = listOf(stringResource(R.string.logs_all_levels)) +
-                        LogLevel.entries.map { stringResource(it.labelResource()) },
-                    selectedIndex = selectedLevel,
-                    title = stringResource(R.string.logs_level),
-                    summary = pluralStringResource(
-                        R.plurals.logs_visible_entries,
-                        visibleLogs.size,
-                        visibleLogs.size,
-                    ),
-                    onSelectedIndexChange = { selectedLevel = it },
-                )
+            WithoutTextMotion {
+                GroupedCard {
+                    OverlayDropdownPreference(
+                        items = listOf(stringResource(R.string.logs_all_levels)) +
+                            LogLevel.entries.map { stringResource(it.labelResource()) },
+                        selectedIndex = selectedLevel,
+                        title = stringResource(R.string.logs_level),
+                        summary = pluralStringResource(
+                            R.plurals.logs_visible_entries,
+                            visibleLogs.size,
+                            visibleLogs.size,
+                        ),
+                        onSelectedIndexChange = { selectedLevel = it },
+                    )
+                }
             }
         }
         if (visibleLogs.isEmpty()) {
@@ -2696,7 +2735,7 @@ fun LogsScreen(
             }
         } else {
             items(visibleLogs, key = { it.id }, contentType = { "log" }) { entry ->
-                Box(Modifier.animateItem()) { LogCard(entry) }
+                Box(rowMutation()) { LogCard(entry) }
             }
         }
     }
@@ -2755,12 +2794,11 @@ private fun ProfileHero(
         .filter(String::isNotBlank)
         .sortedBy(String::lowercase)
     val reminderText = profile.reminderAt?.formatReminderDate()
-    val hasHeroMetadata = profileTags.isNotEmpty() || reminderText != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .padding(top = 24.dp, bottom = if (hasHeroMetadata) 0.dp else 24.dp),
+            .padding(top = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ResolvedProfileArtwork(
@@ -2777,10 +2815,13 @@ private fun ProfileHero(
             cornerRadius = 20.dp,
         )
         Spacer(Modifier.height(16.dp))
-        if (displayName.hasPhoneNumber) {
-            if (displayName.nameText.isNotEmpty()) {
+        androidx.compose.runtime.key(settings.profileNameRedaction) {
+        MutationContent(displayName, contentKey = { it.hasPhoneNumber }) { shownName ->
+        if (shownName.hasPhoneNumber) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (shownName.nameText.isNotEmpty()) {
                 Text(
-                    text = displayName.nameText,
+                    text = shownName.nameText,
                     style = MiuixTheme.textStyles.title1,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -2789,7 +2830,7 @@ private fun ProfileHero(
                 )
             }
             Text(
-                text = displayName.phoneText,
+                text = shownName.phoneText,
                 style = MiuixTheme.textStyles.title1,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -2802,20 +2843,23 @@ private fun ProfileHero(
                 ) {
                     context.getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(
-                            ClipData.newPlainText(phoneClipboardLabel, displayName.phoneText),
+                            ClipData.newPlainText(phoneClipboardLabel, shownName.phoneText),
                         )
                     showSnackbar(phoneCopiedMessage, SnackbarDuration.Short)
                 },
             )
+            }
         } else {
             Text(
-                text = displayName.fullText,
+                text = shownName.fullText,
                 style = MiuixTheme.textStyles.title1,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
+        }
+        }
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -2829,15 +2873,7 @@ private fun ProfileHero(
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        if (hasHeroMetadata) {
-            Spacer(Modifier.height(6.dp))
-            ProfileHeroMetadataRow(
-                tags = profileTags,
-                reminderText = reminderText,
-                onOpenTags = onOpenTags,
-                onOpenReminder = onOpenReminder,
-            )
-        }
+        ProfileHeroMetadataRow(profileTags, reminderText, onOpenTags, onOpenReminder)
     }
 }
 
@@ -2849,35 +2885,30 @@ private fun ProfileHeroMetadataRow(
     onOpenReminder: () -> Unit,
 ) {
     val visibleTagCount = if (reminderText != null) 1 else 2
-    val visibleTags = tags.take(visibleTagCount)
-    val hiddenTagCount = (tags.size - visibleTags.size).coerceAtLeast(0)
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(top = 6.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (visibleTags.isNotEmpty()) {
+        InlineMetadata(tags.takeIf { it.isNotEmpty() }) { displayed ->
             ProfileHeroMetadataAction(
                 onClickLabel = stringResource(R.string.profile_tags),
+                enabled = tags.isNotEmpty(),
                 onClick = onOpenTags,
             ) {
-                visibleTags.forEach { tag ->
-                    ProfileHeroTagChip(text = tag)
-                }
-                if (hiddenTagCount > 0) {
-                    ProfileHeroTagChip(
-                        text = stringResource(R.string.profile_tags_overflow, hiddenTagCount),
-                    )
+                ProfileTagChips(displayed, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) {
+                    ProfileHeroTagChip(text = it)
                 }
             }
         }
-        if (visibleTags.isNotEmpty() && reminderText != null) {
+        if (tags.isNotEmpty() && reminderText != null) {
             Spacer(Modifier.width(2.dp))
         }
-        reminderText?.let { dateText ->
+        InlineMetadata(reminderText) { dateText ->
             ProfileHeroMetadataAction(
                 onClickLabel = stringResource(R.string.profile_reminder),
+                enabled = reminderText != null,
                 onClick = onOpenReminder,
             ) {
                 Row(
@@ -2913,6 +2944,7 @@ private fun ProfileHeroMetadataRow(
 @Composable
 private fun ProfileHeroMetadataAction(
     onClickLabel: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -2922,6 +2954,7 @@ private fun ProfileHeroMetadataAction(
             .defaultMinSize(minHeight = 48.dp)
             .clickable(
                 interactionSource = interactionSource,
+                enabled = enabled,
                 indication = null,
                 onClickLabel = onClickLabel,
                 onClick = onClick,
@@ -2977,6 +3010,7 @@ private fun ProfileTagsEditor(
             )
         }
     }
+    val initialRows = remember { rows.toSet() }
     var showAddTag by remember { mutableStateOf(false) }
     val atLimit = tags.size >= MaxProfileTags
 
@@ -2987,7 +3021,10 @@ private fun ProfileTagsEditor(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(bottom = 8.dp),
         )
-        rows.forEach { tag ->
+        rows.forEach { tag -> androidx.compose.runtime.key(tag) {
+            val presence = remember { MutableTransitionState(tag in initialRows).apply { targetState = true } }
+            val visibility = rememberTransition(presence, label = "Tag option")
+            PreferenceExpansion(visibility, visibility.preferenceExpansionLayer(blur = true)) {
             val checked = tags.any { it.equals(tag, ignoreCase = true) }
             CheckboxPreference(
                 title = tag,
@@ -3004,7 +3041,8 @@ private fun ProfileTagsEditor(
                     )
                 },
             )
-        }
+            }
+        } }
         ArrowPreference(
             title = stringResource(R.string.tags_add),
             summary = stringResource(if (atLimit) R.string.tags_limit_reached else R.string.tags_add_summary),

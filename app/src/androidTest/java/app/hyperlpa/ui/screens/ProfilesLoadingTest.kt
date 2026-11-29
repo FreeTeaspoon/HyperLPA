@@ -1,7 +1,12 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
@@ -25,6 +31,7 @@ import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onNodeWithText
 import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.settings.AppSettings
+import app.hyperlpa.data.settings.ProfileLayout
 import app.hyperlpa.domain.model.EuiccInfo
 import app.hyperlpa.domain.model.LpaOperation
 import app.hyperlpa.domain.model.ProfileClass
@@ -35,11 +42,14 @@ import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.ui.BluetoothReaderUiState
 import app.hyperlpa.ui.HyperLpaUiState
 import app.hyperlpa.ui.LocalMiuixSnackbar
+import app.hyperlpa.ui.components.PreferenceTextMotion
 import app.hyperlpa.ui.theme.HyperLpaTheme
 import org.junit.Rule
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.TopAppBarState
 
 class ProfilesLoadingTest {
     @get:Rule val compose = createComposeRule()
@@ -96,29 +106,51 @@ class ProfilesLoadingTest {
     }
 
     @Test
-    fun uncachedSwitchShowsProfilesAsSoonAsReaderIsReady() {
-        val state = mutableStateOf(loaded)
+    fun uncachedSwitchKeepsHeaderAndCutsToTheNewCardOnTheFirstFrame() {
+        val target = ReaderInfo("target", "Second reader", ReaderKind.OMAPI)
+        val targetInfo = EuiccInfo(eid = "89049032000000000000000000000001")
+        val targetProfile = profile.copy(iccid = "second-profile", name = "Second profile")
+        val online = loaded.copy(lpa = loaded.lpa.copy(readers = listOf(reader, target)))
+        val state = mutableStateOf(online)
         show({ state.value })
         assertControlsEnabled()
+        val eidTitle = compose.onNodeWithText("EID", useUnmergedTree = true)
+        val originalTop = eidTitle.getUnclippedBoundsInRoot().top
+        compose.mainClock.autoAdvance = false
 
         compose.runOnIdle {
-            state.value = loaded.copy(
-                lpa = loaded.lpa.copy(
-                    selectedReaderId = null, euiccInfo = null, profiles = emptyList(),
-                    operation = LpaOperation.Connecting(reader.name),
-                ),
-            )
+            state.value = online.copy(lpa = online.lpa.copy(
+                operation = LpaOperation.Connecting(target.name, target.id),
+            ))
         }
-        assertResultHidden()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Active reader").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Second reader", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Reading…").assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("Test profile", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(info.eid, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(originalTop, eidTitle.getUnclippedBoundsInRoot().top)
+
         compose.runOnIdle {
-            state.value = state.value.copy(lpa = state.value.lpa.copy(euiccInfo = info))
+            state.value = state.value.copy(lpa = state.value.lpa.copy(
+                selectedReaderId = null, euiccInfo = targetInfo, profiles = listOf(targetProfile),
+            ))
         }
-        assertResultHidden()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Reading…").assertIsDisplayed()
+        compose.onNodeWithText(targetInfo.eid, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Second profile", substring = true).assertDoesNotExist()
+
         compose.runOnIdle {
-            state.value = loaded.copy(profileEnrichmentReady = false)
+            state.value = state.value.copy(lpa = state.value.lpa.copy(
+                selectedReaderId = target.id, operation = LpaOperation.Idle,
+            ), profileEnrichmentReady = false)
         }
-        assertControlsEnabled()
-        compose.runOnIdle { state.value = loaded }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Reading…").assertDoesNotExist()
+        compose.onNodeWithText(targetInfo.eid, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Second profile", substring = true).assertIsDisplayed()
+        assertEquals(originalTop, eidTitle.getUnclippedBoundsInRoot().top)
         assertControlsEnabled()
     }
 
@@ -221,23 +253,71 @@ class ProfilesLoadingTest {
         }
     }
 
+    @Test
+    fun profileListReportsEachScrollDeltaOnce() = checkScrollDelta(ProfileLayout.LIST)
+
+    @Test
+    fun profileWaterfallReportsEachScrollDeltaOnce() = checkScrollDelta(ProfileLayout.WATERFALL)
+
+    private fun checkScrollDelta(layout: ProfileLayout) {
+        val settings = loaded.settings.copy(profileLayout = layout)
+        val profiles = List(24) { index -> profile.copy(iccid = "profile-$index", name = "Profile $index") }
+        val state = loaded.copy(settings = settings, lpa = loaded.lpa.copy(profiles = profiles))
+        val list = LazyListState()
+        val grid = LazyGridState()
+        val toolbar = TopAppBarState(0f, 0f, 0f)
+        show({ state }, listState = list, gridState = grid, toolbarState = toolbar)
+
+        fun visibleOffsets(): Map<Any, Int> = if (layout == ProfileLayout.WATERFALL) {
+            grid.layoutInfo.visibleItemsInfo.associate { it.key to it.offset.y }
+        } else {
+            list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
+        }
+
+        val before = compose.runOnIdle { visibleOffsets() }
+        compose.onNode(hasScrollAction()).performTouchInput {
+            down(Offset(width * .5f, height * .75f))
+            repeat(8) { moveBy(Offset(0f, -height * .018f), delayMillis = 32) }
+            advanceEventTime(150)
+            up()
+        }
+        compose.runOnIdle {
+            val after = visibleOffsets()
+            val anchor = after.keys.first { it in before && it in profiles.map(ProfileInfo::iccid) }
+            val displacement = after.getValue(anchor) - before.getValue(anchor)
+            assertTrue("The gesture must move a visible profile", displacement < 0)
+            assertEquals("The toolbar must see the displacement once", displacement.toFloat(), toolbar.contentOffset, 1f)
+        }
+    }
+
     private fun show(
         state: () -> HyperLpaUiState,
         onOpenProfile: (ProfileInfo) -> Unit = {},
         onSelectReader: (String) -> Unit = {},
         onSnackbar: (String) -> Unit = {},
+        listState: LazyListState? = null,
+        gridState: LazyGridState? = null,
+        toolbarState: TopAppBarState? = null,
     ) {
         compose.setContent {
             val current = state()
             HyperLpaTheme(settings = current.settings) {
-                CompositionLocalProvider(LocalMiuixSnackbar provides { message, _ -> onSnackbar(message) }) {
+                CompositionLocalProvider(
+                    LocalMiuixSnackbar provides { message, _ -> onSnackbar(message) },
+                    LocalPlainTextMotion provides { text, modifier, alignment, content ->
+                        PreferenceTextMotion(text, modifier, alignment, content)
+                    },
+                ) {
                 Scaffold { padding ->
                     ProfilesScreen(
-                        state = current, contentPadding = padding, scrollBehavior = MiuixScrollBehavior(),
+                        state = current, contentPadding = padding,
+                        scrollBehavior = if (toolbarState == null) MiuixScrollBehavior() else MiuixScrollBehavior(toolbarState),
                         bluetoothReaderState = BluetoothReaderUiState(false, false, false, false),
                         onSearchChange = {}, onSelectReader = onSelectReader, onResolveReaderAccess = {},
                         onOpenEuiccDetails = {}, onOpenProfile = onOpenProfile, onEnableChange = { _, _ -> },
                         onSetPinned = { _, _ -> }, onRename = { _, _ -> }, onRefresh = {},
+                        listState = listState ?: rememberLazyListState(),
+                        gridState = gridState ?: rememberLazyGridState(),
                     )
                 }
                 }

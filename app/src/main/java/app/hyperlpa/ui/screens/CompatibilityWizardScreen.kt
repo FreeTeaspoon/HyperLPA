@@ -80,14 +80,14 @@ fun CompatibilityWizardScreen(
         refreshEnabled = shown != null && !checking,
         pageState = if (shown == null) app.hyperlpa.ui.components.PageStateKind.LOADING else app.hyperlpa.ui.components.PageStateKind.CONTENT,
         pageStateContent = { LoadingState(stringResource(R.string.compatibility_checking), Modifier.fillMaxSize()) },
-        onRefresh = if (shown == null) null else ({
-            if (!refreshing) {
+        onRefresh = {
+            if (shown != null && !checking && !refreshing) {
                 refreshing = true
                 scope.launch {
                     try { onRefreshReaders() } finally { refreshing = false }
                 }
             }
-        }),
+        },
     ) { _ ->
         item(contentType = PageStart.Viewport) {
             shown?.let { CompatibilityResultContent(it, firstRun, onContinue) }

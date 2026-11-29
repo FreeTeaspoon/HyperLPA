@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.MishkaPageContent
 import app.hyperlpa.ui.components.PageStart
 import android.app.LocaleConfig
@@ -8,8 +9,8 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ime
@@ -45,7 +46,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.hyperlpa.domain.model.ReaderKind
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +66,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +87,7 @@ import app.hyperlpa.domain.model.LpaOperation
 import app.hyperlpa.domain.model.NotificationOperation
 import app.hyperlpa.domain.model.ProfileInfo
 import app.hyperlpa.domain.model.ProfileState
+import app.hyperlpa.domain.model.ReaderInfo
 import app.hyperlpa.domain.model.takeUnicodeCodePoints
 import app.hyperlpa.ui.HyperLpaUiState
 import app.hyperlpa.ui.BluetoothReaderAvailability
@@ -94,9 +97,18 @@ import app.hyperlpa.ui.components.EmptyState
 import app.hyperlpa.ui.components.ErrorState
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.LoadingState
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.MutationVisibility
+import app.hyperlpa.ui.components.InlineMetadata
+import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.RowInsertion
+import app.hyperlpa.ui.components.RowRemoval
+import app.hyperlpa.ui.components.fillRemainingHeight
+import app.hyperlpa.ui.components.rowMutation
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.ScrollablePageState
 import app.hyperlpa.ui.components.PageStateHost
+import app.hyperlpa.ui.components.PagePullToRefresh
 import app.hyperlpa.ui.components.ProfilesStateIcon
 import app.hyperlpa.ui.components.ReaderStateIcon
 import app.hyperlpa.ui.components.RefreshHeaderTopGap
@@ -105,7 +117,7 @@ import app.hyperlpa.ui.components.pageStateTransition
 import app.hyperlpa.ui.components.ResolvedProfileArtwork
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.SectionHeading
-import app.hyperlpa.ui.components.PageStateFadeInMillis
+import app.hyperlpa.ui.components.ValuePreference
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.TextInputDialog
@@ -127,8 +139,8 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
@@ -186,6 +198,10 @@ fun ProfilesScreen(
     // must not invalidate the home list while the bottom-sheet entrance animation is running.
     val profileActionsState = remember { mutableStateOf<ProfileInfo?>(null) }
     val profiles = state.profiles
+    val connection = state.lpa.operation as? LpaOperation.Connecting
+    val shownReader = connection?.readerId?.let { targetId ->
+        state.lpa.readers.firstOrNull { it.id == targetId }
+    } ?: state.lpa.selectedReader
     val profileSwitchLocked = state.lpa.operation !is LpaOperation.Idle || state.lpa.readerSnapshotPendingRefresh ||
         state.requestedProfileSwitchIccid != null
     val readerSelectionEnabled = state.requestedProfileSwitchIccid == null &&
@@ -203,12 +219,13 @@ fun ProfilesScreen(
     val hasNoSearchResults = state.searchQuery.isNotBlank() &&
         state.lpa.profiles.isNotEmpty() &&
         profiles.isEmpty()
-    val loadingMessage = when (val operation = state.lpa.operation) {
-        is LpaOperation.Connecting -> stringResource(
+    val loadingMessage = if (connection != null) {
+        stringResource(
             R.string.profiles_connecting_reader,
-            operation.readerName,
+            connection.readerName,
         )
-        else -> stringResource(
+    } else {
+        stringResource(
             if (state.lpa.profiles.isEmpty()) {
                 R.string.reader_loading
             } else {
@@ -246,12 +263,19 @@ fun ProfilesScreen(
         awaitInitialArtwork = state.settings.showProfileIconOnHome &&
             lastPageState.kind == PageStateKind.LOADING && !artworkWarmupReady,
     )
-    val useGrid = state.settings.profileLayout == ProfileLayout.WATERFALL &&
-        pageState == PageStateKind.CONTENT && profiles.isNotEmpty()
+    val inlineReaderLoading = pageState == PageStateKind.LOADING && connection != null &&
+        lastPageState.kind != PageStateKind.LOADING
+    val hostState = if (pageState == PageStateKind.LOADING && !inlineReaderLoading) {
+        PageStateKind.LOADING
+    } else {
+        PageStateKind.CONTENT
+    }
+    val useGrid = state.settings.profileLayout == ProfileLayout.WATERFALL
+    val visibleProfiles = if (pageState == PageStateKind.CONTENT) profiles else emptyList()
     val activeViewport = if (useGrid) app.hyperlpa.ui.components.rememberHeaderViewport(gridState)
         else app.hyperlpa.ui.components.rememberHeaderViewport(listState)
     SideEffect { onViewportChanged(activeViewport) }
-    SideEffect { lastPageState.kind = pageState }
+    SideEffect { lastPageState.kind = hostState }
     val isRefreshing = refreshPending
     val stateModel = when (pageState) {
         PageStateKind.LOADING -> ProfilesStateModel(kind = PageStateKind.LOADING, title = loadingMessage)
@@ -290,9 +314,45 @@ fun ProfilesScreen(
         androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this).toDp()
     })
     val listBottomPadding = bottomInset + 24.dp
+    val stateContent: @Composable (Modifier) -> Unit = { fillModifier ->
+        AnimatedContent(
+            // The refresh indicator reports progress itself during a pull.
+            targetState = stateModel,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = { pageStateTransition() },
+            contentAlignment = Alignment.TopCenter,
+            contentKey = { it?.kind },
+            label = "profiles-state",
+        ) { model ->
+            if (model != null) when (model.kind) {
+                PageStateKind.LOADING -> LoadingState(
+                    message = model.title,
+                    modifier = fillModifier,
+                )
+                PageStateKind.ERROR -> ErrorState(
+                    title = model.title,
+                    message = model.message,
+                    modifier = fillModifier,
+                    icon = model.icon,
+                    actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
+                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
+                )
+                PageStateKind.EMPTY -> EmptyState(
+                    title = model.title,
+                    message = model.message,
+                    modifier = fillModifier,
+                    icon = model.icon,
+                    actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
+                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
+                )
+                PageStateKind.CONTENT -> Unit
+            }
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        PullToRefresh(
+        PagePullToRefresh(
+            suppressRefresh = pageState == PageStateKind.LOADING,
             isRefreshing = isRefreshing,
             enabled = state.lpa.initialized && (state.lpa.operation is LpaOperation.Idle || isRefreshing),
             onRefresh = {
@@ -301,7 +361,7 @@ fun ProfilesScreen(
                 if (pageState == PageStateKind.ERROR) onResolveReaderAccess()
                 onRefresh()
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().overScrollVertical(),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap,
                 bottom = contentPadding.calculateBottomPadding(),
@@ -310,7 +370,7 @@ fun ProfilesScreen(
 
         ) {
             CenteredContent { sidePadding ->
-                PageStateHost(state = if (pageState == PageStateKind.LOADING) PageStateKind.LOADING else PageStateKind.CONTENT) { result ->
+                PageStateHost(state = hostState) { result ->
                 if (result == PageStateKind.LOADING) {
                     // Same area as the list's state item, so loading lines up with what follows it.
                     LoadingState(
@@ -319,55 +379,73 @@ fun ProfilesScreen(
                             .fillMaxSize()
                             .padding(top = listTopPadding, bottom = listBottomPadding),
                     )
-                } else if (
-                    useGrid
-                ) {
+                } else key(shownReader?.id, inlineReaderLoading) {
+                    AnimatedContent(
+                    targetState = useGrid,
+                    transitionSpec = { pageStateTransition() },
+                    label = "profile-layout",
+                ) { grid ->
+                    if (grid) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(280.dp),
                         state = gridState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            .scrollEndHaptic(),
                         overscrollEffect = null,
                         contentPadding = PaddingValues(
                             start = sidePadding,
                             end = sidePadding,
-                            top = contentPadding.calculateTopPadding() + ProfilesFirstCardGap,
-                            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                            top = listTopPadding,
+                            bottom = listBottomPadding,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                             ProfilesHeader(
                                 state = state,
+                                shownReader = shownReader,
+                                reading = inlineReaderLoading,
                                 enabled = readerSelectionEnabled,
                                 onSearchChange = onSearchChange,
                                 onSelectReader = onSelectReader,
                                 onOpenEuiccDetails = onOpenEuiccDetails,
                             )
                         }
-                        items(profiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
-                            Box(Modifier.animateItem()) { ProfileCard(
+                        items(visibleProfiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
+                            ProfileCard(
                                 profile = profile,
+                                modifier = Modifier.animateItem(fadeInSpec = RowInsertion, fadeOutSpec = RowRemoval),
                                 artwork = artworkLoadState.artwork(profile.iccid),
                                 state = state,
                                 switchEnabled = !profileSwitchLocked,
                                 onOpen = { onOpenProfile(profile) },
                                 onEnableChange = { enabled -> onEnableChange(profile.iccid, enabled) },
                                 onLongPress = { profileActionsState.value = profile },
-                            ) }
+                            )
+                        }
+                        if (stateModel != null) {
+                            item(key = ProfilesStateKey, span = { GridItemSpan(maxLineSpan) }) {
+                                val remainingHeight = remember(gridState) {
+                                    derivedStateOf {
+                                        val layout = gridState.layoutInfo
+                                        val header = layout.visibleItemsInfo.firstOrNull { it.key == "header" }
+                                        if (header == null) 0 else layout.viewportSize.height -
+                                            layout.beforeContentPadding - layout.afterContentPadding - header.size.height
+                                    }
+                                }
+                                Box(Modifier.animateItem(fadeInSpec = RowInsertion, placementSpec = null, fadeOutSpec = RowRemoval)) {
+                                    stateContent(Modifier.fillRemainingHeight(remainingHeight))
+                                }
+                            }
                         }
                     }
-                } else {
+                    } else {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            .scrollEndHaptic(),
                         overscrollEffect = null,
                         contentPadding = PaddingValues(
                             start = sidePadding,
@@ -379,6 +457,8 @@ fun ProfilesScreen(
                         item(key = "header") {
                             ProfilesHeader(
                                 state = state,
+                                shownReader = shownReader,
+                                reading = inlineReaderLoading,
                                 enabled = readerSelectionEnabled,
                                 onSearchChange = onSearchChange,
                                 onSelectReader = onSelectReader,
@@ -386,56 +466,27 @@ fun ProfilesScreen(
                             )
                         }
                         if (pageState == PageStateKind.CONTENT) {
-                            items(profiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
-                                Box(Modifier.animateItem()) { ProfileCard(
+                            items(visibleProfiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
+                                ProfileCard(
                                     profile = profile,
+                                    modifier = rowMutation(),
                                     artwork = artworkLoadState.artwork(profile.iccid),
                                     state = state,
                                     switchEnabled = !profileSwitchLocked,
                                     onOpen = { onOpenProfile(profile) },
                                     onEnableChange = { enabled -> onEnableChange(profile.iccid, enabled) },
                                     onLongPress = { profileActionsState.value = profile },
-                                ) }
+                                )
                             }
                         }
                         if (stateModel != null) {
                             inlinePageStateItem(key = ProfilesStateKey, listState = listState) { fillModifier ->
-                                AnimatedContent(
-                                    // The refresh indicator reports progress itself during a pull.
-                                    targetState = stateModel,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    transitionSpec = { pageStateTransition() },
-                                    contentAlignment = Alignment.TopCenter,
-                                    contentKey = { it?.kind to it?.title },
-                                    label = "profiles-state",
-                                ) { model ->
-                                    if (model != null) when (model.kind) {
-                                        PageStateKind.LOADING -> LoadingState(
-                                            message = model.title,
-                                            modifier = fillModifier,
-                                        )
-                                        PageStateKind.ERROR -> ErrorState(
-                                            title = model.title,
-                                            message = model.message,
-                                            modifier = fillModifier,
-                                            icon = model.icon,
-                                            actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                                            onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
-                                        )
-                                        PageStateKind.EMPTY -> EmptyState(
-                                            title = model.title,
-                                            message = model.message,
-                                            modifier = fillModifier,
-                                            icon = model.icon,
-                                            actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                                            onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
-                                        )
-                                        PageStateKind.CONTENT -> Unit
-                                    }
-                                }
+                                stateContent(fillModifier)
                             }
                         }
                     }
+                }
+                }
                 }
             }
         }
@@ -458,6 +509,8 @@ internal fun profilesPageState(
     awaitInitialContent: Boolean = false,
     awaitInitialArtwork: Boolean = false,
 ): PageStateKind = when {
+    lpa.operation is LpaOperation.Connecting && lpa.operation.readerId != null &&
+        lpa.operation.readerId != lpa.selectedReaderId -> PageStateKind.LOADING
     lpa.operation is LpaOperation.Connecting && !lpa.readerSnapshotPendingRefresh &&
         lpa.selectedReader == null ->
         PageStateKind.LOADING
@@ -618,6 +671,8 @@ internal fun ProfileRenameDialog(
 @Composable
 private fun ProfilesHeader(
     state: HyperLpaUiState,
+    shownReader: ReaderInfo?,
+    reading: Boolean,
     enabled: Boolean,
     onSearchChange: (String) -> Unit,
     onSelectReader: (String) -> Unit,
@@ -634,38 +689,36 @@ private fun ProfilesHeader(
             showEnrichmentLoading = true
         }
     }
-    val connecting = state.lpa.operation is LpaOperation.Connecting
     Column(modifier = modifier.fillMaxWidth()) {
         val showEid = state.settings.showEidOnHome
         val showReaderSelector = state.settings.showReaderSelectorOnHome && state.lpa.readers.isNotEmpty()
-        if (showReaderSelector || showEid) {
-            GroupedCard {
-                if (showReaderSelector) {
-                    // A reader without a cached card is unselected until it opens; name it meanwhile.
-                    val shownReader = state.lpa.selectedReader
-                        ?: (state.lpa.operation as? LpaOperation.Connecting)?.let { connecting ->
-                            state.lpa.readers.firstOrNull { it.name == connecting.readerName }
-                        }
-                    val selectedIndex = state.lpa.readers.indexOfFirst { it.id == shownReader?.id }
-                    OverlayDropdownPreference(
-                        title = stringResource(R.string.profiles_active_reader),
-                        summary = shownReader?.detail
-                            ?: stringResource(R.string.profiles_select_reader),
-                        enabled = enabled,
-                        items = state.lpa.readers.map { it.name },
-                        selectedIndex = selectedIndex,
-                        onSelectedIndexChange = { index ->
-                            if (enabled) onSelectReader(state.lpa.readers[index].id)
-                        },
-                    )
-                }
-                if (showEid) {
-                    ProfilesEidRow(state, connecting, onOpenEuiccDetails)
+        MutationVisibility(showReaderSelector || showEid) {
+            CompositionLocalProvider(LocalPlainTextMotion provides null) {
+                GroupedCard {
+                    MutationVisibility(showReaderSelector) {
+                        val selectedIndex = state.lpa.readers.indexOfFirst { it.id == shownReader?.id }
+                        OverlayDropdownPreference(
+                            title = stringResource(R.string.profiles_active_reader),
+                            summary = shownReader?.detail
+                                ?: stringResource(R.string.profiles_select_reader),
+                            enabled = enabled,
+                            items = state.lpa.readers.map { it.name },
+                            selectedIndex = selectedIndex,
+                            onSelectedIndexChange = { index ->
+                                if (enabled) state.lpa.readers.getOrNull(index)?.let { onSelectReader(it.id) }
+                            },
+                        )
+                    }
+                    MutationVisibility(showEid) {
+                        ProfilesEidRow(state, reading, onOpenEuiccDetails)
+                    }
                 }
             }
         }
         AnimatedVisibility(
-            visible = state.settings.showProfileSearch && (state.lpa.selectedReader != null || connecting),
+            visible = state.settings.showProfileSearch && shownReader != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
         ) {
             Column {
                 app.hyperlpa.ui.components.Os4SearchField(
@@ -676,7 +729,11 @@ private fun ProfilesHeader(
                 )
             }
         }
-        AnimatedVisibility(visible = showEnrichmentLoading) {
+        AnimatedVisibility(
+            visible = showEnrichmentLoading,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
             Text(
                 text = stringResource(R.string.profiles_optional_data_loading),
                 style = MiuixTheme.textStyles.footnote1,
@@ -688,22 +745,17 @@ private fun ProfilesHeader(
 }
 
 @Composable
-private fun ProfilesEidRow(state: HyperLpaUiState, connecting: Boolean, onOpenDetails: () -> Unit) {
-    val info = state.lpa.euiccInfo
-    val cardName = state.currentEuiccName
+private fun ProfilesEidRow(state: HyperLpaUiState, reading: Boolean, onOpenDetails: () -> Unit) {
+    val info = state.lpa.euiccInfo.takeUnless { reading }
+    val cardName = state.currentEuiccName.takeIf { info != null }
     val redaction = state.settings.eidRedaction
     val title = cardName ?: stringResource(R.string.euicc_eid)
     val summary = if (info == null) {
-        stringResource(if (connecting) R.string.euicc_eid_reading else R.string.common_unavailable)
+        stringResource(if (reading) R.string.euicc_eid_reading else R.string.common_unavailable)
     } else {
         val eid = redactIdentifier(info.eid, redaction)
         if (cardName == null) eid else stringResource(R.string.euicc_eid_named_summary, eid)
     }
-    val arrowAlpha = animateFloatAsState(
-        targetValue = if (info != null) 1f else 0f,
-        animationSpec = tween(PageStateFadeInMillis),
-        label = "EID arrow",
-    )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     BasicComponent(
         onClick = onOpenDetails.takeIf { info != null },
@@ -712,39 +764,28 @@ private fun ProfilesEidRow(state: HyperLpaUiState, connecting: Boolean, onOpenDe
                 imageVector = MiuixIcons.Basic.ArrowRight,
                 contentDescription = null,
                 modifier = Modifier.padding(start = 8.dp).size(width = 10.dp, height = 16.dp).graphicsLayer {
-                    alpha = arrowAlpha.value
+                    alpha = if (info != null) 1f else 0f
                     scaleX = if (rtl) -1f else 1f
                 },
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
         },
     ) {
-        val labels = title to summary
-        key(redaction) {
-            AnimatedContent(
-                targetState = labels,
-                transitionSpec = { pageStateTransition() },
-                label = "EID labels",
-            ) { shown ->
-                Column(if (shown == labels) Modifier else Modifier.clearAndSetSemantics {}) {
-                    Text(
-                        text = shown.first,
-                        fontSize = MiuixTheme.textStyles.headline1.fontSize,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = shown.second,
-                        fontSize = MiuixTheme.textStyles.body2.fontSize,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        Text(
+            text = title,
+            fontSize = MiuixTheme.textStyles.headline1.fontSize,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = summary,
+            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -763,6 +804,7 @@ internal fun ProfileCard(
     onEnableChange: (Boolean) -> Unit,
     onLongPress: () -> Unit,
     preview: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val isEnabled = profile.state == ProfileState.ENABLED
     val fallbackName = stringResource(R.string.profile_default_name)
@@ -867,7 +909,7 @@ internal fun ProfileCard(
     val profileActionsDescription = stringResource(R.string.profile_actions_title)
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 6.dp)
@@ -892,7 +934,7 @@ internal fun ProfileCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (state.settings.showProfileIconOnHome) {
+            MutationVisibility(state.settings.showProfileIconOnHome, resize = false) {
                 ResolvedProfileArtwork(
                     profile = profile,
                     artwork = artwork,
@@ -900,56 +942,32 @@ internal fun ProfileCard(
                 )
             }
             Column(Modifier.weight(1f)) {
-                if (showProfileName) {
-                    val isLastInfoRow = profileIccidText == null && !showProfileProvider
-                    if (isLastInfoRow && inlineProfileSizeText != null) {
-                        ProfileCardInfoRow(text = inlineProfileSizeText) {
-                            ProfileCardName(
-                                text = displayName.fullText,
-                                countryFlag = countryFlag,
-                            )
-                        }
-                    } else {
+                PreferenceExpansion(visible = showProfileName, blur = true) {
+                    val size = inlineProfileSizeText.takeIf { profileIccidText == null && !showProfileProvider }
+                    ProfileCardInfoRow(size) {
                         ProfileCardName(
                             text = displayName.fullText,
                             countryFlag = countryFlag,
                         )
                     }
                 }
-                if (profileIccidText != null) {
-                    val isLastInfoRow = !showProfileProvider
-                    if (isLastInfoRow && inlineProfileSizeText != null) {
-                        ProfileCardInfoRow(text = inlineProfileSizeText) {
-                            Text(
-                                text = profileIccidText,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                key(state.settings.iccidRedaction) {
+                    MutationContent(profileIccidText, contentKey = { it != null }) { displayedIccid ->
+                        if (displayedIccid != null) {
+                            ProfileCardInfoRow(inlineProfileSizeText.takeUnless { showProfileProvider }) {
+                                Text(
+                                    text = displayedIccid,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                    } else {
-                        Text(
-                            text = profileIccidText,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
-                if (showProfileProvider) {
-                    if (inlineProfileSizeText != null) {
-                        ProfileCardInfoRow(text = inlineProfileSizeText) {
-                            Text(
-                                text = profile.providerName.ifBlank { unknownOperator },
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    } else {
+                PreferenceExpansion(visible = showProfileProvider, blur = true) {
+                    ProfileCardInfoRow(inlineProfileSizeText) {
                         Text(
                             text = profile.providerName.ifBlank { unknownOperator },
                             style = MiuixTheme.textStyles.body2,
@@ -959,20 +977,9 @@ internal fun ProfileCard(
                         )
                     }
                 }
-                if (profileTags.isNotEmpty() || reminderAt != null || footerProfileSizeText != null) {
-                    Spacer(
-                        Modifier.height(
-                            if (profileTags.isNotEmpty()) 6.dp else 8.dp,
-                        ),
-                    )
-                    ProfileCardMetadataFooter(
-                        tags = profileTags,
-                        reminderAt = reminderAt,
-                        profileSizeText = footerProfileSizeText,
-                    )
-                }
+                ProfileCardMetadataFooter(profileTags, reminderAt, footerProfileSizeText)
             }
-            if (state.settings.showProfileSwitchOnHome) {
+            MutationVisibility(state.settings.showProfileSwitchOnHome, resize = false) {
                 Switch(
                     checked = isEnabled,
                     onCheckedChange = onEnableChange.takeUnless { preview },
@@ -1003,15 +1010,15 @@ private fun ProfileCardName(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        countryFlag?.let { flag ->
-            Text(
-                text = flag,
-                style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-            )
+        InlineMetadata(countryFlag) { flag ->
+                Text(
+                    text = flag,
+                    style = MiuixTheme.textStyles.body1,
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
         }
         Text(
             text = text,
@@ -1026,18 +1033,19 @@ private fun ProfileCardName(
 
 @Composable
 private fun ProfileCardInfoRow(
-    text: String,
+    size: String?,
     content: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
             content()
         }
-        ProfileSizeMeta(text = text)
+        InlineMetadata(size) { text ->
+            Box(Modifier.padding(start = 8.dp)) { ProfileSizeMeta(text) }
+        }
     }
 }
 
@@ -1050,8 +1058,6 @@ private fun ProfileTagsRow(
         // Keep tags to one compact row. Very narrow cards show one tag; wider cards show two,
         // followed by a compact overflow chip when necessary.
         val visibleTagCount = if (maxWidth < 210.dp) 1 else 2
-        val visibleTags = tags.take(visibleTagCount)
-        val hiddenTagCount = (tags.size - visibleTags.size).coerceAtLeast(0)
         val maxTagWidth = when {
             maxWidth < 180.dp -> 88.dp
             maxWidth < 260.dp -> 88.dp
@@ -1059,20 +1065,8 @@ private fun ProfileTagsRow(
             else -> 128.dp
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            visibleTags.forEach { tag ->
-                ProfileTagChip(
-                    text = tag,
-                    modifier = Modifier.widthIn(max = maxTagWidth),
-                )
-            }
-            if (hiddenTagCount > 0) {
-                ProfileTagChip(text = stringResource(R.string.profile_tags_overflow, hiddenTagCount))
-            }
+        ProfileTagChips(tags, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) { label ->
+            ProfileTagChip(text = label, modifier = Modifier.widthIn(max = maxTagWidth))
         }
     }
 }
@@ -1107,21 +1101,20 @@ private fun ProfileCardMetadataFooter(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (tags.isNotEmpty()) {
-            ProfileTagsRow(
-                tags = tags,
-                modifier = Modifier.weight(1f),
-            )
+        InlineMetadata(tags.takeIf { it.isNotEmpty() }, Modifier.weight(1f)) { displayed ->
+            ProfileTagsRow(tags = displayed, modifier = Modifier.padding(top = 6.dp))
         }
-        if (reminderAt != null) {
+        val topPadding = if (tags.isNotEmpty()) 6.dp else 8.dp
+        InlineMetadata(reminderAt) { date ->
             ProfileReminderChip(
-                dateText = reminderAt.formatReminderDate(),
-                fullDateText = reminderAt.formatReminderDate(),
+                dateText = date.formatReminderDate(),
+                fullDateText = date.formatReminderDate(),
+                modifier = Modifier.padding(top = topPadding),
             )
         }
-        if (profileSizeText != null) {
-            Spacer(Modifier.weight(1f))
-            ProfileSizeMeta(text = profileSizeText)
+        if (profileSizeText != null) Spacer(Modifier.weight(1f))
+        InlineMetadata(profileSizeText) { size ->
+            Box(Modifier.padding(top = topPadding)) { ProfileSizeMeta(text = size) }
         }
     }
 }
@@ -1241,12 +1234,12 @@ fun NotificationsScreen(
         state.lpa.notifications.isEmpty() -> PageStateKind.EMPTY
         else -> PageStateKind.CONTENT
     }
-    val refreshState = top.yukonga.miuix.kmp.basic.rememberPullToRefreshState()
-    PullToRefresh(
-        isRefreshing = isRefreshing, onRefresh = onRefresh,
+    PagePullToRefresh(
+        suppressRefresh = resultState == PageStateKind.LOADING,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
         enabled = state.lpa.initialized && (state.lpa.operation is LpaOperation.Idle || isRefreshing),
-        pullToRefreshState = refreshState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().overScrollVertical(),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap),
         topAppBarScrollBehavior = scrollBehavior,
     ) {
@@ -1255,27 +1248,26 @@ fun NotificationsScreen(
                 var shownNotifications by remember { mutableStateOf(state.lpa.notifications) }
                 if (resultState == kind) shownNotifications = state.lpa.notifications
                 CenteredContent { sidePadding ->
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection), overscrollEffect = null,
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().scrollEndHaptic(),
+                        overscrollEffect = null,
                         contentPadding = PaddingValues(start = sidePadding, end = sidePadding,
                             top = contentPadding.calculateTopPadding() + 12.dp,
                             bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
                         items(shownNotifications, key = LpaNotification::sequenceNumber, contentType = { "pending-notification" }) { notification ->
                             val profile = profilesByIccid[notification.iccid]
-                            Box(Modifier.animateItem()) {
-                                NotificationCard(notification = notification,
-                                    profileName = profile?.let { formatProfileDisplayName(it,
-                                        state.settings.phoneFormatStrategy, profileFallbackName,
-                                        state.settings.profileNameRedaction).fullText },
-                                    providerName = profile?.providerName?.takeIf(String::isNotBlank),
-                                    onClick = { openActions(notification) })
-                            }
+                            NotificationCard(notification = notification,
+                                modifier = rowMutation(),
+                                profileName = profile?.let { formatProfileDisplayName(it,
+                                    state.settings.phoneFormatStrategy, profileFallbackName,
+                                    state.settings.profileNameRedaction).fullText },
+                                providerName = profile?.providerName?.takeIf(String::isNotBlank),
+                                onClick = { openActions(notification) })
                         }
                     }
                 }
             } else {
-                ScrollablePageState(listState = listState, scrollBehavior = scrollBehavior, contentPadding = PaddingValues(
-                    top = contentPadding.calculateTopPadding() + 12.dp * refreshState.visualProgress.coerceIn(0f, 1f),
+                ScrollablePageState(listState = listState, contentPadding = PaddingValues(
+                    top = contentPadding.calculateTopPadding(),
                     bottom = contentPadding.calculateBottomPadding())) {
                 val insets = Modifier.fillMaxSize()
                 if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), insets)
@@ -1432,7 +1424,7 @@ fun NotificationHistoryScreen(
             }
         },
         actions = {
-            if (state.notificationHistory.isNotEmpty() && state.lpa.selectedReader?.kind != ReaderKind.REMOTE) {
+            MutationVisibility(state.notificationHistory.isNotEmpty() && state.lpa.selectedReader?.kind != ReaderKind.REMOTE, resize = false) {
                 IconButton(enabled = !clearingHistory && !historyPopupLocked, onClick = { clearHistoryRequested = true }) {
                     Icon(MiuixIcons.Glass.Delete, contentDescription = stringResource(R.string.history_clear_local))
                 }
@@ -1450,9 +1442,9 @@ fun NotificationHistoryScreen(
     ) {
         if (state.notificationHistory.isNotEmpty()) {
             items(historyItems, key = { it.first }, contentType = { "euicc-history" }) { (_, entry) ->
-                Box(Modifier.animateItem()) {
                 NotificationHistoryCard(
                     entry = entry,
+                    modifier = rowMutation(),
                     onClick = {
                         detailHistoryEntry = entry
                         showHistoryDetails = true
@@ -1462,7 +1454,6 @@ fun NotificationHistoryScreen(
                         showHistoryActions = true
                     },
                 )
-                }
             }
         }
     }
@@ -1543,6 +1534,7 @@ private fun NotificationHistoryCard(
     entry: NotificationHistoryEntry,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val actionLabel = entry.action.localizedLabel()
     val statusLabel = entry.status.localizedLabel()
@@ -1550,7 +1542,7 @@ private fun NotificationHistoryCard(
     val profileLabel = entry.profileName?.takeIf(String::isNotBlank)
         ?: stringResource(R.string.common_unavailable)
     val timestamp = entry.timestamp.formatReminderDateTime()
-    GroupedCard(onClick = onClick, onLongPress = onLongPress) {
+    GroupedCard(modifier = modifier, onClick = onClick, onLongPress = onLongPress) {
         BasicComponent(
             title = "$actionLabel · $operationLabel",
             summary = "$profileLabel\n$statusLabel · $timestamp",
@@ -1568,12 +1560,13 @@ private fun NotificationCard(
     profileName: String?,
     providerName: String?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val operationLabel = notification.operation.localizedLabel()
     val address = notification.address.ifBlank {
         stringResource(R.string.notification_no_address)
     }
-    GroupedCard(onClick = onClick, onLongPress = onClick) {
+    GroupedCard(modifier = modifier, onClick = onClick, onLongPress = onClick) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
                 text = profileName ?: operationLabel,

@@ -141,7 +141,6 @@ class TransitionHandoffTest {
                     onRequestNotificationPermission = {},
                     onOpenNotificationSettings = {},
                     onTestProfileReminder = {},
-                    onScanQr = {},
                     bluetoothReaderState = BluetoothReaderUiState(false, false, false, false),
                     onResolveReaderAccess = {},
                     onRequestBluetoothPermission = {},

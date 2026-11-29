@@ -1,6 +1,11 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.runtime.key
+import app.hyperlpa.ui.components.preferenceExpansionLayer
+
 import app.hyperlpa.ui.components.PageStart
+import app.hyperlpa.ui.components.WithoutTextMotion
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,11 +13,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,8 +25,8 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import androidx.compose.runtime.Composable
@@ -89,8 +89,13 @@ import app.hyperlpa.ui.BluetoothReaderAvailability
 import app.hyperlpa.ui.BluetoothReaderUiState
 import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.components.lazyGroup
-import app.hyperlpa.ui.components.ExpandingPreferenceGroup
 import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.MutationVisibility
+import app.hyperlpa.ui.components.mutationItem
+import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.PreferenceValueExpansion
+import app.hyperlpa.ui.components.rememberRevealList
 import app.hyperlpa.ui.components.SectionHeading
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.redactIdentifier
@@ -101,7 +106,6 @@ import app.hyperlpa.ui.components.ValuePreference
 import app.hyperlpa.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Slider
@@ -114,6 +118,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Reset
 import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.layout.DialogDefaults
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
@@ -166,11 +171,7 @@ fun AppearanceSettingsScreen(
                             checked = settings.useMonet,
                             onCheckedChange = viewModel::setUseMonet,
                         )
-                        AnimatedVisibility(
-                            visible = settings.useMonet,
-                            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                        ) {
+                        PreferenceExpansion(visible = settings.useMonet, blur = true) {
                             Column {
                                 OverlayDropdownPreference(
                                     title = stringResource(R.string.appearance_color_style),
@@ -223,14 +224,16 @@ fun AppearanceSettingsScreen(
                             title = stringResource(R.string.appearance_interface_scale),
                             summary = stringResource(R.string.appearance_interface_scale_summary),
                             endActions = {
-                                Text(
-                                    text = stringResource(
-                                        R.string.appearance_scale_percent,
-                                        densityDraft.roundToInt(),
-                                    ),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
+                                WithoutTextMotion {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.appearance_scale_percent,
+                                            densityDraft.roundToInt(),
+                                        ),
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
                             },
                             bottomAction = {
                                 Slider(
@@ -273,11 +276,7 @@ fun AppearanceSettingsScreen(
                                 )
                             },
                         )
-                        AnimatedVisibility(
-                            visible = settings.navigationStyle == NavigationStyle.FLOATING,
-                            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                        ) {
+                        PreferenceExpansion(visible = settings.navigationStyle == NavigationStyle.FLOATING, blur = true) {
                             Column {
                             OverlayDropdownPreference(
                                 title = stringResource(R.string.appearance_floating_bar_style),
@@ -345,7 +344,7 @@ fun AppearanceSettingsScreen(
             },
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
         )
-        if (!valid) FieldError(stringResource(R.string.scale_validation))
+        MutationVisibility(!valid) { FieldError(stringResource(R.string.scale_validation)) }
         Spacer(Modifier.height(12.dp))
         DialogActionRow(
             onCancel = { showDensityDialog = false },
@@ -547,9 +546,10 @@ fun ReaderSettingsScreen(
                     title = stringResource(R.string.reader_connect_automatically),
                     summary = stringResource(R.string.reader_connect_automatically_summary),
                 )
-                if (state.lpa.selectedReader != null) {
+                PreferenceExpansion(visible = state.lpa.selectedReader != null, blur = true) {
                     ArrowPreference(
                         title = stringResource(R.string.reader_disconnect),
+                        enabled = state.lpa.selectedReader != null,
                         summary = stringResource(R.string.reader_disconnect_summary),
                         onClick = viewModel::disconnectReader,
                     )
@@ -641,10 +641,10 @@ fun ReaderSettingsScreen(
                         R.string.common_not_granted
                     },
                 )
-                if (state.settings.enableBle &&
+                MutationContent(state.settings.enableBle &&
                     bluetoothReaderState.supported &&
                     !bluetoothReaderState.permissionGranted
-                ) {
+                ) { actionable -> if (actionable) {
                     ArrowPreference(
                         title = stringResource(R.string.reader_bluetooth_permission),
                         summary = bluetoothPermissionSummary,
@@ -655,7 +655,7 @@ fun ReaderSettingsScreen(
                         title = stringResource(R.string.reader_bluetooth_permission),
                         value = bluetoothPermissionSummary,
                     )
-                }
+                } }
                 val bluetoothAdapterSummary = when {
                     !bluetoothReaderState.supported -> stringResource(R.string.reader_bluetooth_unsupported)
                     !bluetoothReaderState.permissionGranted -> stringResource(
@@ -664,7 +664,8 @@ fun ReaderSettingsScreen(
                     bluetoothReaderState.adapterEnabled -> stringResource(R.string.reader_bluetooth_adapter_on)
                     else -> stringResource(R.string.reader_bluetooth_adapter_off)
                 }
-                if (bluetoothReaderState.supported && bluetoothReaderState.permissionGranted) {
+                MutationContent(bluetoothReaderState.supported && bluetoothReaderState.permissionGranted) { actionable ->
+                    if (actionable) {
                     ArrowPreference(
                         title = stringResource(R.string.reader_bluetooth_adapter),
                         summary = bluetoothAdapterSummary,
@@ -675,6 +676,7 @@ fun ReaderSettingsScreen(
                         title = stringResource(R.string.reader_bluetooth_adapter),
                         value = bluetoothAdapterSummary,
                     )
+                    }
                 }
                 ValuePreference(
                     title = stringResource(R.string.reader_telephony_permission),
@@ -706,9 +708,9 @@ fun ReaderSettingsScreen(
 
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reader_available_now)) }
         if (state.lpa.readers.isEmpty()) {
-            item {
+            mutationItem(key = "no-readers") {
                 GroupedCard {
-                    when (bluetoothAvailability) {
+                    MutationContent(bluetoothAvailability) { availability -> when (availability) {
                         BluetoothReaderAvailability.PERMISSION_REQUIRED -> ArrowPreference(
                             title = stringResource(R.string.reader_bluetooth_permission_required_title),
                             summary = stringResource(
@@ -729,7 +731,7 @@ fun ReaderSettingsScreen(
                             title = stringResource(R.string.reader_no_readers_found),
                             value = stringResource(R.string.reader_no_readers_found_summary),
                         )
-                    }
+                    } }
                 }
             }
         } else {
@@ -742,7 +744,7 @@ fun ReaderSettingsScreen(
                                 reader.detail,
                             ).joinToString(": "),
                             endActions = {
-                                if (selected) {
+                                MutationVisibility(selected, resize = false) {
                                     Icon(
                                         imageVector = MiuixIcons.Basic.Check,
                                         contentDescription = stringResource(R.string.common_connected),
@@ -825,8 +827,10 @@ fun RemoteReadersScreen(
             }
         }
     }
+    val visibility = updateTransition(settings.enableRemote, label = "Remote reader settings")
+    val revealLayer = visibility.preferenceExpansionLayer(blur = true)
     DetailLazyScaffold(title = stringResource(R.string.reader_remote_title), onBack = onBack) { _ ->
-        item {
+        item(key = "remote-reader-options") {
             GroupedCard {
                 SwitchPreference(
                     checked = settings.enableRemote,
@@ -834,10 +838,11 @@ fun RemoteReadersScreen(
                     title = stringResource(R.string.reader_remote_enable),
                     summary = stringResource(R.string.reader_remote_summary),
                 )
-                ExpandingPreferenceGroup(settings.enableRemote) {
+                PreferenceExpansion(visibility, revealLayer) {
                     ArrowPreference(
                         title = stringResource(R.string.reader_remote_addresses),
                         summary = remoteReaderSummary(settings.remoteReaderUrls),
+                        enabled = settings.enableRemote,
                         onClick = {
                             remoteUrls = settings.remoteReaderUrls.joinToString("\n")
                             remoteInputTooLong = false
@@ -847,16 +852,26 @@ fun RemoteReadersScreen(
                     )
                 }
             }
-        }
-        item {
-            ExpandingPreferenceGroup(settings.enableRemote && settings.remoteReaderUrls.isNotEmpty()) {
+            PreferenceValueExpansion(settings.remoteReaderUrls.takeIf { settings.enableRemote && it.isNotEmpty() }) { urls ->
+                val endpoints = rememberRevealList(urls) { it }
                 SectionHeading(stringResource(R.string.reader_remote_credentials))
                 GroupedCard {
-                    settings.remoteReaderUrls.forEach { endpoint ->
-                        ArrowPreference(title = endpoint.toUri().host ?: endpoint,
-                            summary = stringResource(if (settings.remoteReaderTokens.containsKey(endpoint))
-                                R.string.reader_remote_credential_stored else R.string.reader_remote_credential_none),
-                            onClick = { remoteTokenSaveFailed = false; remoteTokenEndpoint = endpoint; showRemoteToken = true })
+                    endpoints.entries.forEach { endpoint ->
+                        key(endpoint) {
+                            endpoints.Row(endpoint) {
+                                ArrowPreference(
+                                    title = endpoint.toUri().host ?: endpoint,
+                                    summary = stringResource(if (settings.remoteReaderTokens.containsKey(endpoint))
+                                        R.string.reader_remote_credential_stored else R.string.reader_remote_credential_none),
+                                    enabled = settings.enableRemote && endpoint in settings.remoteReaderUrls,
+                                    onClick = {
+                                        remoteTokenSaveFailed = false
+                                        remoteTokenEndpoint = endpoint
+                                        showRemoteToken = true
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1406,7 +1421,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth())
-                if (mismatch) { FieldError(stringResource(R.string.backup_passwords_differ)) }
+                MutationVisibility(mismatch) { FieldError(stringResource(R.string.backup_passwords_differ)) }
             },
         ) {
             DialogActionRow(onCancel = { showCreate = false }, confirmText = stringResource(R.string.common_save),
@@ -1441,7 +1456,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth())
-                if (restoreError) { FieldError(restoreFailed) }
+                MutationVisibility(restoreError) { FieldError(restoreFailed) }
             },
         ) {
             DialogActionRow(onCancel = { showRestore = false }, confirmText = stringResource(R.string.common_restore),
@@ -1571,7 +1586,9 @@ fun AidManagerScreen(
                     .padding(top = 4.dp, bottom = if (validationMessage == null) 12.dp else 0.dp),
             )
         }
-        validationMessage?.let { message -> item { FieldError(message, Modifier.padding(horizontal = 28.dp)) } }
+        validationMessage?.let { message ->
+            mutationItem("aid-validation") { FieldError(message, Modifier.padding(horizontal = 28.dp)) }
+        }
         item {
             PrimaryPageButton(
                 text = stringResource(R.string.common_save),

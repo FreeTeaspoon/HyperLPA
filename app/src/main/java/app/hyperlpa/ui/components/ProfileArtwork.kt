@@ -1,6 +1,11 @@
 package app.hyperlpa.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import androidx.core.net.toUri
@@ -214,7 +219,20 @@ internal fun ResolvedProfileArtwork(
     val shape = RoundedCornerShape(cornerRadius)
     key(profile.iccid) {
         Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-            val bitmap = artwork.bitmap
+            AnimatedContent(
+                targetState = artwork,
+                transitionSpec = {
+                    val exit = if (initialState.bitmap != null && targetState.bitmap != null) {
+                        ExitTransition.KeepUntilTransitionsFinished
+                    } else {
+                        androidx.compose.animation.fadeOut(tween(PageStateFadeOutMillis))
+                    }
+                    ContentTransform(fadeIn(tween(PageStateFadeInMillis)), exit, sizeTransform = null)
+                },
+                contentAlignment = Alignment.Center,
+                label = "Profile artwork",
+            ) { shownArtwork ->
+            val bitmap = shownArtwork.bitmap
             if (bitmap != null) {
                 // A cache/source replacement must stay opaque. Crossfading two copies of the
                 // same image exposes the card background and looks like a reload flash.
@@ -234,7 +252,7 @@ internal fun ResolvedProfileArtwork(
                         modifier = Modifier.fillMaxSize().clip(shape),
                     )
                 }
-            } else if (artwork.ready) {
+            } else if (shownArtwork.ready) {
                 Icon(
                     imageVector = MiuixIcons.BankCards,
                     contentDescription = null,
@@ -245,6 +263,7 @@ internal fun ResolvedProfileArtwork(
                         MiuixTheme.colorScheme.onSurfaceVariantActions
                     },
                 )
+            }
             }
         }
     }

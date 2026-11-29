@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -71,7 +70,7 @@ internal fun PhoneNotificationInboxScreen(
         }
         val index = entries.indexOfFirst { it.first == current.deviceId && it.second.id == current.entryId }
         if (index >= 0) {
-            listState.scrollToItem(index + 1)
+            listState.animateScrollToItem(index + 1)
             onTargetConsumed()
         } else if (inbox[current.deviceId]?.loaded == true || peers.none { it.id == current.deviceId }) {
             onTargetConsumed()
@@ -90,21 +89,18 @@ internal fun PhoneNotificationInboxScreen(
     val codeLabel = stringResource(R.string.phone_notifications_code_label)
     var deleteTarget by remember { mutableStateOf<Pair<String, PhoneNotificationEntry>?>(null) }
     var deleteRequested by remember { mutableStateOf(false) }
-    val refreshState = rememberPullToRefreshState()
-    PullToRefresh(
+    PagePullToRefresh(
+        suppressRefresh = firstLoad,
         isRefreshing = refreshing || visibleViews.values.any { it.refreshing },
         onRefresh = { onRefresh(selected) },
-        enabled = !firstLoad,
-        pullToRefreshState = refreshState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().overScrollVertical(),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap),
         topAppBarScrollBehavior = scrollBehavior,
     ) {
         CenteredContent { sidePadding ->
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().testTag("phone-inbox-list").scrollEndHaptic().overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                modifier = Modifier.fillMaxSize().testTag("phone-inbox-list").scrollEndHaptic(),
                 overscrollEffect = null,
                 contentPadding = PaddingValues(start = sidePadding, end = sidePadding,
                     top = contentPadding.calculateTopPadding() + 12.dp,
@@ -112,33 +108,41 @@ internal fun PhoneNotificationInboxScreen(
             ) {
                 item(key = "inbox-controls", contentType = "inbox-controls") {
                     Column {
-                        if (peers.isNotEmpty() || inbox.isNotEmpty()) {
-                            GroupedCard {
-                                OverlayDropdownPreference(
-                                    title = stringResource(R.string.phone_inbox_device_filter),
-                                    items = listOf(stringResource(R.string.phone_inbox_all_devices)) + peers.map { it.name },
-                                    selectedIndex = peers.indexOfFirst { it.id == selected } + 1,
-                                    onSelectedIndexChange = { selectedDevice = peers.getOrNull(it - 1)?.id },
-                                )
-                                OverlayDropdownPreference(
-                                    title = stringResource(R.string.phone_inbox_view),
-                                    items = listOf(stringResource(R.string.phone_inbox_inbox), stringResource(R.string.phone_inbox_archived)),
-                                    selectedIndex = if (showArchived) 1 else 0,
-                                    onSelectedIndexChange = { showArchived = it == 1 },
-                                )
+                        MutationVisibility(peers.isNotEmpty() || inbox.isNotEmpty()) {
+                            WithoutTextMotion {
+                                GroupedCard {
+                                    OverlayDropdownPreference(
+                                        title = stringResource(R.string.phone_inbox_device_filter),
+                                        items = listOf(stringResource(R.string.phone_inbox_all_devices)) + peers.map { it.name },
+                                        selectedIndex = peers.indexOfFirst { it.id == selected } + 1,
+                                        onSelectedIndexChange = { selectedDevice = peers.getOrNull(it - 1)?.id },
+                                    )
+                                    OverlayDropdownPreference(
+                                        title = stringResource(R.string.phone_inbox_view),
+                                        items = listOf(stringResource(R.string.phone_inbox_inbox), stringResource(R.string.phone_inbox_archived)),
+                                        selectedIndex = if (showArchived) 1 else 0,
+                                        onSelectedIndexChange = { showArchived = it == 1 },
+                                    )
+                                }
                             }
                         }
-                        if (pendingEuiccCount > 0) {
-                            GroupedCard {
-                                ArrowPreference(title = stringResource(R.string.phone_inbox_pending_euicc),
-                                    summary = stringResource(R.string.phone_inbox_pending_count, pendingEuiccCount),
-                                    onClick = onOpenPendingEuicc)
+                        PreferenceValueExpansion(pendingEuiccCount.takeIf { it > 0 }) { count ->
+                            WithoutTextMotion {
+                                GroupedCard {
+                                    ArrowPreference(title = stringResource(R.string.phone_inbox_pending_euicc),
+                                        summary = stringResource(R.string.phone_inbox_pending_count, count),
+                                        enabled = pendingEuiccCount > 0, onClick = onOpenPendingEuicc)
+                                }
                             }
                         }
-                        if (failure != null) {
-                            GroupedCard {
-                                ArrowPreference(title = stringResource(R.string.phone_inbox_refresh_failed),
-                                    summary = failure, onClick = { onRefresh(selected) })
+                        MutationContent(failure, contentKey = { it != null }) { message ->
+                            if (message != null) {
+                                WithoutTextMotion {
+                                    GroupedCard {
+                                        ArrowPreference(title = stringResource(R.string.phone_inbox_refresh_failed),
+                                            summary = message, onClick = { onRefresh(selected) })
+                                    }
+                                }
                             }
                         }
                     }
@@ -148,20 +152,24 @@ internal fun PhoneNotificationInboxScreen(
                         PageStateHost(state = if (firstLoad) PageStateKind.LOADING else PageStateKind.EMPTY,
                             modifier = Modifier.fillMaxWidth()) { kind ->
                             if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), stateModifier)
-                            else EmptyState(
-                                title = stringResource(if (showArchived) R.string.phone_inbox_archive_empty else R.string.phone_notifications_empty),
-                                message = stringResource(if (showArchived) R.string.phone_inbox_archive_empty_summary else R.string.phone_inbox_empty_summary),
-                                icon = MiuixIcons.Community, modifier = stateModifier,
-                                actionText = stringResource(if (showArchived) R.string.phone_inbox_show_inbox else R.string.remote_title),
-                                onAction = if (showArchived) ({ showArchived = false }) else onOpenDevices,
-                            )
+                            else MutationContent(showArchived) { archived ->
+                                WithoutTextMotion {
+                                    EmptyState(
+                                        title = stringResource(if (archived) R.string.phone_inbox_archive_empty else R.string.phone_notifications_empty),
+                                        message = stringResource(if (archived) R.string.phone_inbox_archive_empty_summary else R.string.phone_inbox_empty_summary),
+                                        icon = MiuixIcons.Community, modifier = stateModifier,
+                                        actionText = stringResource(if (archived) R.string.phone_inbox_show_inbox else R.string.remote_title),
+                                        onAction = if (archived) ({ showArchived = false }) else onOpenDevices,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 items(entries, key = { (id, entry) -> "$id/${entry.id}" }, contentType = { "phone-notification" }) { (id, entry) ->
                     val peer = peers.firstOrNull { it.id == id }
                     val source = peer?.name.orEmpty()
-                    PhoneNotificationRow(entry, Modifier.animateItem().testTag("phone-notification/$id/${entry.id}"),
+                    PhoneNotificationRow(entry, rowMutation(Modifier.testTag("phone-notification/$id/${entry.id}")),
                         sourceName = source, offline = peer?.online != true, archived = showArchived,
                         onArchive = { onArchive(id, entry, !showArchived) },
                         onDelete = { deleteTarget = id to entry; deleteRequested = true },

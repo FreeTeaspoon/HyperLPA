@@ -19,7 +19,7 @@
     <string name="profile_reminder_test_label">通知を受信できました</string>
     <string name="profile_reminder_profile_fallback">eSIM プロファイル</string>
     <string name="profile_reminder_private_text">HyperLPA を開き、このリマインダーを表示</string>
-    <string name="reader_loading">eUICC のカードリーダーを検索中…</string>
+    <string name="reader_loading">eUICC のカードリーダーを検索中...</string>
     <string name="reader_none_title">カードリーダーが見つかりません</string>
     <string name="reader_none_message">USB または Bluetooth のカードリーダーを接続するか、NBridge をインストールするか、セキュアエレメントへのアクセスを有効にしてください。</string>
     <string name="compatibility_result_no_euicc">カードリーダーは見つかりましたが、eUICC はまだ検出されていません</string>
@@ -58,7 +58,7 @@
     <string name="last_profile_disable_title">最後の有効なプロファイルを無効にしますか？</string>
     <string name="last_profile_disable_summary">モバイル回線が切れ、プロファイルの再有効化に必要なカードリーダーへアクセスできなくなる可能性があります。別の方法で接続し直せる場合のみ続行してください。</string>
     <string name="last_profile_disable_action">プロファイルを無効にする</string>
-    <string name="common_loading">読み込み中…</string>
+    <string name="common_loading">読み込み中...</string>
     <string name="common_nothing_here">まだ何もありません</string>
     <string name="common_content_available_later">表示できる内容があると、ここに表示されます。</string>
     <string name="common_something_went_wrong">エラーが発生しました</string>
@@ -501,11 +501,11 @@
     <string name="aid_manager_invalid_line">行 %1$d には 10–32 ヘキサデシマ文字をさらに長さに含める必要があります。</string>
     <string name="aid_manager_duplicate_line">行 %1$d 以前の AID を複製</string>
     <string name="reader_addresses_label">アドレス</string>
-    <string name="operation_reading_profiles">eSIM プロファイルを読み込み中…</string>
+    <string name="operation_reading_profiles">eSIM プロファイルを読み込み中...</string>
     <string name="operation_resetting_memory">リセット eUICC メモリ</string>
-    <string name="operation_updating_default_smdp">デフォルトの更新 SM-DP+ アドレス</string>
-    <string name="operation_discovering_profiles">利用可能なプロファイルを発見する</string>
-    <string name="operation_disconnecting_reader">eUICC のカードリーダーを切断中…</string>
+    <string name="operation_updating_default_smdp">デフォルトの更新 SM-DP+ アドレス...</string>
+    <string name="operation_discovering_profiles">利用可能なプロファイルを発見する...</string>
+    <string name="operation_disconnecting_reader">eUICC のカードリーダーを切断中...</string>
     <string name="failure_reader_unavailable">指定したカードリーダーを利用できません</string>
     <string name="failure_profile_enable">プロファイルが有効化できない</string>
     <string name="failure_profile_disable">プロファイルは無効にできません</string>
@@ -646,6 +646,13 @@
     <string name="activation_error_clipboard_empty">クリップボードにはテキストが含まれていません。</string>
     <string name="activation_error_download_not_started">ダウンロードは開始できませんでした。他のダウンロードが終了するのを待ってから、もう一度お試しください。</string>
     <string name="activation_scan_qr">QR コードを読み取る</string>
+    <string name="activation_scanner_starting">スタートカメラ...</string>
+    <string name="activation_scanner_camera_unavailable">カメラは使用できません</string>
+    <string name="activation_scanner_camera_error">カメラを使って他のアプリを閉じて、もう一度お試しください。</string>
+    <string name="activation_scanner_camera_permission">カメラアクセスを許可する</string>
+    <string name="activation_scanner_open_settings">設定を開く</string>
+    <string name="activation_scanner_torch_on">懐中電灯をオンにする</string>
+    <string name="activation_scanner_torch_off">オフフラッシュライトを回して下さい</string>
     <string name="activation_entry_label">LPA:1$address$matching-id または SM-DP+ アドレス</string>
     <string name="activation_waiting_valid">有効なコードを待つ</string>
     <string name="activation_matching_id">マッチング ID</string>
@@ -1095,7 +1102,7 @@
     <string name="compatibility_note">結果は目安です。一覧にないスロットでも、eSIM カードを挿入すると使える場合があります。</string>
     <string name="compatibility_note_missing">多くの端末では、他のアプリから内蔵 eSIM にアクセスできません。着脱式 eSIM カードなら USB、Bluetooth、またはリモートカードリーダーで使えます。カードリーダーは設定から後で追加できます。</string>
     <string name="profile_reminder_channel_description">eSIM プロファイルの日付や予定を通知します</string>
-    <string name="compatibility_checking">eUICC にアクセスできるか確認中</string>
+    <string name="compatibility_checking">eUICC にアクセスできるか確認中...</string>
     <string name="compatibility_euicc_access">eUICC へのアクセス：%1$s</string>
     <string name="provisioning_batch_progress">キュー内の eSIM プロファイルをインストール中</string>
     <string name="provisioning_reader_mismatch_notice">この一括ダウンロードは別の eUICC 用です。再開するには、元のカードとカードリーダーを接続し直してください。</string>

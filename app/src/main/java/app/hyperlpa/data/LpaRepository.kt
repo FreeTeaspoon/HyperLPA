@@ -160,7 +160,7 @@ private fun LpaRepositoryState.withConnectionPreview(preview: ConnectionPreview?
             readerSnapshotPendingRefresh = false,
         )
     }
-    return presented.copy(operation = LpaOperation.Connecting(preview.readerName), failure = null)
+    return presented.copy(operation = LpaOperation.Connecting(preview.readerName, preview.readerId), failure = null)
 }
 
 internal data class CachedEuiccConfiguredAddresses(
@@ -255,7 +255,8 @@ class LpaRepository(
         devicePresentationJob?.cancel()
         devicePresentationJob = backgroundScope.launch {
             combine(mutableState, connectionPreview, devices.view, devices.readers) { local, preview, remote, readers ->
-                (remote?.lpa ?: local.withConnectionPreview(preview)).copy(readers = local.readers + readers)
+                val presented = if (preview != null) local.withConnectionPreview(preview) else remote?.lpa ?: local
+                presented.copy(readers = local.readers + readers)
             }.collect { presentationState.value = it }
         }
     }
@@ -574,7 +575,7 @@ class LpaRepository(
                 val endpoint = endpointById[readerId]
                     ?: throw IllegalArgumentException(appContext.getString(R.string.failure_reader_unavailable))
                 selectedReaderTargetId = readerId
-                withOperation(LpaOperation.Connecting(endpoint.info.name)) {
+                withOperation(LpaOperation.Connecting(endpoint.info.name, endpoint.info.id)) {
                     val reconnecting = presentConnectionTarget(endpoint)
                     if (preview != null) connectionPreview.compareAndSet(preview, null)
                     connectInternal(endpoint, presentedReconnect = reconnecting)

@@ -17,6 +17,7 @@ sealed interface AppRoute : NavKey {
     data object Shell : AppRoute
     data class ProfileDetails(val iccid: String) : AppRoute
     data object DownloadProfile : AppRoute
+    data object ScanQrCode : AppRoute
     data object ConfirmProfileDownload : AppRoute
     data class ProfileDownloadHistorySlot(val slot: Int) : AppRoute
     data class ProfileDownloadResult(

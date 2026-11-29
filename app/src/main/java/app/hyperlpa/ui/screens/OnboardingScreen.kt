@@ -1,7 +1,7 @@
 package app.hyperlpa.ui.screens
 
 import app.hyperlpa.ui.components.Os4TopAppBar
-import app.hyperlpa.ui.components.HeaderViewport
+import app.hyperlpa.ui.components.rememberHeaderViewport
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -9,16 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +30,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -84,11 +77,16 @@ import app.hyperlpa.ui.OnboardingPreference
 import app.hyperlpa.ui.OnboardingReader
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.components.DetailLazyScaffold
+import app.hyperlpa.ui.components.DisclosurePreference
+import app.hyperlpa.ui.components.MutationVisibility
+import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.LoadingState
+import app.hyperlpa.ui.components.MutationContent
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.ProfileArtworkState
+import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.components.animation.rememberSystemAnimationsEnabled
 import app.hyperlpa.ui.onboardingConnectedReader
 import kotlinx.coroutines.launch
@@ -102,19 +100,17 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import java.time.LocalDate
 import java.time.ZoneId
 
 private const val OnboardingStepCount = 5
 private const val ReaderStep = 1
-private const val OnboardingStepDurationMillis = 100
-private val OnboardingStepEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
 /** One first-run destination; safe presentation state survives activity/process recreation. */
 @Composable
@@ -165,41 +161,54 @@ fun OnboardingScreen(
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = active && step > 0 && !finishing,
-        onBackCompleted = { step-- },
+        onBackCompleted = { if (step > 0) step-- },
     )
     val animationsEnabled = rememberSystemAnimationsEnabled()
-    val stepTransition = updateTransition(step, label = "Onboarding step")
-    val headerScroll = MiuixScrollBehavior()
+    val pager = rememberPagerState(initialPage = step) { OnboardingStepCount }
+    LaunchedEffect(step, animationsEnabled) {
+        if (pager.settledPage != step || pager.currentPageOffsetFraction != 0f) {
+            if (animationsEnabled) pager.springAnimateToPage(step) else pager.scrollToPage(step)
+        }
+    }
+    val stepMoving = pager.settledPage != step || pager.isScrollInProgress
+    val stepScrolls = List(OnboardingStepCount) { index -> key(index) { MiuixScrollBehavior() } }
     val pageBackdrop = rememberAppBackdrop()
     val stepLists = remember { List(OnboardingStepCount) { androidx.compose.foundation.lazy.LazyListState() } }
-    val fixedViewport = app.hyperlpa.ui.components.rememberHeaderViewport(stepLists[step])
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            Os4TopAppBar(
-                backdrop = pageBackdrop, scrollBehavior = headerScroll, viewport = fixedViewport, fixed = true,
-                title = "",
-                navigationIcon = {
-                    if (step > 0) {
-                        IconButton(onClick = { if (!finishing) step-- }) {
-                            Icon(MiuixIcons.Glass.ChevronBackward, contentDescription = stringResource(R.string.common_back))
+            val headerPage = pager.currentPage
+            key(headerPage) {
+                Os4TopAppBar(
+                    backdrop = pageBackdrop,
+                    scrollBehavior = stepScrolls[headerPage],
+                    viewport = rememberHeaderViewport(stepLists[headerPage]),
+                    fixed = true,
+                    title = "",
+                    navigationIcon = {
+                        if (step > 0) {
+                            IconButton(onClick = { if (step > 0 && !finishing) step-- }) {
+                                Icon(MiuixIcons.Glass.ChevronBackward, contentDescription = stringResource(R.string.common_back))
+                            }
                         }
-                    }
-                },
-                actions = {
-                    Text(
-                        stringResource(R.string.onboarding_step, step + 1, OnboardingStepCount),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(end = 20.dp),
-                    )
-                },
-            )
+                    },
+                    actions = {
+                        WithoutTextMotion {
+                            Text(
+                                stringResource(R.string.onboarding_step, step + 1, OnboardingStepCount),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(end = 20.dp),
+                            )
+                        }
+                    },
+                )
+            }
         },
         bottomBar = {
             OnboardingFooter(
                 step = step,
-                interactionEnabled = !stepTransition.isRunning,
+                interactionEnabled = !stepMoving,
                 busy = (step == ReaderStep && checking) || finishing,
                 primaryLabel = when (step) {
                     0 -> R.string.onboarding_get_started
@@ -225,24 +234,23 @@ fun OnboardingScreen(
             )
         },
     ) { padding ->
-        stepTransition.AnimatedContent(
-            modifier = Modifier.fillMaxSize().nestedScroll(headerScroll.nestedScrollConnection).then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier).padding(padding).consumeWindowInsets(padding).clipToBounds(),
-            transitionSpec = {
-                val duration = if (animationsEnabled) OnboardingStepDurationMillis else 0
-                (fadeIn(tween(duration, easing = OnboardingStepEasing)) togetherWith
-                    fadeOut(tween(duration, easing = OnboardingStepEasing))).using(null)
-            },
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize().then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier).padding(padding).consumeWindowInsets(padding).clipToBounds(),
+            userScrollEnabled = false,
+            overscrollEffect = null,
         ) { shownStep ->
             DetailLazyScaffold(
                 title = "",
                 listState = stepLists[shownStep],
                 scrollOnlyWhenOverflowing = true,
                 showTopBar = false,
+                parentScrollBehavior = stepScrolls[shownStep],
                 onBack = {},
                 isRefreshing = refreshing,
-                refreshEnabled = shownStep == ReaderStep && result != null && !checking,
-                onRefresh = if (shownStep == ReaderStep && reader != OnboardingReader.PAIRED_DEVICE && result != null) ({
-                    if (!checking && !refreshing) {
+                refreshEnabled = shownStep == ReaderStep && reader != OnboardingReader.PAIRED_DEVICE && result != null && !checking,
+                onRefresh = if (shownStep == ReaderStep) ({
+                    if (reader != OnboardingReader.PAIRED_DEVICE && result != null && !checking && !refreshing) {
                         refreshing = true
                         scope.launch {
                             try { onCheckReader(reader) } finally { refreshing = false }
@@ -275,7 +283,7 @@ fun OnboardingScreen(
                             }
                         }
                         item {
-                            val shownResult = result
+                            MutationContent(result, contentKey = { it?.first }) { shownResult ->
                             if (shownResult != null) {
                                 Column(
                                     Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 16.dp)
@@ -302,6 +310,7 @@ fun OnboardingScreen(
                                     OnboardingReader.PAIRED_DEVICE -> R.string.onboarding_paired_hint
                                 })
                             }
+                            }
                         }
                     }
                     2 -> {
@@ -323,11 +332,12 @@ fun OnboardingScreen(
                         }
                         item {
                             GroupedCard {
-                                ArrowPreference(
+                                DisclosurePreference(
                                     title = stringResource(R.string.onboarding_online_privacy),
+                                    expanded = privacyDetails,
                                     onClick = { privacyDetails = !privacyDetails },
                                 )
-                                AnimatedVisibility(privacyDetails, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                                PreferenceExpansion(visible = privacyDetails, alignment = Alignment.Bottom) {
                                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(stringResource(R.string.privacy_cloud_data_use_summary),
@@ -359,8 +369,12 @@ fun OnboardingScreen(
                         }
                         item {
                             GroupedCard {
-                                ArrowPreference(title = stringResource(R.string.onboarding_more_options), onClick = { moreOptions = !moreOptions })
-                                AnimatedVisibility(moreOptions, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()) {
+                                DisclosurePreference(
+                                    title = stringResource(R.string.onboarding_more_options),
+                                    expanded = moreOptions,
+                                    onClick = { moreOptions = !moreOptions },
+                                )
+                                PreferenceExpansion(visible = moreOptions) {
                                     Column {
                                         OnboardingSwitch(state.settings.showProfileNameOnHome, R.string.profile_display_name, OnboardingPreference.NAMES, onPreferenceChange)
                                         OnboardingSwitch(state.settings.showProfileProviderOnHome, R.string.profile_display_provider, OnboardingPreference.PROVIDERS, onPreferenceChange)
@@ -441,12 +455,21 @@ private fun OnboardingFooter(step: Int, busy: Boolean, interactionEnabled: Boole
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextButton(text = if (busy) "" else stringResource(primaryLabel), onClick = { if (interactionEnabled) onNext() },
-                    enabled = !busy, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.fillMaxWidth().testTag("onboarding-next"))
-                if (busy) InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                WithoutTextMotion {
+                    TextButton(
+                        text = if (busy) "" else stringResource(primaryLabel),
+                        onClick = { if (interactionEnabled) onNext() },
+                        enabled = !busy,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth().testTag("onboarding-next"),
+                    )
+                }
+                MutationVisibility(busy, resize = false) {
+                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                }
             }
-            if (onSkip != null) {
-                TextButton(text = stringResource(R.string.onboarding_setup_later), onClick = { if (interactionEnabled) onSkip() }, enabled = !busy,
+            MutationVisibility(onSkip != null) {
+                TextButton(text = stringResource(R.string.onboarding_setup_later), onClick = { if (interactionEnabled) onSkip?.invoke() }, enabled = !busy && onSkip != null,
                     modifier = Modifier.fillMaxWidth().testTag("onboarding-skip"))
             }
         }
@@ -456,8 +479,14 @@ private fun OnboardingFooter(step: Int, busy: Boolean, interactionEnabled: Boole
             progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), 0f..4f, 3)
         }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(OnboardingStepCount) { index ->
-                Box(Modifier.height(5.dp).width(if (index == step) 18.dp else 5.dp)
-                    .background(if (index == step) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface.copy(alpha = .15f), CircleShape))
+                val width by androidx.compose.animation.core.animateDpAsState(
+                    if (index == step) 18.dp else 5.dp, tween(150), label = "Step marker width",
+                )
+                val color by androidx.compose.animation.animateColorAsState(
+                    if (index == step) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface.copy(alpha = .15f),
+                    tween(150), label = "Step marker color",
+                )
+                Box(Modifier.height(5.dp).width(width).background(color, CircleShape))
             }
         }
     }
@@ -493,7 +522,8 @@ private fun OnboardingProfilePreview(state: HyperLpaUiState) {
             Text(stringResource(R.string.onboarding_sample_data), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (settings.profileLayout == ProfileLayout.WATERFALL && maxWidth >= 560.dp) {
+            MutationContent(settings.profileLayout == ProfileLayout.WATERFALL && maxWidth >= 560.dp) { waterfall ->
+            if (waterfall) {
                 Row(Modifier.fillMaxWidth()) {
                     samples.forEachIndexed { index, profile ->
                         Box(Modifier.weight(1f)) {
@@ -508,8 +538,11 @@ private fun OnboardingProfilePreview(state: HyperLpaUiState) {
                     }
                 }
             }
+            }
         }
-        if (settings.profileLayout == ProfileLayout.WATERFALL) OnboardingNote(R.string.onboarding_waterfall_hint)
+        PreferenceExpansion(visible = settings.profileLayout == ProfileLayout.WATERFALL, blur = true) {
+            OnboardingNote(R.string.onboarding_waterfall_hint)
+        }
         Spacer(Modifier.height(12.dp))
     }
 }

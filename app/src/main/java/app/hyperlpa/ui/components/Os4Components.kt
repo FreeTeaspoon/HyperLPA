@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.adaptive.rememberIsWideWindow
 import app.hyperlpa.ui.components.liquid.rememberCombinedBackdrop
 import app.hyperlpa.ui.theme.LocalDarkTheme
+import app.hyperlpa.ui.theme.LocalBlurAmount
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.glass.*
@@ -132,6 +133,7 @@ private fun AdaptiveHeaderBackdrop(
 @Composable
 private fun BoxScope.HeaderBlurBand(backdrop: LayerBackdrop, band: LayerBackdrop, blur: HeaderBlurState) {
     val bandAlpha = rememberHeaderFade(blur.alpha, tracksScroll = true, label = "os4HeaderBand")
+    val blurAmount = LocalBlurAmount.current
     // A fully transparent band needs neither shaders nor offscreen effects.
     val visible by remember(bandAlpha) { derivedStateOf { bandAlpha.value > 0f } }
     val statusBars = WindowInsets.statusBars
@@ -143,7 +145,7 @@ private fun BoxScope.HeaderBlurBand(backdrop: LayerBackdrop, band: LayerBackdrop
             layout(constraints.maxWidth, constraints.maxHeight) { placeable.placeRelative(0, 0) }
         }
         .layerBackdrop(band)
-        .graphicsLayer { alpha = bandAlpha.value.coerceIn(0f, 1f) }
+        .graphicsLayer { alpha = bandAlpha.value.coerceIn(0f, 1f) * (blurAmount?.value ?: 1f) }
         .progressiveTextureBlur(backdrop = backdrop, shape = RectangleShape,
             gradient = ProgressiveBlur.Top.copy(curve = .5f),
             blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value, colors = colors,
@@ -170,13 +172,14 @@ fun Os4TopAppBar(
     val blur = rememberHeaderBlurState(viewport, scrollBehavior, compact, fullShadow = wide)
     val floating by remember(blur) { derivedStateOf { blur.isContentScrolled } }
     val dark = LocalDarkTheme.current
+    val blurAmount = LocalBlurAmount.current
     AdaptiveHeaderBackdrop(backdrop, blur) { band ->
         CompositionLocalProvider(LocalHeaderBackdrop provides band, LocalHeaderBlur provides blur) {
             if (compact) {
                 GlassTopAppBar(title = title, isContentScrolled = floating,
                     modifier = modifier, backdrop = backdrop, scrollBehavior = scrollBehavior,
                     // Suppress the native band only while our sampled band is available.
-                    backgroundAlpha = { if (backdrop == null) 1f else 0f }, titleAlpha = titleAlpha,
+                    backgroundAlpha = { if (backdrop == null) 1f else 1f - (blurAmount?.value ?: 1f) }, titleAlpha = titleAlpha,
                     style = GlassDefaults.style(dark), stroke = GlassEdgeStrokes.forTheme(dark),
                     defaultWindowInsetsPadding = defaultWindowInsetsPadding,
                     navigationIcon = navigationIcon, actions = actions)

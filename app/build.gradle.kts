@@ -294,7 +294,7 @@ dependencies {
     implementation(libs.miuix.glass.icons)
 
     implementation(libs.hiddenapibypass)
-    implementation(libs.quickie.bundled)
+    constraints { implementation(libs.androidx.appcompat) }
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.libphonenumber)
     implementation(libs.kotlinx.coroutines.android)

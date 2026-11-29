@@ -28,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -86,6 +88,7 @@ import app.hyperlpa.ui.screens.BackupRestoreSettingsScreen
 import app.hyperlpa.ui.screens.CompatibilityWizardScreen
 import app.hyperlpa.ui.screens.OnboardingScreen
 import app.hyperlpa.ui.screens.DownloadProfileScreen
+import app.hyperlpa.ui.screens.ScanQrCodeScreen
 import app.hyperlpa.ui.screens.ProfileDownloadConfirmationScreen
 import app.hyperlpa.ui.screens.ProfileDownloadResultScreen
 import app.hyperlpa.ui.screens.EuiccDetailsScreen
@@ -119,6 +122,7 @@ import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -129,6 +133,7 @@ import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
@@ -177,7 +182,6 @@ fun HyperLpaApp(
     onRequestNotificationPermission: ((Boolean) -> Unit) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onTestProfileReminder: () -> Unit,
-    onScanQr: () -> Unit,
     bluetoothReaderState: BluetoothReaderUiState,
     onResolveReaderAccess: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
@@ -214,7 +218,18 @@ fun HyperLpaApp(
     }
 
     val finishedPage = rememberAppBackdrop()
-    CompositionLocalProvider(LocalMiuixSnackbar provides showSnackbar, LocalDialogBackdrop provides finishedPage) {
+    val profileNameRedaction = state.settings.profileNameRedaction
+    val eidRedaction = state.settings.eidRedaction
+    val iccidRedaction = state.settings.iccidRedaction
+    CompositionLocalProvider(
+        LocalMiuixSnackbar provides showSnackbar,
+        LocalDialogBackdrop provides finishedPage,
+        LocalPlainTextMotion provides { text, modifier, alignment, content ->
+            key(profileNameRedaction, eidRedaction, iccidRedaction) {
+                PreferenceTextMotion(text, modifier, alignment, content)
+            }
+        },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = navSurface,
@@ -266,7 +281,7 @@ fun HyperLpaApp(
                     }
                 }
             entry<AppRoute.ProfileDetails>(swipeDismiss = swipeBackDirection) { route ->
-                val profile = currentState.value.profiles.firstOrNull { it.iccid == route.iccid }
+                val profile = currentState.value.allProfiles.firstOrNull { it.iccid == route.iccid }
                 ProfileDetailsScreen(
                     profile = profile,
                     lpa = currentState.value.lpa,
@@ -335,13 +350,25 @@ fun HyperLpaApp(
                     readerSelectable = currentState.value.lpa.operation is LpaOperation.Idle,
                     onBack = { viewModel.navigateBack(AppRoute.DownloadProfile) },
                     onValueChange = viewModel::setActivationCodeDraft,
-                    onScanQr = onScanQr,
+                    onScanQr = { viewModel.navigate(AppRoute.ScanQrCode, AppRoute.DownloadProfile) },
                     onSelectReader = viewModel::connectReader,
                     onFindReaders = {
                         currentOnResolveReaderAccess.value()
                         viewModel.refreshReaders()
                     },
                     onContinue = viewModel::downloadProfile,
+                )
+            }
+            entry<AppRoute.ScanQrCode>(swipeDismiss = swipeBackDirection) {
+                val resources = LocalResources.current
+                ScanQrCodeScreen(
+                    active = backStack.lastOrNull() == AppRoute.ScanQrCode,
+                    onBack = { viewModel.navigateBack(AppRoute.ScanQrCode) },
+                    onResult = { value ->
+                        viewModel.finishQrScan(value)?.let { message ->
+                            showSnackbar(resources.getString(message), SnackbarDuration.Long)
+                        }
+                    },
                 )
             }
             entry<AppRoute.ConfirmProfileDownload>(
@@ -458,6 +485,7 @@ fun HyperLpaApp(
             entry<AppRoute.EuiccDetails>(swipeDismiss = swipeBackDirection) {
                 EuiccDetailsScreen(
                     info = currentState.value.lpa.euiccInfo,
+                    initializing = currentState.value.awaitingInitialReader,
                     cardName = currentState.value.currentEuiccName,
                     reader = currentState.value.lpa.selectedReader,
                     installedProfileCount = currentState.value.lpa.profiles.size,
@@ -660,21 +688,24 @@ fun HyperLpaApp(
             }
             entry<AppRoute.TagManager>(swipeDismiss = swipeBackDirection) {
                 TagManagerScreen(
-                    profiles = currentState.value.profiles,
+                    profiles = currentState.value.allProfiles,
+                    initializing = currentState.value.awaitingInitialReader,
                     onBack = { viewModel.navigateBack(AppRoute.TagManager) },
                     onSetTags = viewModel::setProfileTags,
                 )
             }
             entry<AppRoute.ScheduledReminders>(swipeDismiss = swipeBackDirection) {
                 ScheduledRemindersScreen(
-                    profiles = currentState.value.profiles,
+                    profiles = currentState.value.allProfiles,
+                    initializing = currentState.value.awaitingInitialReader,
                     onBack = { viewModel.navigateBack(AppRoute.ScheduledReminders) },
                     onOpen = { profile -> viewModel.navigate(AppRoute.ProfileDetails(profile.iccid), AppRoute.ScheduledReminders) },
                 )
             }
             entry<AppRoute.Statistics>(swipeDismiss = swipeBackDirection) {
                 StatisticsScreen(
-                    profiles = currentState.value.profiles,
+                    profiles = currentState.value.allProfiles,
+                    initializing = currentState.value.awaitingInitialReader,
                     notifications = currentState.value.lpa.notifications,
                     onBack = { viewModel.navigateBack(AppRoute.Statistics) },
                 )
@@ -741,11 +772,13 @@ private fun MainShell(
     val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
     val arrivalCount = remember(inbox) { inbox.values.sumOf { history -> history.entries.count(history::isNew) } }
     val arrivalDescription = stringResource(app.hyperlpa.R.string.phone_inbox_new_arrivals)
-    val inboxBadge: (@Composable () -> Unit)? = if (arrivalCount > 0) ({
-        Badge(modifier = Modifier.semantics {
-            contentDescription = arrivalDescription
-        })
-    }) else null
+    val inboxBadge: @Composable () -> Unit = {
+        MutationVisibility(arrivalCount > 0, resize = false) {
+            Badge(modifier = Modifier.semantics {
+                contentDescription = arrivalDescription
+            })
+        }
+    }
     val inboxOpen = state.selectedTab == AppTab.NOTIFICATIONS && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell
     LaunchedEffect(inboxOpen, inbox) {
         if (inboxOpen && arrivalCount > 0) viewModel.remoteDevices.acknowledgePhoneInboxArrivals()
@@ -839,8 +872,11 @@ private fun MainShell(
             containerColor = MiuixTheme.colorScheme.surface,
             snackbarHost = { SnackbarHost(state = snackbarHostState) },
             bottomBar = {
-                if (state.settings.navigationStyle == NavigationStyle.FLOATING) {
-                    if (state.settings.floatingBottomBarStyle == FloatingBottomBarStyle.IOS_LIKE) {
+                val floatingStyle = state.settings.floatingBottomBarStyle
+                    .takeIf { state.settings.navigationStyle == NavigationStyle.FLOATING }
+                MutationContent(floatingStyle to showLabels) { (shownStyle, showLabels) ->
+                if (shownStyle != null) {
+                    if (shownStyle == FloatingBottomBarStyle.IOS_LIKE) {
                         NzbLiquidGlassNavigationBar(
                             items = navigationItems,
                             badge = { index -> inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal } },
@@ -886,6 +922,7 @@ private fun MainShell(
                             }
                         }
                     }
+                }
                 }
             },
         ) { padding ->
@@ -1044,6 +1081,10 @@ private val InstantNavTransition = navGraphicsTransition(
 private val HyperLpaUiState.isProfilesLoading: Boolean
     get() = !lpa.initialized ||
         (lpa.operation is LpaOperation.DiscoveringReaders && lpa.profiles.isEmpty())
+
+private val HyperLpaUiState.awaitingInitialReader: Boolean
+    get() = !lpa.initialized || (lpa.selectedReader == null && settings.autoLoadProfiles &&
+        (lpa.operation is LpaOperation.DiscoveringReaders || lpa.operation is LpaOperation.Connecting))
 
 @Composable
 private fun LastEnabledProfileDisableDialog(

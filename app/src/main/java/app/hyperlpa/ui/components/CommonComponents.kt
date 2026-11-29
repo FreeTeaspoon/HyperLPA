@@ -1,10 +1,22 @@
 package app.hyperlpa.ui.components
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,25 +27,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hyperlpa.R
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -42,6 +67,7 @@ import top.yukonga.miuix.kmp.icon.extended.Backup
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -82,6 +108,38 @@ fun GroupedCard(
 }
 
 @Composable
+fun DisclosurePreference(
+    title: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    summary: String? = null,
+) {
+    val rotation = animateFloatAsState(
+        targetValue = if (expanded) -90f else 90f,
+        animationSpec = tween(200),
+        label = "Disclosure chevron",
+    )
+    val layoutDirection = LocalLayoutDirection.current
+    BasicComponent(
+        title = title,
+        summary = summary,
+        endActions = {
+            Icon(
+                imageVector = MiuixIcons.Glass.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp).graphicsLayer {
+                    rotationZ = if (layoutDirection == LayoutDirection.Rtl) -rotation.value else rotation.value
+                },
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
+        },
+        onClick = onClick,
+        onClickLabel = stringResource(if (expanded) R.string.accessibility_show_less else R.string.accessibility_show_more),
+        role = Role.Button,
+    )
+}
+
+@Composable
 fun ValuePreference(title: String, value: String) {
     BasicComponent(
         title = title,
@@ -111,9 +169,16 @@ fun PrimaryPageButton(
             onClick = onClick,
             enabled = enabled && !busy,
             colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics {
+                if (busy) {
+                    contentDescription = text
+                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                }
+            },
         )
-        if (busy) InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary, size = 24.dp)
+        if (busy) {
+            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+        }
     }
 }
 
@@ -177,6 +242,63 @@ fun pageStateTransition(): ContentTransform = ContentTransform(
     sizeTransform = null,
 )
 
+@Composable
+internal fun MutationVisibility(
+    visible: Boolean,
+    resize: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val enter = fadeIn(tween(PageStateFadeInMillis))
+    val exit = fadeOut(tween(PageStateFadeOutMillis))
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (resize) enter + expandVertically(tween(PageStateFadeInMillis), expandFrom = Alignment.Top) else enter,
+        exit = if (resize) exit + shrinkVertically(tween(PageStateFadeOutMillis), shrinkTowards = Alignment.Top) else exit,
+    ) { content() }
+}
+
+@Composable
+internal fun <T> MutationContent(
+    state: T,
+    contentKey: (T) -> Any? = { it },
+    content: @Composable (T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            ContentTransform(
+                fadeIn(tween(PageStateFadeInMillis)),
+                fadeOut(tween(PageStateFadeOutMillis)),
+                sizeTransform = SizeTransform { _, _ -> tween(PageStateFadeInMillis) },
+            )
+        },
+        contentKey = contentKey,
+        label = "in-place content",
+    ) { content(it) }
+}
+
+internal val RowInsertion = tween<Float>(PageStateFadeInMillis)
+internal val RowRemoval = tween<Float>(PageStateFadeOutMillis)
+
+internal fun LazyItemScope.rowMutation(modifier: Modifier = Modifier): Modifier =
+    modifier.animateItem(fadeInSpec = RowInsertion, fadeOutSpec = RowRemoval)
+
+internal fun LazyListScope.mutationItem(
+    key: String,
+    contentType: Any? = null,
+    animatePlacement: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    item(key = key, contentType = contentType) {
+        val modifier = if (animatePlacement) {
+            rowMutation()
+        } else {
+            Modifier.animateItem(fadeInSpec = RowInsertion, placementSpec = null, fadeOutSpec = RowRemoval)
+        }
+        Box(modifier) { content() }
+    }
+}
+
 /**
  * Cross-fades the complete result, including content, without changing external list state.
  */
@@ -212,7 +334,14 @@ fun LoadingState(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             InfiniteProgressIndicator(size = 20.dp)
             Spacer(Modifier.height(10.dp))
-            Text(text = message, style = MiuixTheme.textStyles.body1, textAlign = TextAlign.Center)
+            CompositionLocalProvider(LocalPlainTextMotion provides null) {
+                Text(
+                    text = message,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body1,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -269,9 +398,15 @@ fun EmptyState(
                 )
             }
             if (actionText != null && onAction != null) {
-                TextButton(text = actionText, onClick = onAction,
-                    colors = ButtonDefaults.textButtonColors(color = androidx.compose.ui.graphics.Color.Transparent,
-                        textColor = MiuixTheme.colorScheme.primary))
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        color = Color.Transparent,
+                        contentColor = MiuixTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Text(actionText, textAlign = TextAlign.Center, style = MiuixTheme.textStyles.button)
+                }
             }
         }
     }
@@ -302,26 +437,70 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.lazyGroup(
     entries: List<T>,
     key: (T) -> Any,
     contentType: String,
+    rowModifier: LazyItemScope.() -> Modifier = { rowMutation() },
+    wrapRow: @Composable (T, @Composable () -> Unit) -> Unit = { _, content -> content() },
     row: @Composable (T) -> Unit,
 ) {
     items(count = entries.size, key = { "$contentType:${key(entries[it])}" }, contentType = { contentType }) { index ->
         val topRadius = if (index == 0) 16.dp else 0.dp
         val bottom = if (index == entries.lastIndex) 16.dp else 0.dp
-        top.yukonga.miuix.kmp.basic.Surface(
-            modifier = Modifier.animateItem().fillMaxWidth().padding(horizontal = 12.dp)
-                .padding(bottom = if (index == entries.lastIndex) 6.dp else 0.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = topRadius, topEnd = topRadius,
-                bottomStart = bottom, bottomEnd = bottom),
-            color = MiuixTheme.colorScheme.surfaceContainer,
-        ) { row(entries[index]) }
+        val entry = entries[index]
+        wrapRow(entry) {
+            top.yukonga.miuix.kmp.basic.Surface(
+                modifier = rowModifier().fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = if (index == entries.lastIndex) 6.dp else 0.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = topRadius, topEnd = topRadius,
+                    bottomStart = bottom, bottomEnd = bottom),
+                color = MiuixTheme.colorScheme.surfaceContainer,
+            ) { row(entry) }
+        }
     }
 }
 
-@Composable
-fun ExpandingPreferenceGroup(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    androidx.compose.animation.AnimatedVisibility(
-        visible = visible,
-        enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-        exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-    ) { Column(content = content) }
+/** Each lazy item paints its slice of the same rounded card, outside the row's blur layer. */
+internal fun <T, K> LazyListScope.revealingPreferenceGroup(
+    rows: RevealList<T, K>,
+    state: LazyListState,
+    contentType: String,
+    key: (T) -> K,
+    content: @Composable (T) -> Unit,
+) {
+    if (rows.entries.isEmpty()) return
+    fun itemKey(entry: T) = "$contentType:${key(entry)}"
+    val firstKey = itemKey(rows.entries.first())
+    val lastKey = itemKey(rows.entries.last())
+    items(rows.entries.size, key = { itemKey(rows.entries[it]) }, contentType = { contentType }) { index ->
+        val entry = rows.entries[index]
+        val rowKey = itemKey(entry)
+        val fill = MiuixTheme.colorScheme.surfaceContainer
+        val bottomGap = 6.dp
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = if (rowKey == lastKey) bottomGap else 0.dp)
+                .drawWithCache {
+                    val visible = state.layoutInfo.visibleItemsInfo
+                    val offset = visible.firstOrNull { it.key == rowKey }?.offset ?: 0
+                    val first = visible.firstOrNull { it.key == firstKey }
+                    val last = visible.firstOrNull { it.key == lastKey }
+                    val radius = 16.dp.toPx()
+                    // An offscreen end continues beyond this slice with a straight edge.
+                    val top = first?.let { (it.offset - offset).toFloat() } ?: -radius
+                    val bottom = last?.let { (it.offset + it.size - bottomGap.roundToPx() - offset).toFloat() }
+                        ?: (size.height + radius)
+                    val path = Path().apply {
+                        addRoundRect(RoundRect(0f, top, size.width, bottom, CornerRadius(radius)))
+                    }
+                    onDrawWithContent {
+                        clipRect {
+                            drawPath(path, fill)
+                            clipPath(path) { this@onDrawWithContent.drawContent() }
+                        }
+                    }
+                },
+        ) {
+            rows.Row(key(entry)) { content(entry) }
+        }
+    }
 }

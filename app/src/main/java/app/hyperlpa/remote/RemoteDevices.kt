@@ -918,7 +918,7 @@ internal class RemoteDevices(
             // Display the chosen phone/card before waiting for a previous read or network reply.
             mutableView.value = (cached ?: DeviceSnapshot()).let { shown -> shown.copy(lpa = shown.lpa.copy(
                 readers = mutableReaders.value, selectedReaderId = id, initialized = true,
-                operation = LpaOperation.Connecting(reader.name), failure = null,
+                operation = LpaOperation.Connecting(reader.name, reader.id), failure = null,
                 pendingProfileDownload = null, completedProfileDownload = null,
                 readerSnapshotPendingRefresh = cached != null,
             )) }

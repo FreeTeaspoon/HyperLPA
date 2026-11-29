@@ -4,21 +4,21 @@ index f6ad5113..baa8be35 100644
 +++ b/build-logic/src/main/kotlin/BuildConfig.kt
 @@ -17,12 +17,14 @@ object BuildConfig {
  }
-
+ 
  fun org.gradle.api.Project.getGitVersionCode(): Int {
 +    if (!rootDir.resolve(".git").exists()) return 1
      return providers.exec {
          commandLine("git", "rev-list", "--count", "HEAD")
      }.standardOutput.asText.get().trim().toInt()
  }
-
+ 
  fun org.gradle.api.Project.getGitHashShort(): String {
 +    if (!rootDir.resolve(".git").exists()) return "9d4b9c85"
      return providers.exec {
          commandLine("git", "rev-parse", "--short", "HEAD")
      }.standardOutput.asText.get().trim()
 diff --git a/docs/components/basic/pulltorefresh.md b/docs/components/basic/pulltorefresh.md
-index 61b798e2..70d4e7d9 100644
+index 61b798e2..c396bc75 100644
 --- a/docs/components/basic/pulltorefresh.md
 +++ b/docs/components/basic/pulltorefresh.md
 @@ -35,6 +35,7 @@ LaunchedEffect(isRefreshing) {
@@ -29,11 +29,13 @@ index 61b798e2..70d4e7d9 100644
          onRefresh = { isRefreshing = true },
          pullToRefreshState = pullToRefreshState,
      ) {
-@@ -76,6 +77,7 @@ PullToRefresh has the following states:
+@@ -76,6 +77,9 @@ PullToRefresh has the following states:
  | isRefreshing            | Boolean                | Refresh state                  | None                                   | Yes      |
  | onRefresh               | () -> Unit             | Refresh callback function      | None                                   | Yes      |
  | modifier                | Modifier               | Container modifier             | Modifier                               | No       |
 +| enabled | Boolean | Allows new pulls; disabling cancels a pending gesture without replacing content or stopping an active refresh | true | No |
++| pushContent | Boolean | Moves content with the refresh indicator. Set to false to overlay the indicator. | true | No |
++| showSuccessOnCompletion | Boolean | Shows the success label and check mark when refreshing ends. Disable when the caller only reports that the request has stopped. | true | No |
  | pullToRefreshState      | PullToRefreshState     | PullToRefresh state            | rememberPullToRefreshState()           | No       |
  | contentPadding          | PaddingValues          | Content padding                | PaddingValues(0.dp)                    | No       |
  | topAppBarScrollBehavior | ScrollBehavior         | Top app bar scroll behavior    | null                                   | No       |
@@ -48,12 +50,12 @@ index 6f903f1a..b0833738 100644
 +| floating | Boolean? | Explicit material state for fixed headers; null inherits the bar or standalone default | null | No |
 +| shadowAlpha | (() -> Float)? | Shadow opacity callback, read during drawing | null | No |
  | content | @Composable () -> Unit | Centered button content | - | Yes |
-
+ 
  The button requests a square of `size` and adds no separate minimum touch target. Choose a size suitable for accessibility and avoid clipping its shadow.
 @@ -95,6 +97,26 @@ GlassTopAppBar(
-
+ 
  Inside `GlassTopAppBar`, buttons inherit its appearance and backdrop. Outside it, including in a navigation bar's trailing action, pass the backdrop explicitly.
-
+ 
 +### Fixed headers
 +
 +A fixed header can supply its overlap state and animated shadow opacity. Keep the parent unclipped so the native shadow can extend below the bar.
@@ -75,7 +77,7 @@ index 6f903f1a..b0833738 100644
 +```
 +
  ### Custom Press Scaling {#press-feedback-and-glasspress}
-
+ 
  For a custom clickable surface, share one interaction source between `glassPress` and `clickable`:
 diff --git a/docs/components/glass/glassnavigationbar.md b/docs/components/glass/glassnavigationbar.md
 index e6cbc024..7b829b13 100644
@@ -88,15 +90,15 @@ index e6cbc024..7b829b13 100644
 +    badge = { index -> /* Optional per-destination badge. */ },
  )
  ```
-
+ 
 @@ -83,6 +84,7 @@ Use `visible` to show or hide the group. `alpha` controls material opacity.
  | selectedColor | Color | Selected icon and label tint | MiuixTheme.colorScheme.onBackground | No |
  | unselectedColor | Color | Unselected icon and label tint | MiuixTheme.colorScheme.onBackground | No |
  | trailingAction | (@Composable () -> Unit)? | Independent action outside the capsule; adding or removing it animates scale, opacity, capsule width and spacing | null | No |
 +| badge | @Composable (Int) -> Unit | Optional badge over each icon; receives the item index | {} | No |
-
+ 
  ### GlassNavigationItem Properties {#glassnavigationitem}
-
+ 
 diff --git a/docs/demo/src/commonMain/kotlin/GlassIconButtonDemo.kt b/docs/demo/src/commonMain/kotlin/GlassIconButtonDemo.kt
 index 7fd4f7c0..d7f67a12 100644
 --- a/docs/demo/src/commonMain/kotlin/GlassIconButtonDemo.kt
@@ -126,7 +128,7 @@ index 26c54453..24e8b6c3 100644
 --- a/docs/demo/src/commonMain/kotlin/PullToRefreshDemo.kt
 +++ b/docs/demo/src/commonMain/kotlin/PullToRefreshDemo.kt
 @@ -58,6 +58,7 @@ fun PullToRefreshDemo() {
-
+ 
              PullToRefresh(
                  isRefreshing = isRefreshing,
 +                enabled = !isRefreshing,
@@ -134,7 +136,7 @@ index 26c54453..24e8b6c3 100644
                  pullToRefreshState = pullToRefreshState,
              ) {
 diff --git a/docs/zh_CN/components/basic/pulltorefresh.md b/docs/zh_CN/components/basic/pulltorefresh.md
-index cf72ab73..90547a9f 100644
+index cf72ab73..81a822b6 100644
 --- a/docs/zh_CN/components/basic/pulltorefresh.md
 +++ b/docs/zh_CN/components/basic/pulltorefresh.md
 @@ -35,6 +35,7 @@ LaunchedEffect(isRefreshing) {
@@ -145,11 +147,13 @@ index cf72ab73..90547a9f 100644
          onRefresh = { isRefreshing = true },
          pullToRefreshState = pullToRefreshState,
      ) {
-@@ -76,6 +77,7 @@ PullToRefresh 组件有以下几种状态：
+@@ -76,6 +77,9 @@ PullToRefresh 组件有以下几种状态：
  | isRefreshing            | Boolean                | 是否正在刷新             | 无                                     | 是       |
  | onRefresh               | () -> Unit             | 刷新触发时的回调函数     | 无                                     | 是       |
  | modifier                | Modifier               | 应用于容器的修饰符       | Modifier                               | 否       |
 +| enabled | Boolean | 允许新的下拉手势；禁用时取消待释放手势，保留内容和正在执行的刷新 | true | 否 |
++| pushContent | Boolean | 刷新指示器出现时推动内容；设为 false 时，指示器覆盖在内容上方。 | true | 否 |
++| showSuccessOnCompletion | Boolean | 刷新结束后显示成功提示和勾号。调用方仅报告请求结束时可关闭。 | true | 否 |
  | pullToRefreshState      | PullToRefreshState     | 下拉刷新状态控制器       | rememberPullToRefreshState()           | 否       |
  | contentPadding          | PaddingValues          | 内容区的内边距           | PaddingValues(0.dp)                    | 否       |
  | topAppBarScrollBehavior | ScrollBehavior         | 顶部应用栏滚动行为       | null                                   | 否       |
@@ -164,12 +168,12 @@ index 03bb38fe..15951e3f 100644
 +| floating | Boolean? | 固定顶栏的材质显示状态；null 继承顶栏或使用独立按钮默认值 | null | 否 |
 +| shadowAlpha | (() -> Float)? | 阴影透明度回调，保留绘制阶段读取 | null | 否 |
  | content | @Composable () -> Unit | 居中显示的按钮内容 | - | 是 |
-
+ 
  按钮请求边长为 `size` 的正方形，不额外添加最小触摸目标。请根据无障碍需求选择尺寸，并避免裁剪阴影。
 @@ -95,6 +97,26 @@ GlassTopAppBar(
-
+ 
  在 `GlassTopAppBar` 内，按钮继承顶栏的外观和背景采样源。在顶栏外使用时（包括导航栏尾部操作），需显式传入背景采样源。
-
+ 
 +### 固定顶栏
 +
 +固定顶栏可显式控制材质与阴影。使用原生动画规格平滑改变阴影透明度；父布局不应裁剪阴影。
@@ -191,7 +195,7 @@ index 03bb38fe..15951e3f 100644
 +```
 +
  ### 自定义按下缩放 {#按下反馈与-glasspress}
-
+ 
  自定义可点击表面时，让 `glassPress` 和 `clickable` 共用一个交互源：
 diff --git a/docs/zh_CN/components/glass/glassnavigationbar.md b/docs/zh_CN/components/glass/glassnavigationbar.md
 index 07f508f0..4da117dc 100644
@@ -204,15 +208,15 @@ index 07f508f0..4da117dc 100644
 +    badge = { index -> /* Optional per-destination badge. */ },
  )
  ```
-
+ 
 @@ -83,6 +84,7 @@ GlassNavigationBar(
  | selectedColor | Color | 选中图标和标签颜色 | MiuixTheme.colorScheme.onBackground | 否 |
  | unselectedColor | Color | 未选中图标和标签颜色 | MiuixTheme.colorScheme.onBackground | 否 |
  | trailingAction | (@Composable () -> Unit)? | 胶囊外的独立操作；添加或移除时平滑调整缩放、透明度、胶囊宽度和间距 | null | 否 |
 +| badge | @Composable (Int) -> Unit | 图标角标，参数为导航项索引 | {} | 否 |
-
+ 
  ### GlassNavigationItem 属性 {#glassnavigationitem}
-
+ 
 diff --git a/example/shared/src/commonMain/kotlin/AppContent.kt b/example/shared/src/commonMain/kotlin/AppContent.kt
 index a21398cd..e31866ac 100644
 --- a/example/shared/src/commonMain/kotlin/AppContent.kt
@@ -280,7 +284,7 @@ index 6f2116e5..2bb245b2 100644
  import top.yukonga.miuix.kmp.blur.internal.createProgressiveBlurEffect
 @@ -257,9 +254,10 @@ internal fun obtainBlendColorsEffect(scope: BackdropEffectScopeImpl, colors: Blu
      if (cached != null && scope.cachedBlendColors == colors) return cached
-
+ 
      val needsExtended = colors.needsExtendedBlend()
 +    val modes = colors.blendColors.take(MAX_BLEND_LAYERS).map { it.mode.value }.toSet()
      val shader = scope.obtainRuntimeShader(
@@ -311,7 +315,7 @@ index 9f400c96..029cf278 100644
 @@ -403,6 +403,19 @@ internal fun buildBlendModeShader(includeExtended: Boolean, rampMix: Boolean = f
      )
  }
-
+ 
 +/** Keeps unused blend branches out of GPU programs on drivers with limited compiler memory. */
 +internal fun buildSpecializedBlendModeShader(modes: Set<Int>, rampMix: Boolean = false): String = buildBlendModeShader(includeExtended = modes.any { it >= 100 }, rampMix = rampMix)
 +    .lineSequence()
@@ -503,7 +507,7 @@ index 92e29825..689d5cae 100644
 +                },
 +        )
 +    }
-
+ 
      val density = LocalDensity.current
      val shadowOutsets = remember(visuals.shadow, density) {
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
@@ -511,9 +515,9 @@ index f218f9d2..b1b5498d 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
 +++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
 @@ -3,15 +3,17 @@
-
+ 
  package top.yukonga.miuix.kmp.glass
-
+ 
 +import androidx.compose.animation.core.MutableTransitionState
  import androidx.compose.animation.core.animateFloat
  import androidx.compose.animation.core.animateFloatAsState
@@ -585,7 +589,7 @@ index f218f9d2..b1b5498d 100644
 +        catchOutsideTaps = show,
          content = content,
      )
-
+ 
 diff --git a/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt b/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt
 index c6f6c28f..71694905 100644
 --- a/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt
@@ -836,26 +840,49 @@ index 515dcd35..f88c2c54 100644
              // in-flight transition currently sits.
              currentOnCommit(null)
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt
-index 0c576ee4..091a3877 100644
+index 0c576ee4..b5491646 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt
 +++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt
-@@ -101,6 +101,7 @@ import kotlin.math.sin
+@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
+ import androidx.compose.ui.platform.LocalWindowInfo
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.Velocity
+ import androidx.compose.ui.unit.dp
+@@ -101,6 +102,8 @@ import kotlin.math.sin
   * should initiate the data loading, set `isRefreshing` to `true`, and is responsible for
   * eventually setting it back to `false` upon completion. It is not invoked when the indicator
   * settles while `isRefreshing` is already `true`; the gesture joins the refresh in progress.
 + * @param enabled Whether user pull gestures may request a refresh. Does not remove content or reset scrolling.
++ * @param pushContent Whether the indicator moves the content below it. When false, the indicator overlays the content.
   * @param modifier The modifier to be applied to this container.
   * @param pullToRefreshState The state object that manages the UI and animations of the indicator.
   * See [rememberPullToRefreshState].
-@@ -126,6 +127,7 @@ fun PullToRefresh(
+@@ -119,6 +122,7 @@ import kotlin.math.sin
+  * on every change — whether driven by a pull gesture or by the programmatic expansion and
+  * completion animations. Useful for external components that need to react to pull depth in
+  * real time.
++ * @param showSuccessOnCompletion Whether to show a success message and check mark when refreshing ends.
+  * @param content The content to be displayed inside the container.
+  */
+ @Composable
+@@ -126,6 +130,8 @@ fun PullToRefresh(
      isRefreshing: Boolean,
      onRefresh: () -> Unit,
      modifier: Modifier = Modifier,
 +    enabled: Boolean = true,
++    pushContent: Boolean = true,
      pullToRefreshState: PullToRefreshState = rememberPullToRefreshState(),
      contentPadding: PaddingValues = PaddingValues(0.dp),
      topAppBarScrollBehavior: ScrollBehavior? = null,
-@@ -138,7 +140,8 @@ fun PullToRefresh(
+@@ -134,11 +140,13 @@ fun PullToRefresh(
+     refreshTexts: List<String> = PullToRefreshDefaults.refreshTexts,
+     refreshTextStyle: TextStyle = PullToRefreshDefaults.refreshTextStyle,
+     onPullProgress: ((Float) -> Unit)? = null,
++    showSuccessOnCompletion: Boolean = true,
+     content: @Composable () -> Unit,
  ) {
      val coroutineScope = rememberCoroutineScope()
      val overScrollState = LocalOverScrollState.current
@@ -865,15 +892,15 @@ index 0c576ee4..091a3877 100644
      val currentIsRefreshing by rememberUpdatedState(isRefreshing)
      // Level reader for long-lived closures; capturing the raw Boolean would freeze it.
      val isRefreshingNow: () -> Boolean = remember { { currentIsRefreshing } }
-@@ -180,6 +183,7 @@ fun PullToRefresh(
+@@ -180,6 +188,7 @@ fun PullToRefresh(
                  pullToRefreshState,
                  topAppBarScrollBehavior,
                  overScrollState,
 +                enabled = { currentEnabled },
              )
          }
-
-@@ -192,7 +196,7 @@ fun PullToRefresh(
+ 
+@@ -192,7 +201,7 @@ fun PullToRefresh(
              awaitPointerEventScope {
                  while (true) {
                      val event = awaitPointerEvent()
@@ -882,7 +909,7 @@ index 0c576ee4..091a3877 100644
                          PointerEventType.PanStart, PointerEventType.PanMove -> true
                          PointerEventType.PanEnd -> false
                          PointerEventType.Scroll -> pullToRefreshState.isGestureActive
-@@ -205,7 +209,7 @@ fun PullToRefresh(
+@@ -205,7 +214,7 @@ fun PullToRefresh(
                              (pullToRefreshState.refreshState == RefreshState.Pulling || pullToRefreshState.refreshState == RefreshState.ThresholdReached)
                          ) {
                              coroutineScope.launch {
@@ -891,9 +918,45 @@ index 0c576ee4..091a3877 100644
                              }
                          }
                      }
-@@ -501,14 +505,14 @@ class PullToRefreshState(
+@@ -223,17 +232,26 @@ fun PullToRefresh(
+                 .then(pointerModifier)
+         }
+ 
++        val header: @Composable () -> Unit = {
++            RefreshHeader(
++                pullToRefreshState = pullToRefreshState,
++                circleSize = circleSize,
++                color = color,
++                refreshTexts = refreshTexts,
++                refreshTextStyle = refreshTextStyle,
++                showSuccessOnCompletion = showSuccessOnCompletion,
++                modifier = Modifier.offset(y = contentPadding.calculateTopPadding()),
++            )
++        }
+         Box(modifier = boxModifier) {
+-            Column {
+-                RefreshHeader(
+-                    pullToRefreshState = pullToRefreshState,
+-                    circleSize = circleSize,
+-                    color = color,
+-                    refreshTexts = refreshTexts,
+-                    refreshTextStyle = refreshTextStyle,
+-                    modifier = Modifier.offset(y = contentPadding.calculateTopPadding()),
+-                )
++            if (pushContent) {
++                Column {
++                    header()
++                    content()
++                }
++            } else {
+                 content()
++                header()
+             }
+         }
      }
-
+@@ -501,14 +519,14 @@ class PullToRefreshState(
+     }
+ 
      /** Handles the pointer release event to either trigger a refresh or rebound the indicator. */
 -    internal suspend fun handlePointerRelease(onRefresh: () -> Unit, isRefreshingNow: () -> Boolean) {
 +    internal suspend fun handlePointerRelease(onRefresh: () -> Unit, isRefreshingNow: () -> Boolean, canRefresh: () -> Boolean = { true }) {
@@ -908,7 +971,7 @@ index 0c576ee4..091a3877 100644
                  // If pulled past threshold, will then call startRefreshing().
                  startRefreshing(onRefresh, isRefreshingNow)
              } else {
-@@ -631,8 +635,10 @@ private fun createPullToRefreshConnection(
+@@ -631,8 +649,10 @@ private fun createPullToRefreshConnection(
      pullToRefreshState: PullToRefreshState,
      topAppBarScrollBehavior: ScrollBehavior?,
      overScrollState: OverScrollState,
@@ -919,30 +982,212 @@ index 0c576ee4..091a3877 100644
          when (pullToRefreshState.refreshState) {
              RefreshState.Idle -> {
                  val consumedByAppBar = topAppBarScrollBehavior?.nestedScrollConnection?.onPreScroll(available, source) ?: Offset.Zero
-@@ -657,6 +663,7 @@ private fun createPullToRefreshConnection(
+@@ -644,7 +664,7 @@ private fun createPullToRefreshConnection(
+             }
+ 
+             RefreshState.RefreshComplete, RefreshState.Refreshing -> {
+-                return available
++                return topAppBarScrollBehavior?.nestedScrollConnection?.onPreScroll(available, source) ?: Offset.Zero
+             }
+ 
+             else -> {
+@@ -657,9 +677,10 @@ private fun createPullToRefreshConnection(
      }
-
+ 
      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
 +        if (!enabled()) return topAppBarScrollBehavior?.nestedScrollConnection?.onPostScroll(consumed, available, source) ?: Offset.Zero
          when (pullToRefreshState.refreshState) {
              RefreshState.RefreshComplete, RefreshState.Refreshing -> {
-                 return available
-@@ -675,6 +682,7 @@ private fun createPullToRefreshConnection(
+-                return available
++                return topAppBarScrollBehavior?.nestedScrollConnection?.onPostScroll(consumed, available, source) ?: Offset.Zero
+             }
+ 
+             else -> {
+@@ -675,13 +696,22 @@ private fun createPullToRefreshConnection(
      }
-
+ 
      override suspend fun onPreFling(available: Velocity): Velocity {
+-        if (pullToRefreshState.refreshState != RefreshState.Idle) {
 +        if (!enabled()) return Velocity.Zero
-         if (pullToRefreshState.refreshState != RefreshState.Idle) {
++        if (pullToRefreshState.refreshState == RefreshState.Pulling ||
++            pullToRefreshState.refreshState == RefreshState.ThresholdReached
++        ) {
              return available
          }
-@@ -682,6 +690,7 @@ private fun createPullToRefreshConnection(
+         return Velocity.Zero
      }
-
+ 
      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
 +        if (!enabled()) return topAppBarScrollBehavior?.nestedScrollConnection?.onPostFling(consumed, available) ?: Velocity.Zero
++        if (pullToRefreshState.refreshState == RefreshState.Refreshing ||
++            pullToRefreshState.refreshState == RefreshState.RefreshComplete
++        ) {
++            return topAppBarScrollBehavior?.nestedScrollConnection?.onPostFling(consumed, available) ?: Velocity.Zero
++        }
          if (pullToRefreshState.refreshState != RefreshState.Idle) {
              // Ensure the indicator cancels and rebounds to zero.
              if (
+@@ -714,6 +744,7 @@ private fun RefreshHeader(
+     color: Color,
+     refreshTexts: List<String>,
+     refreshTextStyle: TextStyle,
++    showSuccessOnCompletion: Boolean,
+     modifier: Modifier = Modifier,
+ ) {
+     val hapticFeedback = LocalHapticFeedback.current
+@@ -725,7 +756,7 @@ private fun RefreshHeader(
+         }
+     }
+ 
+-    val refreshText by remember(pullToRefreshState, refreshTexts) {
++    val refreshText by remember(pullToRefreshState, refreshTexts, showSuccessOnCompletion) {
+         derivedStateOf {
+             when (pullToRefreshState.refreshState) {
+                 RefreshState.Idle -> ""
+@@ -738,7 +769,7 @@ private fun RefreshHeader(
+ 
+                 RefreshState.Refreshing -> refreshTexts.getOrElse(2) { "" }
+ 
+-                RefreshState.RefreshComplete -> refreshTexts.getOrElse(3) { "" }
++                RefreshState.RefreshComplete -> refreshTexts.getOrElse(if (showSuccessOnCompletion) 3 else 2) { "" }
+             }
+         }
+     }
+@@ -811,14 +842,18 @@ private fun RefreshHeader(
+             pullToRefreshState = pullToRefreshState,
+             circleSize = circleSize,
+             color = color,
++            showSuccessOnCompletion = showSuccessOnCompletion,
+             modifier = Modifier.height(indicatorHeight),
+         )
+-        Text(
+-            text = refreshText,
+-            style = refreshTextStyle,
+-            color = color,
+-            modifier = Modifier.padding(top = 6.dp).graphicsLayer { alpha = refreshTextAlpha },
+-        )
++        CompositionLocalProvider(LocalPlainTextMotion provides null) {
++            Text(
++                text = refreshText,
++                style = refreshTextStyle,
++                color = color,
++                textAlign = TextAlign.Center,
++                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).graphicsLayer { alpha = refreshTextAlpha },
++            )
++        }
+     }
+ }
+ 
+@@ -827,6 +862,7 @@ private fun RefreshIndicator(
+     pullToRefreshState: PullToRefreshState,
+     circleSize: Dp,
+     color: Color,
++    showSuccessOnCompletion: Boolean,
+     modifier: Modifier = Modifier,
+ ) {
+     Box(
+@@ -889,13 +925,15 @@ private fun RefreshIndicator(
+                 }
+ 
+                 RefreshState.RefreshComplete -> {
+-                    drawRefreshCompleteIndicator(
+-                        center,
+-                        indicatorRadiusPx,
+-                        ringStrokeWidthPx,
+-                        color,
+-                        pullToRefreshState.refreshCompleteAnimProgress,
+-                    )
++                    val progress = pullToRefreshState.refreshCompleteAnimProgress
++                    if (showSuccessOnCompletion) {
++                        drawRefreshCompleteIndicator(center, indicatorRadiusPx, ringStrokeWidthPx, color, progress)
++                    } else {
++                        drawRefreshingIndicator(
++                            center, indicatorRadiusPx, ringStrokeWidthPx,
++                            color.copy(alpha = color.alpha * (1f - progress)), 0f,
++                        )
++                    }
+                 }
+             }
+         }
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/Text.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/Text.kt
+index a070608b..731c9ec7 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/Text.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/Text.kt
+@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.InlineTextContent
+ import androidx.compose.foundation.text.TextAutoSize
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.staticCompositionLocalOf
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.ColorProducer
+@@ -31,6 +32,10 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
+ import top.yukonga.miuix.kmp.theme.LocalTextStyles
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
++typealias PlainTextMotion = @Composable (String, Modifier, TextAlign, @Composable (String, Modifier) -> Unit) -> Unit
++
++val LocalPlainTextMotion = staticCompositionLocalOf<PlainTextMotion?> { null }
++
+ /**
+  * A [Text] component with Miuix style.
+  *
+@@ -108,29 +113,33 @@ fun Text(
+     style: TextStyle = LocalTextStyles.current.main,
+ ) {
+     val textColor = color.takeOrElse { style.color.takeOrElse { LocalContentColor.current } }
+-
+-    BasicText(
+-        text = text,
+-        modifier = modifier,
+-        style =
+-        style.merge(
+-            color = textColor,
+-            fontSize = fontSize,
+-            fontWeight = fontWeight,
+-            textAlign = textAlign ?: TextAlign.Unspecified,
+-            lineHeight = lineHeight,
+-            fontFamily = fontFamily,
+-            textDecoration = textDecoration,
+-            fontStyle = fontStyle,
+-            letterSpacing = letterSpacing,
+-        ),
+-        onTextLayout = onTextLayout,
+-        overflow = overflow,
+-        softWrap = softWrap,
+-        maxLines = maxLines,
+-        minLines = minLines,
+-        autoSize = autoSize,
++    val resolvedStyle = style.merge(
++        color = textColor,
++        fontSize = fontSize,
++        fontWeight = fontWeight,
++        textAlign = textAlign ?: TextAlign.Unspecified,
++        lineHeight = lineHeight,
++        fontFamily = fontFamily,
++        textDecoration = textDecoration,
++        fontStyle = fontStyle,
++        letterSpacing = letterSpacing,
+     )
++    val render: @Composable (String, Modifier) -> Unit = { value, textModifier ->
++        BasicText(
++            text = value,
++            modifier = textModifier,
++            style = resolvedStyle,
++            onTextLayout = onTextLayout,
++            overflow = overflow,
++            softWrap = softWrap,
++            maxLines = maxLines,
++            minLines = minLines,
++            autoSize = autoSize,
++        )
++    }
++    val motion = LocalPlainTextMotion.current
++    if (motion == null || onTextLayout != null) render(text, modifier)
++    else motion(text, modifier, resolvedStyle.textAlign, render)
+ }
+ 
+ /**
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TopAppBar.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TopAppBar.kt
 index 7fc164bf..596757b5 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TopAppBar.kt
@@ -1097,3 +1342,39 @@ index 6827c5f3..b866e842 100644
                      pendingOpen = false
                      visibleState.targetState = false
                  }
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/overlay/OverlayDialog.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/overlay/OverlayDialog.kt
+index a2f38fc4..607ca397 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/overlay/OverlayDialog.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/overlay/OverlayDialog.kt
+@@ -6,12 +6,14 @@ package top.yukonga.miuix.kmp.overlay
+ import androidx.compose.animation.EnterTransition
+ import androidx.compose.animation.ExitTransition
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.DpSize
++import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
+ import top.yukonga.miuix.kmp.layout.DialogContentLayout
+ import top.yukonga.miuix.kmp.layout.DialogDefaults
+ import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
+@@ -71,6 +73,7 @@ fun OverlayDialog(
+     surface: (@Composable DialogSurfaceScope.() -> Modifier)? = null,
+     content: @Composable () -> Unit,
+ ) {
++    val textMotion = LocalPlainTextMotion.current
+     DialogContentLayout(
+         show = show,
+         titleColor = titleColor,
+@@ -89,7 +92,7 @@ fun OverlayDialog(
+                 enableAutoLargeScreen = false,
+                 renderInRootScaffold = renderInRootScaffold,
+             ) {
+-                hostContent()
++                CompositionLocalProvider(LocalPlainTextMotion provides textMotion, content = hostContent)
+             }
+         },
+         modifier = modifier,

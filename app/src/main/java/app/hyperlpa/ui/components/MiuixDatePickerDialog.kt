@@ -56,74 +56,76 @@ fun MiuixDatePickerDialog(
     val selectedDate = LocalDate.of(year, actualMonth, actualDay)
     val locale = LocalLocale.current.platformLocale
 
-    OverlayDialog(
-        show = show,
-        title = title,
-        summary = selectedDate.format(
-            DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu", locale),
-        ),
-        onDismissRequest = onDismissRequest,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+    WithoutTextMotion {
+        OverlayDialog(
+            show = show,
+            title = title,
+            summary = selectedDate.format(
+                DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu", locale),
+            ),
+            onDismissRequest = onDismissRequest,
         ) {
-            NumberPicker(
-                value = actualMonth,
-                onValueChange = { newMonth ->
-                    month = newMonth
-                    day = day.coerceIn(
-                        datePickerDayRange(year, newMonth, minimumDate, maximumDate),
-                    )
-                },
-                range = monthRange,
-                label = {
-                    Month.of(it).getDisplayName(TextStyle.SHORT, locale)
-                },
-                visibleItemCount = 3,
-                wrapAround = monthRange.first == 1 && monthRange.last == 12,
-                modifier = Modifier.weight(1f),
-            )
-            NumberPicker(
-                value = actualDay,
-                onValueChange = { day = it },
-                range = dayRange,
-                visibleItemCount = 3,
-                wrapAround = dayRange.first == 1 &&
-                    dayRange.last == YearMonth.of(year, actualMonth).lengthOfMonth(),
-                modifier = Modifier.weight(1f),
-            )
-            NumberPicker(
-                value = year,
-                onValueChange = { newYear ->
-                    year = newYear
-                    val newMonthRange = datePickerMonthRange(
-                        newYear,
-                        minimumDate,
-                        maximumDate,
-                    )
-                    month = month.coerceIn(newMonthRange)
-                    day = day.coerceIn(
-                        datePickerDayRange(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                NumberPicker(
+                    value = actualMonth,
+                    onValueChange = { newMonth ->
+                        month = newMonth
+                        day = day.coerceIn(
+                            datePickerDayRange(year, newMonth, minimumDate, maximumDate),
+                        )
+                    },
+                    range = monthRange,
+                    label = {
+                        Month.of(it).getDisplayName(TextStyle.SHORT, locale)
+                    },
+                    visibleItemCount = 3,
+                    wrapAround = monthRange.first == 1 && monthRange.last == 12,
+                    modifier = Modifier.weight(1f),
+                )
+                NumberPicker(
+                    value = actualDay,
+                    onValueChange = { day = it },
+                    range = dayRange,
+                    visibleItemCount = 3,
+                    wrapAround = dayRange.first == 1 &&
+                        dayRange.last == YearMonth.of(year, actualMonth).lengthOfMonth(),
+                    modifier = Modifier.weight(1f),
+                )
+                NumberPicker(
+                    value = year,
+                    onValueChange = { newYear ->
+                        year = newYear
+                        val newMonthRange = datePickerMonthRange(
                             newYear,
-                            month,
                             minimumDate,
                             maximumDate,
-                        ),
-                    )
-                },
-                range = minimumDate.year..maximumDate.year,
-                visibleItemCount = 3,
-                modifier = Modifier.weight(1f),
+                        )
+                        month = month.coerceIn(newMonthRange)
+                        day = day.coerceIn(
+                            datePickerDayRange(
+                                newYear,
+                                month,
+                                minimumDate,
+                                maximumDate,
+                            ),
+                        )
+                    },
+                    range = minimumDate.year..maximumDate.year,
+                    visibleItemCount = 3,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            DialogActionRow(
+                onCancel = onDismissRequest,
+                cancelText = cancelText,
+                confirmText = confirmText,
+                onConfirm = { onDateSelected(selectedDate); onDismissRequest() },
             )
         }
-        Spacer(Modifier.height(12.dp))
-        DialogActionRow(
-            onCancel = onDismissRequest,
-            cancelText = cancelText,
-            confirmText = confirmText,
-            onConfirm = { onDateSelected(selectedDate); onDismissRequest() },
-        )
     }
 }
 

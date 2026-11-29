@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.animation.core.updateTransition
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -65,8 +66,8 @@ import app.hyperlpa.remote.RemotePeerUi
 import app.hyperlpa.remote.detectOtp
 import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.components.appLabel
+import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.components.cachedAppLabel
-import app.hyperlpa.ui.components.ExpandingPreferenceGroup
 import app.hyperlpa.ui.components.FieldError
 import app.hyperlpa.ui.components.PrimaryPageButton
 import app.hyperlpa.ui.components.AppIcon
@@ -76,11 +77,18 @@ import app.hyperlpa.ui.components.EmptyState
 import app.hyperlpa.ui.components.ErrorCard
 import app.hyperlpa.ui.components.lazyGroup
 import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.MutationVisibility
+import app.hyperlpa.ui.components.mutationItem
+import app.hyperlpa.ui.components.rowMutation
 import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
+import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.rememberRevealList
 import app.hyperlpa.ui.components.SectionHeading
 import app.hyperlpa.ui.components.TextInputDialog
+import app.hyperlpa.ui.components.preferenceExpansionLayer
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -119,15 +127,15 @@ internal fun RemoteDevicesScreen(
 ) {
     val state by devices.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val refreshScope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     val showSnackbar = LocalMiuixSnackbar.current
-    val scope = rememberCoroutineScope()
     val codeLabel = stringResource(R.string.remote_code_label)
     val codeCopied = stringResource(R.string.remote_code_copied)
     // Credentials deliberately do not survive Activity/process recreation in saved state.
     var address by remember { mutableStateOf("") }
     var enrollment by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    var refreshing by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     var enteringCode by remember { mutableStateOf(false) }
     var configuring by remember { mutableStateOf(false) }
@@ -139,6 +147,7 @@ internal fun RemoteDevicesScreen(
     var relayEnrollment by remember { mutableStateOf("") }
     var relayTested by remember { mutableStateOf(false) }
     val configured = state.loaded && state.relay.isNotBlank()
+    val paired = androidx.compose.runtime.key(configured) { rememberRevealList(state.peers) { it.id } }
     LaunchedEffect(state.loaded, state.relay) {
         if (state.loaded) { address = state.relay; name = state.name; if (state.relay.isNotBlank()) enrollment = "" }
     }
@@ -147,41 +156,47 @@ internal fun RemoteDevicesScreen(
         title = stringResource(R.string.remote_title),
         onBack = onBack,
         isRefreshing = refreshing,
-        pageState = if (state.loaded) PageStateKind.CONTENT else PageStateKind.LOADING,
-        pageStateContent = { LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize()) },
-        refreshEnabled = state.loaded && !state.busy,
-        onRefresh = if (configured) {
-            {
-                if (!refreshing) scope.launch {
-                    refreshing = true
-                    try { devices.refresh() } finally { refreshing = false }
+        refreshEnabled = configured && !state.busy,
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                refreshScope.launch {
+                    try {
+                        devices.refresh()
+                    } finally {
+                        refreshing = false
+                    }
                 }
             }
-        } else null,
+        },
+        pageState = if (state.loaded) PageStateKind.CONTENT else PageStateKind.LOADING,
+        pageStateContent = { LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize()) },
     ) { _ ->
         when {
             !state.loaded -> Unit
             !configured -> {
-                state.error?.let { message -> item(contentType = PageStart.Inset) { ErrorCard(message) } }
+                state.error?.let { message -> mutationItem("remote-setup-error", PageStart.Inset) { ErrorCard(message) } }
 
-                item { SectionHeading(stringResource(R.string.remote_relay_address)) }
-                item {
+                mutationItem("relay-address-title", PageStart.Heading) { SectionHeading(stringResource(R.string.remote_relay_address)) }
+                mutationItem("relay-address") {
+                    Column {
                     FormField(address, { if (it.length <= 253) address = it },
                         stringResource(R.string.remote_relay_address_hint), keyboardType = KeyboardType.Uri)
                     RemoteSetupGuidance()
+                    }
                 }
-                item { SectionHeading(stringResource(R.string.remote_enrollment_key)) }
-                item {
+                mutationItem("relay-enrollment-title", PageStart.Heading) { SectionHeading(stringResource(R.string.remote_enrollment_key)) }
+                mutationItem("relay-enrollment") {
                     FormField(enrollment, { if (it.length <= 256) enrollment = it },
                         stringResource(R.string.remote_enrollment_key_hint), keyboardType = KeyboardType.Password,
                         visualTransformation = PasswordVisualTransformation())
                 }
-                item { SectionHeading(stringResource(R.string.remote_device_name)) }
-                item {
+                mutationItem("relay-device-name-title", PageStart.Heading) { SectionHeading(stringResource(R.string.remote_device_name)) }
+                mutationItem("relay-device-name") {
                     FormField(name, { if (it.length <= 80) name = it },
                         stringResource(R.string.remote_device_name_hint), last = true)
                 }
-                item {
+                mutationItem("relay-save") {
                     PrimaryPageButton(
                         text = stringResource(R.string.remote_save),
                         onClick = { configuring = true; devices.configure(address, enrollment, name) { configuring = false } },
@@ -192,26 +207,28 @@ internal fun RemoteDevicesScreen(
                 }
             }
             else -> {
-                state.error?.let { message -> item(contentType = PageStart.Inset) { ErrorCard(message) } }
-                item {
+                state.error?.let { message -> mutationItem("remote-setup-error", PageStart.Inset) { ErrorCard(message) } }
+                mutationItem("relay-configured") {
                     GroupedCard {
-                        SwitchPreference(
-                            title = stringResource(R.string.remote_access),
-                            summary = stringResource(R.string.remote_access_summary) + if (state.pendingOperations > 0) "\n" + stringResource(R.string.remote_pending_operations) else "",
-                            checked = state.enabled,
-                            onCheckedChange = devices::setEnabled,
-                        )
-                        ArrowPreference(
-                            title = state.relay.removePrefix("https://"),
-                            summary = stringResource(if (state.connected) R.string.remote_connected else R.string.remote_disconnected),
-                            onClick = {
-                                relayDraft = state.relay
-                                relayEnrollment = ""
-                                relayTested = false
-                                devices.clearError()
-                                editRelay = true
-                            },
-                        )
+                        WithoutTextMotion {
+                            SwitchPreference(
+                                title = stringResource(R.string.remote_access),
+                                summary = stringResource(R.string.remote_access_summary) + if (state.pendingOperations > 0) "\n" + stringResource(R.string.remote_pending_operations) else "",
+                                checked = state.enabled,
+                                onCheckedChange = devices::setEnabled,
+                            )
+                            ArrowPreference(
+                                title = state.relay.removePrefix("https://"),
+                                summary = stringResource(if (state.connected) R.string.remote_connected else R.string.remote_disconnected),
+                                onClick = {
+                                    relayDraft = state.relay
+                                    relayEnrollment = ""
+                                    relayTested = false
+                                    devices.clearError()
+                                    editRelay = true
+                                },
+                            )
+                        }
                         ArrowPreference(
                             title = stringResource(R.string.remote_device_name),
                             summary = state.name,
@@ -219,7 +236,7 @@ internal fun RemoteDevicesScreen(
                         )
                     }
                 }
-                item {
+                mutationItem("relay-notification-settings") {
                     GroupedCard {
                         ArrowPreference(
                             title = stringResource(R.string.phone_notifications_title),
@@ -229,11 +246,16 @@ internal fun RemoteDevicesScreen(
                         )
                     }
                 }
-                if (state.peers.isNotEmpty()) {
-                    item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.remote_peers)) }
-                    lazyGroup(state.peers, key = { it.id }, contentType = "peer") { peer ->
+                if (paired.entries.isNotEmpty()) {
+                    item("remote-peers-heading", contentType = PageStart.Heading) {
+                        paired.Heading { SectionHeading(stringResource(R.string.remote_peers)) }
+                    }
+                    lazyGroup(paired.entries, key = { it.id }, contentType = "peer",
+                        rowModifier = { Modifier }, wrapRow = { peer, content -> paired.Row(peer.id, content = content) },
+                    ) { peer ->
                         PeerRow(
                             peer = peer,
+                            enabled = state.peers.any { it.id == peer.id },
                             sharing = state.sharePhoneNotifications && peer.id in state.notificationPeers,
                             onOpen = {
                                 if (peer.approved) onOpenDevice(peer.id)
@@ -253,9 +275,10 @@ internal fun RemoteDevicesScreen(
                             enabled = state.connected,
                             onClick = devices::createInvitation,
                         )
-                        state.invitation?.let { invitation ->
+                        PreferenceExpansion(visible = state.invitation != null, blur = true) {
                             BasicComponent(
                                 title = stringResource(R.string.remote_copy_code),
+                                enabled = state.invitation != null,
                                 summary = stringResource(R.string.remote_code_expiry),
                                 endActions = {
                                     Icon(
@@ -266,8 +289,10 @@ internal fun RemoteDevicesScreen(
                                     )
                                 },
                                 onClick = {
-                                    context.copySensitive(codeLabel, invitation)
-                                    showSnackbar(codeCopied, SnackbarDuration.Short)
+                                    devices.ui.value.invitation?.let { currentCode ->
+                                        context.copySensitive(codeLabel, currentCode)
+                                        showSnackbar(codeCopied, SnackbarDuration.Short)
+                                    }
                                 },
                             )
                         }
@@ -337,10 +362,10 @@ internal fun RemoteDevicesScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
-            state.error?.let { message ->
-                FieldError(message)
+            MutationContent(state.error, contentKey = { it != null }) { message ->
+                message?.let { FieldError(it) }
             }
-            if (relayTested) {
+            MutationVisibility(relayTested) {
                 Text(
                     text = stringResource(R.string.remote_relay_test_success),
                     color = OnlineColor,
@@ -477,36 +502,46 @@ private fun FormField(
 @Composable
 private fun PeerRow(
     peer: RemotePeerUi,
+    enabled: Boolean,
     sharing: Boolean,
     onOpen: () -> Unit,
     onSharingChange: (Boolean) -> Unit,
 ) {
     val status = stringResource(if (peer.online) R.string.remote_online else R.string.remote_offline)
-    if (peer.approved) {
+    MutationContent(peer.approved) { approved ->
+    if (approved) {
         BasicComponent(
             title = peer.name,
+            enabled = enabled,
             startAction = { StatusDot(peer.online, status) },
-            endActions = { Switch(checked = sharing, onCheckedChange = onSharingChange) },
+            endActions = { Switch(checked = sharing, enabled = enabled, onCheckedChange = onSharingChange) },
             onClick = onOpen,
         )
     } else {
         ArrowPreference(
             title = peer.name,
+            enabled = enabled,
             summary = stringResource(if (peer.incoming) R.string.remote_incoming_request else R.string.remote_waiting_approval),
             startAction = { StatusDot(online = false, description = status) },
             onClick = onOpen,
         )
     }
+    }
 }
 
 @Composable
 private fun StatusDot(online: Boolean, description: String) {
+    val color = androidx.compose.animation.animateColorAsState(
+        if (online) OnlineColor else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+        animationSpec = androidx.compose.animation.core.tween(150),
+        label = "Peer status",
+    )
     Box(
         Modifier
             .padding(end = 12.dp)
             .size(8.dp)
             .clip(CircleShape)
-            .background(if (online) OnlineColor else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f))
+            .background(color.value)
             .semantics { contentDescription = description },
     )
 }
@@ -527,6 +562,11 @@ internal fun PhoneNotificationSettingsScreen(
     val sensitiveNotificationCommand = remember(context.packageName) {
         "adb shell cmd appops set --user 0 ${context.packageName} RECEIVE_SENSITIVE_NOTIFICATIONS allow"
     }
+    val sharing = state.sharePhoneNotifications
+    val visibility = updateTransition(sharing, label = "Phone notification sharing")
+    val revealLayer = visibility.preferenceExpansionLayer(blur = true)
+    // Keep the lazy rows through the exit so they share the controls' fade and blur.
+    val sourceApps = if (sharing || visibility.currentState || visibility.isRunning) apps.orEmpty() else emptyList()
     DisposableEffect(devices) { onDispose(devices::clearError) }
     DetailLazyScaffold(
         title = stringResource(R.string.phone_notifications_title),
@@ -534,26 +574,28 @@ internal fun PhoneNotificationSettingsScreen(
         pageState = if (apps == null) PageStateKind.LOADING else PageStateKind.CONTENT,
         pageStateContent = { LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize()) },
     ) { _ ->
-        state.error?.let { message -> item(contentType = PageStart.Inset) { ErrorCard(message) } }
-        item {
+        state.error?.let { message -> mutationItem("phone-sharing-error", PageStart.Inset) { ErrorCard(message) } }
+        item(key = "phone-sharing-options") {
             GroupedCard {
                 SwitchPreference(
                     title = stringResource(R.string.phone_notifications_share),
                     summary = stringResource(R.string.phone_notifications_share_summary),
-                    checked = state.sharePhoneNotifications,
+                    checked = sharing,
                     onCheckedChange = devices::setPhoneNotificationSharing,
                 )
-                ExpandingPreferenceGroup(state.sharePhoneNotifications) {
+                PreferenceExpansion(visibility, revealLayer) {
                     ArrowPreference(
                         title = stringResource(R.string.phone_notifications_access),
                         summary = stringResource(if (listenerGranted) R.string.phone_notifications_access_granted
                             else R.string.phone_notifications_access_required),
+                        enabled = sharing,
                         onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     )
                     if (Build.VERSION.SDK_INT >= 35) {
                         ArrowPreference(
                             title = stringResource(R.string.phone_notifications_adb_title),
                             summary = stringResource(R.string.phone_notifications_adb_summary),
+                            enabled = sharing,
                             onClick = { showSensitiveNotificationSetup = true },
                         )
                     }
@@ -565,13 +607,15 @@ internal fun PhoneNotificationSettingsScreen(
             }
         }
         lazyGroup(
-            entries = if (state.sharePhoneNotifications) apps.orEmpty() else emptyList(),
+            entries = sourceApps,
             key = { it.first },
             contentType = "notification-sources",
+            rowModifier = { revealLayer },
         ) { (packageName, label) ->
             SwitchPreference(
                 title = label,
                 checked = packageName in state.allowedNotificationApps,
+                enabled = sharing,
                 startAction = { AppIcon(packageName, label, Modifier.padding(end = 12.dp)) },
                 onCheckedChange = { devices.setNotificationApp(packageName, it) },
             )
@@ -614,6 +658,8 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
     val codeCopied = stringResource(R.string.phone_notifications_code_copied)
     val local = deviceId == LocalHistory
     val peer = state.peers.firstOrNull { it.id == deviceId }
+    val refreshScope = rememberCoroutineScope()
+    var localRefreshing by remember { mutableStateOf(false) }
     var clearRequested by remember { mutableStateOf(false) }
     var removeRequested by remember { mutableStateOf(false) }
     var removingDevice by remember { mutableStateOf(false) }
@@ -623,7 +669,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
         if (deviceRemoved && !removeDialogExiting) onBack()
     }
     LaunchedEffect(deviceId) {
-        if (!local) devices.refreshPhoneNotifications(deviceId)
+        if (local) devices.reloadLocalPhoneNotifications() else devices.refreshPhoneNotifications(deviceId)
     }
     DisposableEffect(deviceId) {
         onDispose {
@@ -631,14 +677,12 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
             devices.clearError()
         }
     }
-    var localRefreshing by remember { mutableStateOf(false) }
     var clearingPopupLocked by remember { mutableStateOf(false) }
-    val refreshScope = rememberCoroutineScope()
     val view = phoneView.takeIf { it.deviceId == deviceId }
     val history = inbox[deviceId]
     val entries = if (local) localNotifications else history?.entries.orEmpty().filterNot { history?.isArchived(it) == true }
     val available = local || view?.available == true
-    val firstLoad = !local && (view == null || (view.loading && !view.loaded))
+    val pageLoading = !local && (view == null || (view.loading && !available && entries.isEmpty()))
     val title = if (local) state.name else peer?.name.orEmpty()
     val copyCode: (String) -> Unit = { code ->
         context.copySensitive(codeLabel, code)
@@ -647,13 +691,30 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
     DetailLazyScaffold(
         title = title.ifBlank { stringResource(R.string.phone_notifications_title) },
         onBack = onBack,
+        isRefreshing = if (local) localRefreshing else view?.refreshing == true,
+        refreshEnabled = view?.clearing != true && !clearingPopupLocked,
+        refreshOnError = false,
+        onRefresh = {
+            if (!local) {
+                devices.refreshPhoneNotifications(deviceId, userInitiated = true)
+            } else if (!localRefreshing) {
+                localRefreshing = true
+                refreshScope.launch {
+                    try {
+                        devices.reloadLocalPhoneNotifications().join()
+                    } finally {
+                        localRefreshing = false
+                    }
+                }
+            }
+        },
         actions = {
-            if (entries.isNotEmpty()) {
+            MutationVisibility(entries.isNotEmpty(), resize = false) {
                 IconButton(enabled = !clearingPopupLocked && view?.clearing != true, onClick = { clearRequested = true }) {
                     Icon(MiuixIcons.Glass.Delete, contentDescription = stringResource(R.string.phone_notifications_clear))
                 }
             }
-            if (peer != null) {
+            MutationVisibility(peer != null, resize = false) {
                 OverlayIconDropdownMenu(
                     entry = DropdownEntry(listOf(DropdownItem(
                         text = stringResource(R.string.remote_remove_device),
@@ -664,16 +725,8 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                 }
             }
         },
-        isRefreshing = if (local) localRefreshing else view?.refreshing == true,
-        refreshEnabled = !firstLoad && view?.clearing != true && !clearingPopupLocked,
-        onRefresh = if (local) ({
-            if (!localRefreshing) {
-                localRefreshing = true
-                refreshScope.launch { try { devices.reloadLocalPhoneNotifications().join() } finally { localRefreshing = false } }
-            }
-        }) else ({ devices.refreshPhoneNotifications(deviceId, userInitiated = true) }),
         pageState = when {
-            firstLoad -> PageStateKind.LOADING
+            pageLoading -> PageStateKind.LOADING
             !available && entries.isEmpty() -> PageStateKind.ERROR
             available && entries.isEmpty() -> PageStateKind.EMPTY
             else -> PageStateKind.CONTENT
@@ -697,14 +750,12 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
             }
         },
     ) { _ ->
-        (view?.error ?: state.error)?.let { message -> item(contentType = PageStart.Inset) { ErrorCard(message) } }
+        (view?.error ?: state.error)?.let { message -> mutationItem("phone-history-error", PageStart.Inset) { ErrorCard(message) } }
         when {
-            firstLoad -> Unit
-            !available -> Unit
+            pageLoading -> Unit
             entries.isEmpty() -> Unit
             else -> items(entries.sortedByDescending { it.timestamp }, key = { it.id }, contentType = { "phone-notification" }) { entry ->
-                PhoneNotificationRow(entry, Modifier.animateItem(),
-                    onCopyCode = copyCode)
+                PhoneNotificationRow(entry, rowMutation(), onCopyCode = copyCode)
             }
         }
     }
@@ -844,11 +895,13 @@ internal fun PhoneNotificationRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(text = origin, style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(end = 12.dp))
-                    Text(text = time, style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    WithoutTextMotion {
+                        Text(text = origin, style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(end = 12.dp))
+                        Text(text = time, style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
                 }
             }
         }

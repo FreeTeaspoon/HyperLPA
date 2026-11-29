@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +44,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
@@ -70,7 +73,9 @@ fun DetailLazyScaffold(
     onRefresh: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     scrollOnlyWhenOverflowing: Boolean = false,
+    parentScrollBehavior: ScrollBehavior? = null,
     pageState: PageStateKind = PageStateKind.CONTENT,
+    refreshOnError: Boolean = true,
     pageStateContent: @Composable (PageStateKind) -> Unit = {},
     content: LazyListScope.(sidePadding: Dp) -> Unit,
 ) {
@@ -82,10 +87,11 @@ fun DetailLazyScaffold(
     var retainedContent by remember { mutableStateOf(content) }
     if (pageState == PageStateKind.CONTENT) retainedContent = content
     val scrollBehavior = MiuixScrollBehavior()
+    val contentScrollBehavior = if (showTopBar) scrollBehavior else parentScrollBehavior
+    val listScrollBehavior = contentScrollBehavior.takeIf { onRefresh == null }
     val hasBackground = background != null
     val backdrop = rememberAppBackdrop()
     val fadeArtwork = fadeArtworkOnCollapse && hasBackground && backdrop == null && showTopBar
-    val refreshState = top.yukonga.miuix.kmp.basic.rememberPullToRefreshState()
     val backgroundScrollOffset = remember { mutableFloatStateOf(0f) }
     val barRevealStart = with(LocalDensity.current) { collapsedBarRevealStart.toPx() }
     val barRevealDistance = with(LocalDensity.current) { 56.dp.toPx() }
@@ -125,7 +131,7 @@ fun DetailLazyScaffold(
             ListViewportSnapshot(
                 isScrollInProgress = listState.isScrollInProgress,
                 itemOffsets = listState.layoutInfo.visibleItemsInfo.associate { item ->
-                    item.index to item.offset
+                    item.key to item.offset
                 },
             )
         }.collect { snapshot ->
@@ -134,10 +140,10 @@ fun DetailLazyScaffold(
                 !previous.isScrollInProgress &&
                 !snapshot.isScrollInProgress
             ) {
-                val anchorIndex = snapshot.itemOffsets.keys.firstOrNull(previous.itemOffsets::containsKey)
-                if (anchorIndex != null) {
+                val anchorKey = snapshot.itemOffsets.keys.firstOrNull(previous.itemOffsets::containsKey)
+                if (anchorKey != null) {
                     val contentDisplacement =
-                        snapshot.itemOffsets.getValue(anchorIndex) - previous.itemOffsets.getValue(anchorIndex)
+                        snapshot.itemOffsets.getValue(anchorKey) - previous.itemOffsets.getValue(anchorKey)
                     if (contentDisplacement != 0) {
                         // Keep a regular large title collapsed when LazyColumn automatically
                         // repositions shortened content near the end. Gradient pages also move
@@ -218,8 +224,7 @@ fun DetailLazyScaffold(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .scrollEndHaptic()
-                                .overScrollVertical(isEnabled = { scrollingEnabled })
-                                .then(if (showTopBar) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
+                                .then(listScrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier)
                                 .nestedScroll(backgroundScrollConnection),
                             state = listState,
                             userScrollEnabled = scrollingEnabled,
@@ -227,8 +232,7 @@ fun DetailLazyScaffold(
                             contentPadding = PaddingValues(
                                 start = sidePadding,
                                 end = sidePadding,
-                                top = padding.calculateTopPadding() + (if (hasBackground) 0.dp else pageContent.topPadding) +
-                                    (12.dp - pageContent.topPadding).coerceAtLeast(0.dp) * refreshState.visualProgress.coerceIn(0f, 1f),
+                                top = padding.calculateTopPadding() + (if (hasBackground) 0.dp else pageContent.topPadding),
                                 bottom = maxOf(padding.calculateBottomPadding(), androidx.compose.foundation.layout.WindowInsets.ime.getBottom(LocalDensity.current).let { with(LocalDensity.current) { it.toDp() } }) + 24.dp,
                             ),
                         ) {
@@ -236,15 +240,15 @@ fun DetailLazyScaffold(
                         }
                     }
                 }
-                val result: @Composable () -> Unit = {
-                    PageStateHost(state = pageState, modifier = Modifier.fillMaxSize()) { target ->
+                val result: @Composable (Modifier) -> Unit = { viewportModifier ->
+                    PageStateHost(state = pageState, modifier = viewportModifier) { target ->
                         if (target == PageStateKind.CONTENT) list()
                         else ScrollablePageState(
                             listState = listState,
                             modifier = Modifier.horizontalCutoutPadding(),
-                            scrollBehavior = scrollBehavior,
+                            scrollBehavior = listScrollBehavior,
                             contentPadding = PaddingValues(
-                                top = padding.calculateTopPadding() + 12.dp * refreshState.visualProgress.coerceIn(0f, 1f),
+                                top = padding.calculateTopPadding(),
                                 bottom = maxOf(padding.calculateBottomPadding(), with(LocalDensity.current) {
                                     androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this).toDp()
                                 }),
@@ -252,20 +256,51 @@ fun DetailLazyScaffold(
                         ) { pageStateContent(target) }
                     }
                 }
+                val viewportModifier = Modifier.fillMaxSize().overScrollVertical(isEnabled = { scrollingEnabled })
                 if (onRefresh != null) {
-                    PullToRefresh(isRefreshing = isRefreshing, onRefresh = onRefresh,
-                        enabled = refreshEnabled && pageState != PageStateKind.LOADING,
-                        pullToRefreshState = refreshState,
-                        modifier = Modifier.fillMaxSize(),
+                    PagePullToRefresh(
+                        suppressRefresh = pageState == PageStateKind.LOADING ||
+                            (pageState == PageStateKind.ERROR && !refreshOnError),
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        enabled = refreshEnabled,
+                        modifier = viewportModifier,
                         contentPadding = PaddingValues(top = padding.calculateTopPadding() + RefreshHeaderTopGap),
-                        topAppBarScrollBehavior = scrollBehavior.takeIf { showTopBar }, content = result)
-                } else result()
+                        topAppBarScrollBehavior = contentScrollBehavior) { result(Modifier.fillMaxSize()) }
+                } else result(viewportModifier)
             }
         }
     }
 }
 
 val RefreshHeaderTopGap = 12.dp
+
+@Composable
+internal fun PagePullToRefresh(
+    suppressRefresh: Boolean,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    topAppBarScrollBehavior: ScrollBehavior?,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    // Reset the header when the page takes over loading or recovery.
+    // Keep the content outside the key so its composition and scroll state survive.
+    val refreshState = key(suppressRefresh) { rememberPullToRefreshState() }
+    PullToRefresh(
+        isRefreshing = isRefreshing && !suppressRefresh,
+        onRefresh = onRefresh,
+        modifier = modifier,
+        enabled = enabled && !suppressRefresh,
+        pullToRefreshState = refreshState,
+        contentPadding = contentPadding,
+        topAppBarScrollBehavior = topAppBarScrollBehavior,
+        showSuccessOnCompletion = false,
+        content = content,
+    )
+}
 
 /**
  * The list height left below the items before [itemKey], so an inline page state can center in
@@ -318,7 +353,7 @@ fun LazyListScope.inlinePageStateItem(
 
 private data class ListViewportSnapshot(
     val isScrollInProgress: Boolean,
-    val itemOffsets: Map<Int, Int>,
+    val itemOffsets: Map<Any, Int>,
 )
 
 fun redactIdentifier(
@@ -342,14 +377,14 @@ fun redactIdentifier(
 fun ScrollablePageState(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues,
-    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
+    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior? = null,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.fillMaxSize().scrollEndHaptic()
+            .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
         overscrollEffect = null,
         contentPadding = contentPadding,
     ) {

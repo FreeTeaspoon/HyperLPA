@@ -1,9 +1,13 @@
 package app.hyperlpa.ui.components.effect
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -13,15 +17,23 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.theme.LocalDarkTheme
+import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class ProfileArtworkPalette(
     val primary: Color,
     val secondary: Color,
 )
+
+private class ArtworkPaletteResult(val palette: ProfileArtworkPalette?)
+
+// Reuse the colors while the decoded artwork is alive, including across page visits.
+private val artworkPalettes = WeakHashMap<Bitmap, ArtworkPaletteResult>()
 
 /** A soft, artwork-derived wash that fades completely into the page surface. */
 @Composable
@@ -31,11 +43,24 @@ internal fun ProfileGradientBackdrop(
 ) {
     val surface = MiuixTheme.colorScheme.surface
     val isDark = LocalDarkTheme.current
-    val palette = remember(bitmap, surface) {
-        bitmap?.extractArtworkPalette() ?: ProfileArtworkPalette(surface, surface)
+    val cached = remember(bitmap) {
+        bitmap?.let { synchronized(artworkPalettes) { artworkPalettes[it] } }
     }
+    val palette by produceState(initialValue = cached?.palette, bitmap) {
+        value = when {
+            bitmap == null -> null
+            cached != null -> cached.palette
+            else -> withContext(Dispatchers.Default) {
+                val result = ArtworkPaletteResult(bitmap.extractArtworkPalette())
+                synchronized(artworkPalettes) { artworkPalettes[bitmap] = result }
+                result.palette
+            }
+        }
+    }
+    val primary by animateColorAsState(palette?.primary ?: surface, tween(150), label = "Artwork primary")
+    val secondary by animateColorAsState(palette?.secondary ?: surface, tween(150), label = "Artwork secondary")
     GradientBackdrop(
-        palette = palette,
+        palette = ProfileArtworkPalette(primary, secondary),
         surface = surface,
         isDark = isDark,
         modifier = modifier,

@@ -37,10 +37,6 @@ import app.hyperlpa.ui.HyperLpaViewModel
 import app.hyperlpa.ui.NavigationSnapshot
 import app.hyperlpa.ui.theme.HyperLpaTheme
 import app.hyperlpa.ui.theme.applyHyperLpaSystemBars
-import io.github.g00fy2.quickie.QRResult
-import io.github.g00fy2.quickie.ScanCustomCode
-import io.github.g00fy2.quickie.config.BarcodeFormat
-import io.github.g00fy2.quickie.config.ScannerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -68,7 +64,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private lateinit var qrLauncher: ActivityResultLauncher<ScannerConfig>
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var remoteNotificationPermissionLauncher: ActivityResultLauncher<String>
@@ -127,27 +122,6 @@ class MainActivity : ComponentActivity() {
             viewModel.completeNotificationPermissionRequest(it && app.hyperlpa.remote.hasRemoteNotificationPermission(this))
         }
 
-        qrLauncher = registerForActivityResult(ScanCustomCode()) { result ->
-            when (result) {
-                is QRResult.QRSuccess -> {
-                    val rawValue = result.content.rawValue
-                    when {
-                        rawValue == null -> showScannerMessage(R.string.activation_error_qr_read)
-                        !viewModel.handleActivationCode(rawValue) -> {
-                            showScannerMessage(R.string.activation_error_invalid)
-                        }
-                    }
-                }
-                is QRResult.QRError -> showScannerMessage(R.string.activation_error_qr_read)
-                is QRResult.QRMissingPermission -> {
-                    showScannerMessage(R.string.activation_error_camera_permission)
-                    if (!shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-                        openAppPermissionSettings(refreshReadersOnReturn = false)
-                    }
-                }
-                is QRResult.QRUserCanceled -> Unit
-            }
-        }
         refreshBluetoothState()
 
         intent?.let(::consumeActivationIntent)
@@ -200,16 +174,6 @@ class MainActivity : ComponentActivity() {
                     onRequestRemoteNotificationPermission = ::requestRemoteNotificationPermission,
                     onOpenNotificationSettings = ::openNotificationSettings,
                     onTestProfileReminder = { showTestProfileReminder(applicationContext) },
-                    onScanQr = {
-                        qrLauncher.launch(
-                            ScannerConfig.build {
-                                setBarcodeFormats(listOf(BarcodeFormat.FORMAT_QR_CODE))
-                                setShowTorchToggle(true)
-                                setShowCloseButton(true)
-                                setKeepScreenOn(true)
-                            },
-                        )
-                    },
                     bluetoothReaderState = BluetoothReaderUiState(
                         enabled = state.settings.enableBle,
                         supported = bluetoothSupported,
@@ -425,15 +389,6 @@ class MainActivity : ComponentActivity() {
         viewModel.retainNotificationPermissionContinuation(onResult)
         runCatching { remoteNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             .onFailure { viewModel.completeNotificationPermissionRequest(false) }
-    }
-
-    private fun showScannerMessage(messageRes: Int) {
-        lifecycleScope.launch {
-            snackbarHostState.showSnackbar(
-                message = getString(messageRes),
-                duration = SnackbarDuration.Long,
-            )
-        }
     }
 
     private fun openNotificationSettings() {
