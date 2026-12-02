@@ -1,10 +1,5 @@
 package app.hyperlpa.ui.screens
 
-import app.hyperlpa.ui.components.Os4TopAppBar
-import app.hyperlpa.ui.components.rememberHeaderViewport
-import app.hyperlpa.ui.components.rememberAppBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -16,10 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,12 +45,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,38 +71,42 @@ import app.hyperlpa.ui.HyperLpaUiState
 import app.hyperlpa.ui.OnboardingPreference
 import app.hyperlpa.ui.OnboardingReader
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
+import app.hyperlpa.ui.components.CheckIcon
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DisclosurePreference
-import app.hyperlpa.ui.components.MutationVisibility
-import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.MutationVisibility
+import app.hyperlpa.ui.components.Os4BackIcon
+import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
+import app.hyperlpa.ui.components.Os4IconButton as IconButton
+import app.hyperlpa.ui.components.Os4TopAppBar
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
+import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.components.animation.rememberSystemAnimationsEnabled
+import app.hyperlpa.ui.components.rememberAppBackdrop
+import app.hyperlpa.ui.components.rememberHeaderViewport
 import app.hyperlpa.ui.onboardingConnectedReader
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import app.hyperlpa.ui.components.Os4IconButton as IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.basic.Check
-import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
-import java.time.LocalDate
-import java.time.ZoneId
 
 private const val OnboardingStepCount = 5
 private const val ReaderStep = 1
@@ -188,7 +187,7 @@ fun OnboardingScreen(
                     navigationIcon = {
                         if (step > 0) {
                             IconButton(onClick = { if (step > 0 && !finishing) step-- }) {
-                                Icon(MiuixIcons.Glass.ChevronBackward, contentDescription = stringResource(R.string.common_back))
+                                Os4BackIcon(stringResource(R.string.common_back))
                             }
                         }
                     },
@@ -394,7 +393,7 @@ fun OnboardingScreen(
                         item(contentType = PageStart.Viewport) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(MiuixIcons.Basic.Check, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(72.dp))
+                                Icon(CheckIcon, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(72.dp))
                                 Text(stringResource(R.string.onboarding_ready_title), fontSize = 32.sp, lineHeight = 38.sp,
                                     fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(top = 24.dp).semantics { heading() })

@@ -1,12 +1,5 @@
 package app.hyperlpa.ui.components
 
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -29,22 +22,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,18 +55,20 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Backup
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Backup
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -125,10 +126,12 @@ fun DisclosurePreference(
         summary = summary,
         endActions = {
             Icon(
-                imageVector = MiuixIcons.Glass.ChevronForward,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp).graphicsLayer {
-                    rotationZ = if (layoutDirection == LayoutDirection.Rtl) -rotation.value else rotation.value
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    rotationZ = if (rtl) -rotation.value else rotation.value
+                    scaleX = if (rtl) -1f else 1f
                 },
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
@@ -227,11 +230,9 @@ enum class PageStateKind {
 val PageStateAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.12f)
 
 // Miuix calls its stacked-layers glyph Backup; the one named Layers draws a list.
-val ProfilesStateIcon: ImageVector
-    get() = MiuixIcons.Backup
+val ProfilesStateIcon: VariableSymbol get() = MiuixIcons.Symbol.Backup
 
-val ReaderStateIcon: ImageVector
-    get() = MiuixIcons.Link
+val ReaderStateIcon: VariableSymbol get() = MiuixIcons.Symbol.Link
 
 const val PageStateFadeInMillis = 150
 const val PageStateFadeOutMillis = 120
@@ -351,7 +352,7 @@ fun EmptyState(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = MiuixIcons.Notes,
+    icon: VariableSymbol = MiuixIcons.Symbol.Notes,
     showMessage: Boolean = false,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
@@ -375,7 +376,7 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
-                imageVector = icon,
+                painter = rememberSymbolPainter(icon),
                 contentDescription = null,
                 modifier = Modifier.size(36.dp),
                 tint = muted.copy(alpha = 0.7f),
@@ -417,7 +418,7 @@ fun ErrorState(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = MiuixIcons.Refresh,
+    icon: VariableSymbol = MiuixIcons.Symbol.Refresh,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {

@@ -29,7 +29,7 @@ fun miuixGit(vararg args: String): Pair<Int, String> {
     return process.waitFor() to output.trim()
 }
 if (miuixSource.resolve(".git").exists()) {
-    check(miuixGit("rev-parse", "HEAD").second == "e636bd6c07f14d588fe084f0c3a5b57eafe20230") {
+    check(miuixGit("rev-parse", "HEAD").second == "9620ddbad3d8d23e25eb3bfc314545ba7bad595e") {
         "Initialize the pinned Miuix submodule before building: git submodule update --init --recursive"
     }
     if (miuixGit("apply", "--reverse", "--check", miuixPatch.absolutePath).first != 0) {
@@ -56,7 +56,7 @@ if (miuixSource.resolve(".git").exists()) {
 // Build every module from that revision and patch to avoid mixing incompatible binaries.
 includeBuild("third_party/miuix") {
     dependencySubstitution {
-        listOf("core", "ui", "preference", "icons", "glass-icons", "material", "blur", "glass", "squircle", "nav")
+        listOf("core", "ui", "preference", "icons-symbol", "material", "blur", "glass", "squircle", "nav")
             .forEach { name ->
                 substitute(module("top.yukonga.miuix.kmp:miuix-$name"))
                     .using(project(":miuix-$name"))

@@ -1,6 +1,5 @@
 package app.hyperlpa.ui.screens
 
-import androidx.compose.animation.core.updateTransition
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -11,23 +10,24 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,53 +65,54 @@ import app.hyperlpa.remote.RemoteDevices
 import app.hyperlpa.remote.RemotePeerUi
 import app.hyperlpa.remote.detectOtp
 import app.hyperlpa.ui.LocalMiuixSnackbar
-import app.hyperlpa.ui.components.appLabel
-import app.hyperlpa.ui.components.WithoutTextMotion
-import app.hyperlpa.ui.components.cachedAppLabel
-import app.hyperlpa.ui.components.FieldError
-import app.hyperlpa.ui.components.PrimaryPageButton
 import app.hyperlpa.ui.components.AppIcon
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.EmptyState
 import app.hyperlpa.ui.components.ErrorCard
-import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.FieldError
 import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.MutationContent
 import app.hyperlpa.ui.components.MutationVisibility
-import app.hyperlpa.ui.components.mutationItem
-import app.hyperlpa.ui.components.rowMutation
-import app.hyperlpa.ui.components.LoadingState
+import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import app.hyperlpa.ui.components.Os4IconButton as IconButton
+import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.rememberRevealList
+import app.hyperlpa.ui.components.PrimaryPageButton
 import app.hyperlpa.ui.components.SectionHeading
 import app.hyperlpa.ui.components.TextInputDialog
+import app.hyperlpa.ui.components.WithoutTextMotion
+import app.hyperlpa.ui.components.appLabel
+import app.hyperlpa.ui.components.cachedAppLabel
+import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.mutationItem
 import app.hyperlpa.ui.components.preferenceExpansionLayer
+import app.hyperlpa.ui.components.rememberRevealList
+import app.hyperlpa.ui.components.rowMutation
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Community
-import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
-import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.text.DateFormat
-import java.util.Date
 
 private const val RemoteSetupGuideUrl = "https://github.com/FreeTeaspoon/HyperLPA/blob/main/relay/README.md"
 private const val LocalHistory = "local"
@@ -282,7 +283,7 @@ internal fun RemoteDevicesScreen(
                                 summary = stringResource(R.string.remote_code_expiry),
                                 endActions = {
                                     Icon(
-                                        MiuixIcons.Copy,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy),
                                         contentDescription = null,
                                         modifier = Modifier.size(20.dp),
                                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -711,7 +712,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
         actions = {
             MutationVisibility(entries.isNotEmpty(), resize = false) {
                 IconButton(enabled = !clearingPopupLocked && view?.clearing != true, onClick = { clearRequested = true }) {
-                    Icon(MiuixIcons.Glass.Delete, contentDescription = stringResource(R.string.phone_notifications_clear))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete), contentDescription = stringResource(R.string.phone_notifications_clear))
                 }
             }
             MutationVisibility(peer != null, resize = false) {
@@ -721,7 +722,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                         onClick = { if (!removingDevice) removeRequested = true },
                     ))),
                 ) {
-                    Icon(MiuixIcons.Glass.More, contentDescription = stringResource(R.string.remote_more_options))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), contentDescription = stringResource(R.string.remote_more_options))
                 }
             }
         },
@@ -745,7 +746,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                     )
                 } else {
                     EmptyState(title = stringResource(R.string.phone_notifications_empty), message = "",
-                        showMessage = false, icon = MiuixIcons.Community, modifier = Modifier.fillMaxSize())
+                        showMessage = false, icon = MiuixIcons.Symbol.Community, modifier = Modifier.fillMaxSize())
                 }
             }
         },
@@ -879,7 +880,7 @@ internal fun PhoneNotificationRow(
                     }
                     if (actions.isNotEmpty()) {
                         OverlayIconDropdownMenu(entry = DropdownEntry(actions), flatAnchor = true) {
-                            Icon(MiuixIcons.Glass.More, contentDescription = stringResource(R.string.phone_inbox_message_actions),
+                            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), contentDescription = stringResource(R.string.phone_inbox_message_actions),
                                 modifier = Modifier.size(28.dp))
                         }
                     }

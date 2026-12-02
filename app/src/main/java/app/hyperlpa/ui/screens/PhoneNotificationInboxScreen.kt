@@ -7,8 +7,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -18,11 +18,11 @@ import app.hyperlpa.remote.*
 import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.adaptive.CenteredContent
 import app.hyperlpa.ui.components.*
+import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Community
+import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -157,7 +157,7 @@ internal fun PhoneNotificationInboxScreen(
                                     EmptyState(
                                         title = stringResource(if (archived) R.string.phone_inbox_archive_empty else R.string.phone_notifications_empty),
                                         message = stringResource(if (archived) R.string.phone_inbox_archive_empty_summary else R.string.phone_inbox_empty_summary),
-                                        icon = MiuixIcons.Community, modifier = stateModifier,
+                                        icon = MiuixIcons.Symbol.Community, modifier = stateModifier,
                                         actionText = stringResource(if (archived) R.string.phone_inbox_show_inbox else R.string.remote_title),
                                         onAction = if (archived) ({ showArchived = false }) else onOpenDevices,
                                     )

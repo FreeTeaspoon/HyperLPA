@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
-import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,33 +33,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import app.hyperlpa.data.settings.NavigationLabels
 import app.hyperlpa.data.metadata.providerIconKey
+import app.hyperlpa.data.settings.NavigationLabels
 import app.hyperlpa.domain.model.LpaOperation
 import app.hyperlpa.domain.model.ProfileState
+import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.adaptive.rememberIsWideWindow
 import app.hyperlpa.ui.components.*
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import top.yukonga.miuix.kmp.glass.*
-import top.yukonga.miuix.kmp.material.GlassShadows
 import app.hyperlpa.ui.components.DialogActionRow
+import app.hyperlpa.ui.components.Os4BackIcon
+import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import app.hyperlpa.ui.components.Os4IconButton as IconButton
+import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
 import app.hyperlpa.ui.components.appBackdropBlur
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import app.hyperlpa.ui.navigation.AppRoute
@@ -68,25 +70,25 @@ import app.hyperlpa.ui.screens.AboutScreen
 import app.hyperlpa.ui.screens.AdvancedSettingsScreen
 import app.hyperlpa.ui.screens.AidManagerScreen
 import app.hyperlpa.ui.screens.AppearanceSettingsScreen
-import app.hyperlpa.ui.screens.BatchDownloadScreen
 import app.hyperlpa.ui.screens.BackupRestoreSettingsScreen
+import app.hyperlpa.ui.screens.BatchDownloadScreen
 import app.hyperlpa.ui.screens.CompatibilityWizardScreen
-import app.hyperlpa.ui.screens.OnboardingScreen
 import app.hyperlpa.ui.screens.DownloadProfileScreen
-import app.hyperlpa.ui.screens.ScanQrCodeScreen
-import app.hyperlpa.ui.screens.ProfileDownloadConfirmationScreen
-import app.hyperlpa.ui.screens.ProfileDownloadResultScreen
 import app.hyperlpa.ui.screens.EuiccDetailsScreen
 import app.hyperlpa.ui.screens.LogsScreen
 import app.hyperlpa.ui.screens.NotificationHistoryScreen
 import app.hyperlpa.ui.screens.NotificationSettingsScreen
 import app.hyperlpa.ui.screens.NotificationsScreen
+import app.hyperlpa.ui.screens.OnboardingScreen
 import app.hyperlpa.ui.screens.PrivacySettingsScreen
 import app.hyperlpa.ui.screens.ProfileDetailsScreen
 import app.hyperlpa.ui.screens.ProfileDisplaySettingsScreen
+import app.hyperlpa.ui.screens.ProfileDownloadConfirmationScreen
+import app.hyperlpa.ui.screens.ProfileDownloadResultScreen
 import app.hyperlpa.ui.screens.ProfilesScreen
 import app.hyperlpa.ui.screens.ReaderSettingsScreen
 import app.hyperlpa.ui.screens.RemoteReadersScreen
+import app.hyperlpa.ui.screens.ScanQrCodeScreen
 import app.hyperlpa.ui.screens.ScheduledRemindersScreen
 import app.hyperlpa.ui.screens.SettingsScreen
 import app.hyperlpa.ui.screens.StatisticsScreen
@@ -102,32 +104,31 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
-import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
-import top.yukonga.miuix.kmp.icon.glass.Tune
-import top.yukonga.miuix.kmp.icon.glass.Messages
-import top.yukonga.miuix.kmp.icon.glass.BankCards
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.Timer
-import top.yukonga.miuix.kmp.icon.glass.Download
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
+import top.yukonga.miuix.kmp.icon.symbol.BankCards
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Messages
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
+import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
@@ -138,7 +139,8 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
-import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
@@ -511,7 +513,7 @@ fun HyperLpaApp(
                             backdrop = backdrop, scrollBehavior = scroll, viewport = rememberHeaderViewport(listState),
                             navigationIcon = {
                                 IconButton(onClick = { viewModel.navigateBack(AppRoute.PendingEuiccNotifications) }) {
-                                    Icon(MiuixIcons.Glass.ChevronBackward, stringResource(app.hyperlpa.R.string.common_back))
+                                    Os4BackIcon(stringResource(app.hyperlpa.R.string.common_back))
                                 }
                             })
                     }) { padding ->
@@ -790,10 +792,10 @@ private fun MainShell(
     }
 
     val navigationItems = listOf(
-        NavigationItem(stringResource(app.hyperlpa.R.string.nav_profiles), MiuixIcons.Glass.BankCards),
-        NavigationItem(stringResource(app.hyperlpa.R.string.nav_notifications), MiuixIcons.Glass.Messages),
-        NavigationItem(stringResource(app.hyperlpa.R.string.nav_tools), MiuixIcons.Glass.Tune),
-        NavigationItem(stringResource(app.hyperlpa.R.string.nav_settings), MiuixIcons.Glass.SettingsOutline),
+        NavigationItem(stringResource(app.hyperlpa.R.string.nav_profiles), remember { MiuixIcons.Symbol.BankCards.toImageVector() }),
+        NavigationItem(stringResource(app.hyperlpa.R.string.nav_notifications), remember { MiuixIcons.Symbol.Messages.toImageVector() }),
+        NavigationItem(stringResource(app.hyperlpa.R.string.nav_tools), remember { MiuixIcons.Symbol.Tune.toImageVector() }),
+        NavigationItem(stringResource(app.hyperlpa.R.string.nav_settings), remember { MiuixIcons.Symbol.Settings.toImageVector() }),
     )
     val isWide = rememberIsWideWindow()
     val navigateTo: (Int) -> Unit = { index ->
@@ -908,7 +910,7 @@ private fun MainTabPage(
                             AppTab.PROFILES -> {
                                 IconButton(onClick = { viewModel.navigate(AppRoute.DownloadProfile, AppRoute.Shell) }) {
                                     Icon(
-                                        MiuixIcons.Glass.Download,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                                         contentDescription = stringResource(app.hyperlpa.R.string.action_download_profile),
                                     )
                                 }
@@ -917,7 +919,7 @@ private fun MainTabPage(
                                 IconButton(onClick = { viewModel.navigate(AppRoute.NotificationHistory, AppRoute.Shell) },
                                     shadow = GlassShadows.Float) {
                                     Icon(
-                                        MiuixIcons.Glass.Timer,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
                                         contentDescription = stringResource(
                                             app.hyperlpa.R.string.notification_history_title,
                                         ),
@@ -929,7 +931,7 @@ private fun MainTabPage(
                                     add(DropdownItem(text = stringResource(app.hyperlpa.R.string.remote_title),
                                         onClick = { viewModel.navigate(AppRoute.RemoteDevices, AppRoute.Shell) }))
                                 })) {
-                                    Icon(MiuixIcons.Glass.More, stringResource(app.hyperlpa.R.string.remote_more_options))
+                                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), stringResource(app.hyperlpa.R.string.remote_more_options))
                                 }
                             }
                             AppTab.TOOLS,

@@ -1,11 +1,5 @@
 package app.hyperlpa.ui.screens
 
-import app.hyperlpa.ui.components.PreferenceValueExpansion
-import app.hyperlpa.ui.components.ProfileTagChips
-import app.hyperlpa.ui.components.revealingPreferenceGroup
-import app.hyperlpa.ui.components.rememberRevealList
-import app.hyperlpa.ui.components.PageStart
-import app.hyperlpa.ui.components.WithoutTextMotion
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,17 +8,15 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,14 +27,18 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -67,17 +63,16 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.hyperlpa.R
 import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.downloadRequestErrorResource
@@ -103,40 +98,6 @@ import app.hyperlpa.domain.model.analyzeIccid
 import app.hyperlpa.domain.model.buildActivationCode
 import app.hyperlpa.domain.model.normalizeRspServerAddress
 import app.hyperlpa.domain.model.takeUnicodeCodePoints
-import app.hyperlpa.ui.components.DialogActionRow
-import app.hyperlpa.ui.components.DisclosurePreference
-import app.hyperlpa.ui.components.TextInputDialog
-import app.hyperlpa.ui.components.EmptyState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.Box
-import app.hyperlpa.ui.components.lazyGroup
-import app.hyperlpa.ui.components.GroupedCard
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.mutationItem
-import app.hyperlpa.ui.components.rowMutation
-import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.InlineMetadata
-import app.hyperlpa.ui.components.preferenceExpansionLayer
-import app.hyperlpa.ui.components.LoadingState
-import app.hyperlpa.ui.components.Os4SearchField
-import app.hyperlpa.ui.components.PageStateKind
-import app.hyperlpa.ui.components.ProfilesStateIcon
-import app.hyperlpa.ui.components.ReaderStateIcon
-import app.hyperlpa.ui.components.inlinePageStateItem
-import app.hyperlpa.ui.components.MiuixDatePickerDialog
-import app.hyperlpa.ui.components.ResolvedProfileArtwork
-import app.hyperlpa.ui.components.ProfileArtworkState
-import app.hyperlpa.ui.components.SectionHeading
-import app.hyperlpa.ui.components.DetailLazyScaffold
-import app.hyperlpa.ui.components.FormattedProfileDisplayName
-import app.hyperlpa.ui.components.formatProfileDisplayName
-import app.hyperlpa.ui.components.PrimaryPageButton
-import app.hyperlpa.ui.components.ValuePreference
-import app.hyperlpa.ui.components.rememberProfileArtwork
-import app.hyperlpa.ui.components.redactIdentifier
-import app.hyperlpa.ui.LocalMiuixSnackbar
-import app.hyperlpa.ui.components.effect.AccentGradientBackdrop
-import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
 import app.hyperlpa.provisioning.BatchDownloadError
 import app.hyperlpa.provisioning.BatchDownloadStatus
 import app.hyperlpa.provisioning.BatchDownloadUiState
@@ -147,6 +108,53 @@ import app.hyperlpa.provisioning.parseBatchDownloadLine
 import app.hyperlpa.reminders.formatReminderDate
 import app.hyperlpa.reminders.toReminderDate
 import app.hyperlpa.reminders.toReminderInstant
+import app.hyperlpa.ui.LocalMiuixSnackbar
+import app.hyperlpa.ui.components.DetailLazyScaffold
+import app.hyperlpa.ui.components.DialogActionRow
+import app.hyperlpa.ui.components.DisclosurePreference
+import app.hyperlpa.ui.components.EmptyState
+import app.hyperlpa.ui.components.FormattedProfileDisplayName
+import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.InlineMetadata
+import app.hyperlpa.ui.components.LoadingState
+import app.hyperlpa.ui.components.LocalDialogBackdrop
+import app.hyperlpa.ui.components.MiuixDatePickerDialog
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.Os4BottomSheet as OverlayBottomSheet
+import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
+import app.hyperlpa.ui.components.Os4IconButton as IconButton
+import app.hyperlpa.ui.components.Os4SearchField
+import app.hyperlpa.ui.components.PageStart
+import app.hyperlpa.ui.components.PageStateKind
+import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.PreferenceValueExpansion
+import app.hyperlpa.ui.components.PrimaryPageButton
+import app.hyperlpa.ui.components.ProfileArtworkState
+import app.hyperlpa.ui.components.ProfileTagChips
+import app.hyperlpa.ui.components.ProfilesStateIcon
+import app.hyperlpa.ui.components.ReaderStateIcon
+import app.hyperlpa.ui.components.ResolvedProfileArtwork
+import app.hyperlpa.ui.components.SectionHeading
+import app.hyperlpa.ui.components.TextInputDialog
+import app.hyperlpa.ui.components.ValuePreference
+import app.hyperlpa.ui.components.WithoutTextMotion
+import app.hyperlpa.ui.components.effect.AccentGradientBackdrop
+import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
+import app.hyperlpa.ui.components.formatProfileDisplayName
+import app.hyperlpa.ui.components.inlinePageStateItem
+import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.mutationItem
+import app.hyperlpa.ui.components.preferenceExpansionLayer
+import app.hyperlpa.ui.components.redactIdentifier
+import app.hyperlpa.ui.components.rememberProfileArtwork
+import app.hyperlpa.ui.components.rememberRevealList
+import app.hyperlpa.ui.components.revealingPreferenceGroup
+import app.hyperlpa.ui.components.rowMutation
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -159,35 +167,28 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import app.hyperlpa.ui.components.Os4IconButton as IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.basic.IconButton as PlainIconButton
-import app.hyperlpa.ui.components.LocalDialogBackdrop
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.UploadCloud
-import top.yukonga.miuix.kmp.icon.glass.Scan
-import top.yukonga.miuix.kmp.icon.extended.Alarm
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Years
-import app.hyperlpa.ui.components.Os4BottomSheet as OverlayBottomSheet
-import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
+import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
+import top.yukonga.miuix.kmp.icon.symbol.Years
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class DeleteProfileStep { Warning, Confirm, Confirmed }
@@ -959,7 +960,7 @@ fun DownloadProfileScreen(
                 onClick = onScanQr,
             ) {
                 Icon(
-                    MiuixIcons.Glass.Scan,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Scan),
                     contentDescription = stringResource(R.string.activation_scan_qr),
                 )
             }
@@ -2501,7 +2502,7 @@ fun TagManagerScreen(
                     EmptyState(
                         title = stringResource(R.string.tags_none_found),
                         message = stringResource(R.string.tags_none_found_message),
-                        icon = MiuixIcons.Search,
+                        icon = MiuixIcons.Symbol.Search,
                         actionText = stringResource(R.string.common_clear), onAction = { editSearch("") },
                         modifier = stateModifier,
                     )
@@ -2560,7 +2561,7 @@ fun ScheduledRemindersScreen(
             else EmptyState(
                 title = stringResource(R.string.reminders_none),
                 message = stringResource(R.string.reminders_none_message),
-                icon = MiuixIcons.Years,
+                icon = MiuixIcons.Symbol.Years,
                 modifier = Modifier.fillMaxSize(),
             )
         },
@@ -2695,7 +2696,7 @@ fun LogsScreen(
                 },
             ) {
                 Icon(
-                    MiuixIcons.Glass.UploadCloud,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.UploadCloud),
                     contentDescription = stringResource(R.string.logs_export_report),
                 )
             }
@@ -2725,7 +2726,7 @@ fun LogsScreen(
                 EmptyState(
                     stringResource(R.string.logs_empty),
                     stringResource(R.string.logs_empty_message),
-                    icon = MiuixIcons.Notes,
+                    icon = MiuixIcons.Symbol.Notes,
                     actionText = stringResource(R.string.common_clear).takeIf { selectedLevel != 0 },
                     onAction = { selectedLevel = 0 },
                     modifier = stateModifier,
@@ -2920,7 +2921,7 @@ private fun ProfileHeroMetadataRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Alarm,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(12.dp),

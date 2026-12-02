@@ -2,6 +2,7 @@ package app.hyperlpa.ui.screens
 
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.key
+import app.hyperlpa.ui.components.CheckIcon
 import app.hyperlpa.ui.components.preferenceExpansionLayer
 
 import app.hyperlpa.ui.components.PageStart
@@ -112,9 +113,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Reset
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -659,7 +660,7 @@ fun ReaderSettingsScreen(
                     summary = stringResource(R.string.reader_copy_diagnostics_summary),
                     endActions = {
                         Icon(
-                            imageVector = MiuixIcons.Copy,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy),
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         )
@@ -718,7 +719,7 @@ fun ReaderSettingsScreen(
                             endActions = {
                                 MutationVisibility(selected, resize = false) {
                                     Icon(
-                                        imageVector = MiuixIcons.Basic.Check,
+                                        imageVector = CheckIcon,
                                         contentDescription = stringResource(R.string.common_connected),
                                         tint = MiuixTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp),
@@ -1534,7 +1535,7 @@ fun AidManagerScreen(
         actions = {
             IconButton(onClick = { text = DefaultIsdrAids.joinToString("\n") }) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Reset,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Reset),
                     contentDescription = stringResource(R.string.common_restore_defaults),
                 )
             }

@@ -48,6 +48,7 @@ import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.components.ErrorState
 import app.hyperlpa.ui.components.HeaderViewport
 import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.Os4BackIcon
 import app.hyperlpa.ui.components.Os4IconButton
 import app.hyperlpa.ui.components.Os4TopAppBar
 import top.yukonga.miuix.kmp.basic.Icon
@@ -55,8 +56,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -148,7 +148,7 @@ fun ScanQrCodeScreen(
                 fixed = true,
                 navigationIcon = {
                     Os4IconButton(onClick = onBack) {
-                        Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.common_back))
+                        Os4BackIcon(stringResource(R.string.common_back))
                     }
                 },
                 actions = {
@@ -169,7 +169,7 @@ fun ScanQrCodeScreen(
                     title = stringResource(if (cameraFailed) R.string.activation_scanner_camera_unavailable else R.string.activation_scanner_camera_permission),
                     message = stringResource(if (cameraFailed) R.string.activation_scanner_camera_error else R.string.activation_error_camera_permission),
                     modifier = Modifier.fillMaxSize(),
-                    icon = MiuixIcons.Glass.Scan,
+                    icon = MiuixIcons.Symbol.Scan,
                     actionText = stringResource(when {
                         cameraFailed -> R.string.common_retry
                         openSettings -> R.string.activation_scanner_open_settings

@@ -23,8 +23,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Search
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Inline form of the pinned demo's GlassSearchOverlay input, retaining live list filtering. */
@@ -42,7 +43,7 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .background(colors.surfaceContainerHigh, CircleShape).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(MiuixIcons.Glass.Search, null, Modifier.size(28.dp), tint = colors.disabledOnSurface)
+                Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Search), null, Modifier.size(28.dp), tint = colors.disabledOnSurface)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (value.isEmpty()) Text(label, color = colors.disabledOnSurface, style = MiuixTheme.textStyles.body1)
                     field()
@@ -50,7 +51,7 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     MutationVisibility(value.isNotEmpty(), resize = false) {
                         IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
-                            Icon(MiuixIcons.Glass.Close, stringResource(R.string.common_clear), Modifier.size(20.dp), tint = colors.disabledOnSurface)
+                            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1), stringResource(R.string.common_clear), Modifier.size(20.dp), tint = colors.disabledOnSurface)
                         }
                     }
                 }

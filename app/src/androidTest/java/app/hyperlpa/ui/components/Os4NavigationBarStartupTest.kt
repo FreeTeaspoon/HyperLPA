@@ -4,17 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithTag
-import top.yukonga.miuix.kmp.basic.Badge
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.ui.theme.HyperLpaTheme
 import kotlinx.coroutines.runBlocking
@@ -22,13 +21,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.BankCards
+import top.yukonga.miuix.kmp.icon.symbol.BankCards
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 class Os4NavigationBarStartupTest {
     @get:Rule val compose = createComposeRule()
@@ -43,8 +44,8 @@ class Os4NavigationBarStartupTest {
             HyperLpaTheme(AppSettings(blurEnabled = false)) {
                 GlassNavigationBar(
                     items = listOf(
-                        GlassNavigationItem(MiuixIcons.BankCards, "Profiles"),
-                        GlassNavigationItem(MiuixIcons.BankCards, "Inbox", badge = {
+                        GlassNavigationItem(bankCardsIcon, "Profiles"),
+                        GlassNavigationItem(bankCardsIcon, "Inbox", badge = {
                             if (hasNewArrivals.value) Badge(Modifier.testTag("inbox-badge"))
                         }),
                     ),
@@ -71,7 +72,7 @@ class Os4NavigationBarStartupTest {
                 Box {
                     Box(Modifier.fillMaxSize().then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier))
                     GlassNavigationBar(
-                        items = List(4) { GlassNavigationItem(MiuixIcons.BankCards, "Tab $it") },
+                        items = List(4) { GlassNavigationItem(bankCardsIcon, "Tab $it") },
                         selectedIndex = 2,
                         onSelect = {},
                         backdrop = backdrop,
@@ -97,3 +98,5 @@ class Os4NavigationBarStartupTest {
         })
     }
 }
+
+private val bankCardsIcon by lazy { MiuixIcons.Symbol.BankCards.toImageVector() }

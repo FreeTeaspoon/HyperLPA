@@ -7,16 +7,24 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.adaptive.rememberIsWideWindow
 import app.hyperlpa.ui.theme.LocalDarkTheme
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.glass.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.material.*
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Finished page only. The root Scaffold's overlay layer is outside this capture. */
@@ -111,6 +119,22 @@ fun Os4TopAppBar(
 fun Os4IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     shadow: GlassShadow = GlassShadows.Regular, content: @Composable () -> Unit) {
     if (enabled) GlassIconButton(onClick = onClick, modifier = modifier, shadow = shadow, content = content)
+}
+
+@Composable
+internal fun Os4BackIcon(
+    contentDescription: String,
+    tint: Color = LocalContentColor.current,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    Icon(
+        painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = Modifier.size(28.dp).graphicsLayer {
+            scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+        },
+    )
 }
 
 @Composable
