@@ -6,25 +6,30 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
+import { messageForError } from "@/lib/relay";
+import type { UiMessage } from "@/lib/types";
 import type { ComponentProps, ReactNode } from "react";
 
 class FieldValidationError extends Error {
-  constructor(readonly field: string, message: string) { super(message); }
+  constructor(readonly field: string, readonly uiMessage: UiMessage) {
+    super(typeof uiMessage === "string" ? uiMessage : uiMessage.text);
+  }
 }
 export async function validateField<T>(field: string, check: () => T | Promise<T>): Promise<T> {
   try { return await check(); }
-  catch (error) { throw new FieldValidationError(field, error instanceof Error ? error.message : t("Check this value and try again.")); }
+  catch (error) { throw new FieldValidationError(field, messageForError(error, "Check this value and try again.")); }
 }
 export function useFormErrors() {
-  const [failure, setFailure] = useState<{ message: string; field?: string }>();
+  const [failure, setFailure] = useState<{ message: UiMessage; field?: string }>();
   useEffect(() => {
     if (failure?.field) document.getElementById(failure.field)?.focus();
   }, [failure]);
   return {
     error: failure ? t(failure.message) : "", field: failure?.field,
     clear: () => setFailure(undefined),
-    report: (error: unknown) => setFailure({ message: error instanceof Error ? error.message : t("Something went wrong. Try again."),
-      field: error instanceof FieldValidationError ? error.field : undefined }),
+    report: (error: unknown) => setFailure(error instanceof FieldValidationError
+      ? { message: error.uiMessage, field: error.field }
+      : { message: messageForError(error) }),
     props: (id: string) => ({ "aria-invalid": failure?.field === id || undefined,
       "aria-describedby": failure?.field === id ? id + "-error" : undefined }),
     message: (id: string) => failure?.field === id ? <FieldDescription id={id + "-error"} className="text-destructive">{t(failure.message)}</FieldDescription> : null,

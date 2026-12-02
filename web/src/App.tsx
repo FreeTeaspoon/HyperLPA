@@ -5,6 +5,7 @@ import { commandLabel, controller } from "@/lib/controller";
 import { parseInvitation, relayOrigin } from "@/lib/crypto";
 import { exportRecovery, importRecovery } from "@/lib/storage";
 import { getLanguage, getLanguagePreference, languages, setLanguage, t, useLanguage } from "@/lib/i18n";
+import { messageForError } from "@/lib/relay";
 import type { Command, Identity, Peer, Profile, Reader, RemoteSettings, Snapshot, ViewState } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useTabInput } from "@/lib/use-tab-input";
@@ -25,9 +26,32 @@ type FormDialog = { type: "phone" | "invite" | "recovery" | "download" | "batch"
 type ConfirmDialog = { title: string; description: string; destructive?: boolean; actionLabel: string; action: () => Promise<unknown> };
 const profileName = (p: Profile) => p.nickname || p.name || p.providerName || t("Unnamed profile");
 const defaultRemoteSettings: RemoteSettings = { autoLoadProfiles: true, autoLoadRemoteReaders: false, enableNBridge: true, enableOmapi: true, enableTelephony: false, enableUsbCcid: true, enableBle: false, enableRemote: false, notificationInitialLoad: true, notificationAfterSwitch: true, notificationAfterDelete: true, notificationBeforeDownload: true, notificationAfterDownload: true, notificationAutoSend: true, notificationAutoRemove: true, scheduledReminders: true, loadOperatorIcons: false, estimateProfileSize: false, hideProfileDeletion: false, hideEuiccMemoryReset: false, apduLogging: false };
+const remoteSettingLabels = {
+  autoLoadProfiles: "Auto load profiles",
+  autoLoadRemoteReaders: "Auto load remote readers",
+  enableNBridge: "Enable NBridge",
+  enableOmapi: "Enable OMAPI",
+  enableTelephony: "Enable telephony",
+  enableUsbCcid: "Enable USB CCID",
+  enableBle: "Enable Bluetooth LE",
+  enableRemote: "Enable remote readers",
+  notificationInitialLoad: "Load notifications on startup",
+  notificationAfterSwitch: "Notifications after switching profiles",
+  notificationAfterDelete: "Notifications after deleting profiles",
+  notificationBeforeDownload: "Notifications before downloading profiles",
+  notificationAfterDownload: "Notifications after downloading profiles",
+  notificationAutoSend: "Send notifications automatically",
+  notificationAutoRemove: "Remove notifications automatically",
+  scheduledReminders: "Scheduled reminders",
+  loadOperatorIcons: "Load operator icons",
+  estimateProfileSize: "Estimate profile size",
+  hideProfileDeletion: "Hide profile deletion",
+  hideEuiccMemoryReset: "Hide eUICC memory reset",
+  apduLogging: "APDU logging",
+} satisfies Record<keyof RemoteSettings, string>;
 const online = (s: ViewState, id: string) => s.connected && Date.now() - (s.online[id] ?? 0) < 60_000;
 const pageTitles = { devices: "Devices", profiles: "Profiles", notifications: "Notifications", history: "eUICC history", tools: "Phone tools", group: "Trusted group", activity: "Activity" } satisfies Record<Page, string>;
-function errorMessage(error: unknown) { return t(error instanceof Error ? error.message : "Something went wrong. Try again."); }
+function errorMessage(error: unknown) { return t(messageForError(error)); }
 function localTime(time: number) { return new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" }).format(time); }
 function localNumber(value: number) { return new Intl.NumberFormat(getLanguage()).format(value); }
 function historyStatus(status: string) {
@@ -143,6 +167,7 @@ export function App() {
   const language = useLanguage();
   const tabInput = useTabInput();
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const connectionError = state.error && t(state.error);
   const [page, setPage] = useState<Page>("devices");
   const focusPage = useRef(false);
   const navigate = (next: Page) => {
@@ -219,9 +244,9 @@ export function App() {
           <DropdownMenuGroup><DropdownMenuItem variant="destructive" onSelect={() => ask({ actionLabel: t("Forget browser"), title: t("Forget this browser?"), description: t("This clears the identity stored here. It does not revoke the device on the relay. Save a recovery export first, or ask the owner to enroll a new browser."), destructive: true, action: () => controller.forgetLocal() })}><Unplug />{t("Forget this browser")}</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent>
       </DropdownMenu>}</div>
   </div></header><main id="main" className="shell" tabIndex={-1}>
-    {!state.loaded ? <div className="initial-loading" role="status"><LoaderCircle className="spin" /><span>{t("Opening dashboard")}</span></div> : !identity ? <><Setup onRun={run} />{state.error && <Alert variant="destructive"><AlertDescription>{t(state.error)}</AlertDescription></Alert>}</> : <>
+    {!state.loaded ? <div className="initial-loading" role="status"><LoaderCircle className="spin" /><span>{t("Opening dashboard")}</span></div> : !identity ? <><Setup onRun={run} />{connectionError && <Alert variant="destructive"><AlertDescription>{connectionError}</AlertDescription></Alert>}</> : <>
       <div className="page-heading"><div><h1 tabIndex={-1}>{t(pageTitles[page])}</h1>
-        <p>{page === "devices" ? t(phones.length === 1 ? "{count} phone · {online} online" : "{count} phones · {online} online", {
+        <p>{page === "devices" ? t(new Intl.PluralRules(getLanguage()).select(phones.length) === "one" ? "{count} phone · {online} online" : "{count} phones · {online} online", {
           count: localNumber(phones.length), online: localNumber(phones.filter(peer => online(state, peer.id)).length),
         }) : page === "group" ? (owner ? t("Managed by this browser") : t("Managed by {owner}", {
           owner: identity.peers.find(peer => peer.id === identity.owner)?.name ?? t("your owner device"),
@@ -234,7 +259,7 @@ export function App() {
       <Tabs value={page} onValueChange={value => { setPage(value as Page); setQuery(""); }}><TabsList className="main-tabs" {...tabInput}>
         <TabsTrigger value="devices">{t("Devices")}</TabsTrigger><TabsTrigger value="profiles">{t("Profiles")}</TabsTrigger><TabsTrigger value="notifications">{t("Notifications")}</TabsTrigger><TabsTrigger value="history">{t("History")}</TabsTrigger><TabsTrigger value="tools">{t("Tools")}</TabsTrigger><TabsTrigger value="group">{t("Group")}</TabsTrigger><TabsTrigger value="activity">{t("Activity")}</TabsTrigger>
       </TabsList><TabsContent value={page}>
-      {state.error && <Alert variant="destructive" className="page-alert"><AlertTitle>{t("Connection needs attention")}</AlertTitle><AlertDescription>{t(state.error)}<Button variant="ghost" size="sm" onClick={() => controller.reconnect()}>{t("Reconnect")}</Button></AlertDescription></Alert>}
+      {connectionError && <Alert variant="destructive" className="page-alert"><AlertTitle>{t("Connection needs attention")}</AlertTitle><AlertDescription>{connectionError}<Button variant="ghost" size="sm" onClick={() => controller.reconnect()}>{t("Reconnect")}</Button></AlertDescription></Alert>}
       {!owner && !identity.peers.find(p => p.id === identity.owner)?.approved && <Alert className="page-alert"><ShieldCheck /><AlertTitle>{t("Waiting for owner approval")}</AlertTitle><AlertDescription>{t("Keep this page open. Ask the owner to approve {browser} in their group settings.", { browser: identity.name })}</AlertDescription></Alert>}
       {page === "devices" && (phones.length ? <div className="device-grid">{phones.map(p => {
         const connected = online(state, p.id); const catalog = state.snapshots[p.id + "/"];
@@ -291,7 +316,7 @@ export function App() {
           {!snapshot ? <NoItems icon={Settings2} title={t("Refresh a reader")} description={t("Choose a phone and reader to load eUICC tools.")} /> : <>
             <section className="tool-grid"><article className="tool-panel"><div className="tool-heading"><Info /><div><h2>{t("eUICC details")}</h2><p>{t("Hardware and provisioning information from the selected reader.")}</p></div></div>{snapshot.lpa.euiccInfo ? <dl className="detail-list">{Object.entries({ EID: snapshot.lpa.euiccInfo.eid, Product: snapshot.lpa.euiccInfo.productName, "SM-DP+": snapshot.lpa.euiccInfo.defaultSmdpAddress, "Root SM-DS": snapshot.lpa.euiccInfo.rootSmdsAddress, "Free memory": snapshot.lpa.euiccInfo.freeNonVolatileMemory ? t("{count} bytes", { count: localNumber(snapshot.lpa.euiccInfo.freeNonVolatileMemory) }) : t("Unknown"), Capabilities: snapshot.lpa.euiccInfo.rspCapabilities?.join(", ") }).filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key)}</dt><dd className={key === "EID" ? "identifier" : undefined}>{value ?? ""}</dd></div>)}</dl> : <p className="page-note">{t("No eUICC identity was returned by this reader.")}</p>}</article>
               <article className="tool-panel"><div className="tool-heading"><SlidersHorizontal /><div><h2>{t("Provisioning tools")}</h2><p>{t("These operations run on the phone and may interrupt the active SIM.")}</p></div></div><div className="toolbar tool-actions"><Button variant="outline" disabled={!!pending || !online(state, phone.id)} onClick={() => void run(() => command({ action: "DISCOVER", text: snapshot.lpa.euiccInfo?.defaultSmdpAddress || undefined }))}>{t("Discover profiles")}</Button><Button variant="outline" disabled={!!pending || !online(state, phone.id)} onClick={() => showForm({ type: "download" })}>{t("Set up download")}</Button></div><p className="page-note">{t("Bluetooth, USB, NBridge and remote-reader permissions still need to be enabled in HyperLPA on the phone.")}</p></article></section>
-            <section className="subsection"><div className="content-toolbar"><div className="tool-heading"><Settings2 /><div><h2>{t("Phone settings")}</h2><p>{t("Safe, non-secret settings mirrored from the native app.")}</p></div></div></div><div className="records">{Object.entries(snapshot.settings ?? defaultRemoteSettings).map(([key, enabled]) => <label className="setting-row" key={key}><span>{t(key.replaceAll(/([A-Z])/g, " $1").replace(/^./, value => value.toUpperCase()))}</span><Checkbox checked={Boolean(enabled)} disabled={!phone || !online(state, phone.id) || !!pending} onCheckedChange={checked => { const settings = { ...(snapshot.settings ?? defaultRemoteSettings), [key]: checked === true }; void run(() => command({ action: "SETTINGS", settings })); }} /></label>)}</div></section>
+            <section className="subsection"><div className="content-toolbar"><div className="tool-heading"><Settings2 /><div><h2>{t("Phone settings")}</h2><p>{t("Safe, non-secret settings mirrored from the native app.")}</p></div></div></div><div className="records">{Object.entries(snapshot.settings ?? defaultRemoteSettings).map(([key, enabled]) => <label className="setting-row" key={key}><span>{t(remoteSettingLabels[key as keyof RemoteSettings] ?? key)}</span><Checkbox checked={Boolean(enabled)} disabled={!phone || !online(state, phone.id) || !!pending} onCheckedChange={checked => { const settings = { ...(snapshot.settings ?? defaultRemoteSettings), [key]: checked === true }; void run(() => command({ action: "SETTINGS", settings })); }} /></label>)}</div></section>
             <section className="subsection"><h2>{t("Destructive tools")}</h2><div className="records"><div className="record-row"><RotateCcw /><div className="record-main"><span>{t("Reset eUICC memory")}</span><div className="record-subtitle">{t("Removes profiles and card data. Use the native app if the phone is offline.")}</div></div><Button variant="destructive" disabled={!!pending || !online(state, phone.id)} onClick={() => ask({ actionLabel: t("Reset eUICC"), title: t("Reset this eUICC?"), description: t("This permanently removes installed profiles and card data. Make sure you have another way to connect the phone."), destructive: true, action: () => command({ action: "RESET", confirmed: true }) })}>{t("Reset")}</Button></div></div></section>
           </>}
         </> : <NoItems icon={Settings2} title={t("No profile access")} description={t("Grant profile access to a phone to use its eUICC tools.")} />}
@@ -392,7 +417,7 @@ function FormModal({ form, open, onClose, identity, command, returnFocus, phoneI
         });
         setBatchProgress(0);
         await controller.batchDownload(phoneId, readerId, eid, requests, setBatchProgress);
-        toast.success(t(requests.length === 1 ? "{count} profile installed" : "{count} profiles installed", { count: localNumber(requests.length) })); onClose();
+        toast.success(t(new Intl.PluralRules(getLanguage()).select(requests.length) === "one" ? "{count} profile installed" : "{count} profiles installed", { count: localNumber(requests.length) })); onClose();
       }
     } catch (error) { errors.report(error); } finally { setBusy(false); }
   }
@@ -408,7 +433,7 @@ function FormModal({ form, open, onClose, identity, command, returnFocus, phoneI
       {form?.type === "download" && <><TextField {...errors.props("activation-code")} label={t("Activation code")} value={value} onChange={e => setValue(e.target.value)} placeholder="LPA:1$…" maxLength={4600} required autoComplete="off" spellCheck={false}>{errors.message("activation-code")}</TextField>
         <TextField {...errors.props("confirmation-code")} label={t("Confirmation code")} value={confirmationCode} onChange={e => setConfirmationCode(e.target.value)} autoComplete="off" type="password" maxLength={64} hint={t("Only if required by your carrier.")}>{errors.message("confirmation-code")}</TextField></>}
       {form?.type === "batch" && <><Field><FieldLabel htmlFor="batch-codes">{t("Activation codes")}</FieldLabel><Textarea {...errors.props("batch-codes")} id="batch-codes" value={batchCodes} onChange={e => setBatchCodes(e.target.value)} placeholder="LPA:1$…" maxLength={100000} rows={8} required spellCheck={false} />{errors.message("batch-codes")}<FieldDescription>{t("Progress: {count}. The browser sends the next code only after the phone reports the previous one completed.", { count: localNumber(batchProgress) })}</FieldDescription></Field></>}
-      {form?.type === "profile" && form.profile && <dl className="detail-list">{Object.entries({ Name: profileName(form.profile), Provider: form.profile.providerName, ICCID: form.profile.iccid, State: form.profile.state, Class: form.profile.profileClass, "SM-DP+": form.profile.smdpAddress, "ISD-P AID": form.profile.isdPAid, MCC: form.profile.mcc, MNC: form.profile.mnc, "Profile policy": form.profile.profilePolicyRules?.join(", "), Tags: form.profile.tags?.join(", "), Reminder: form.profile.reminderAt ? localTime(Date.parse(form.profile.reminderAt)) : undefined }).filter(([, item]) => item).map(([key, item]) => <div key={key}><dt>{t(key)}</dt><dd className={key.includes("ICCID") || key.includes("AID") ? "identifier" : undefined}>{key === "State" || key === "Class" ? t(String(item)) : item}</dd></div>)}</dl>}
+      {form?.type === "profile" && form.profile && <dl className="detail-list">{Object.entries({ Name: profileName(form.profile), Provider: form.profile.providerName, ICCID: form.profile.iccid, State: form.profile.state, Class: form.profile.profileClass, "SM-DP+": form.profile.smdpAddress, "ISD-P AID": form.profile.isdPAid, MCC: form.profile.mcc, MNC: form.profile.mnc, "Profile policy": form.profile.profilePolicyRules?.map(rule => ({ pprUpdateControl: t("PPR update control"), ppr1: "PPR1", ppr2: "PPR2", ppr3: "PPR3" })[rule] ?? rule).join(", "), Tags: form.profile.tags?.join(", "), Reminder: form.profile.reminderAt ? localTime(Date.parse(form.profile.reminderAt)) : undefined }).filter(([, item]) => item).map(([key, item]) => <div key={key}><dt>{t(key)}</dt><dd className={key.includes("ICCID") || key.includes("AID") ? "identifier" : undefined}>{key === "State" || key === "Class" ? t(item === "UNKNOWN" ? "Unknown" : String(item)) : item}</dd></div>)}</dl>}
       {form?.type === "rename" && <TextField {...errors.props("name")} label={t("Name")} value={value} onChange={e => setValue(e.target.value)} maxLength={80} required autoFocus>{errors.message("name")}</TextField>}
       {form?.type === "tags" && <TextField {...errors.props("tags")} label={t("Tags")} value={value} onChange={e => setValue(e.target.value)} maxLength={2592} autoFocus>{errors.message("tags")}</TextField>}
       {code && <Field><FieldLabel htmlFor="invitation-code">{t("Invitation code")}</FieldLabel><div className="copy-field"><Textarea id="invitation-code" value={code} readOnly spellCheck={false} /><CopyButton value={code} label={t("Copy invitation code")} /></div></Field>}

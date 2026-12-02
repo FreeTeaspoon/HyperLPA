@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="remote_group_owner_summary">Trust %1$s as this phone’s group owner? It can approve other browsers, grant profile access, and remove their access. Notification access still requires your permission on this phone.</string>
-    <string name="app_name">HyperLPA</string>
+    <string name="app_name" translatable="false">HyperLPA</string>
     <string name="about_title">About</string>
     <string name="about_info">Info</string>
     <string name="about_app_version">App Version</string>
@@ -40,7 +40,7 @@
     <string name="activation_image_summary">Choose a screenshot or saved QR code</string>
     <string name="activation_confirmation_code">Confirmation code</string>
     <string name="download_install_to">Install to</string>
-    <string name="download_smdp_label">rsp.example.com</string>
+    <string name="download_smdp_label" translatable="false">rsp.example.com</string>
     <string name="download_smdp_dialog_summary">Enter the server address from your provider, without https://.</string>
     <string name="download_matching_id_dialog_summary">Leave blank if your provider did not give you one.</string>
     <string name="download_oid_dialog_summary">Leave blank unless your provider gave you one.</string>
@@ -139,7 +139,7 @@
     <string name="onboarding_open_app">Open HyperLPA</string>
 
     <!-- About -->
-    <string name="about_version_summary">v%1$s (%2$d)</string>
+    <string name="about_version_summary" translatable="false">v%1$s (%2$d)</string>
 
     <!-- Profiles -->
     <string name="profiles_choose_reader">Choose a reader</string>
@@ -157,7 +157,7 @@
     <string name="profiles_optional_data_loading">Loading optional operator artwork and size estimates…</string>
     <string name="profile_default_name">eSIM profile</string>
     <string name="profile_unknown_operator">Unknown operator</string>
-    <string name="profile_tags_overflow">+%1$d</string>
+    <string name="profile_tags_overflow" translatable="false">+%1$d</string>
     <string name="profile_card_tags_description">Tags: %1$s</string>
     <string name="profile_card_reminder_description">Reminder: %1$s</string>
     <string name="profile_card_size_description">Profile size: %1$s</string>
@@ -175,12 +175,12 @@
     <string name="profile_action_disable">Disable profile</string>
     <string name="profile_action_disable_summary">Disable this profile on the connected eUICC</string>
     <string name="profile_artwork_description">%1$s icon</string>
-    <string name="profile_size_estimated">~%1$s</string>
+    <string name="profile_size_estimated" translatable="false">~%1$s</string>
     <string name="size_bytes">%1$d B</string>
-    <string name="size_kibibytes_whole">%1$.0f KiB</string>
-    <string name="size_kibibytes_decimal">%1$.1f KiB</string>
-    <string name="size_mebibytes_whole">%1$.0f MiB</string>
-    <string name="size_mebibytes_decimal">%1$.1f MiB</string>
+    <string name="size_kibibytes_whole" translatable="false">%1$.0f KiB</string>
+    <string name="size_kibibytes_decimal" translatable="false">%1$.1f KiB</string>
+    <string name="size_mebibytes_whole" translatable="false">%1$.0f MiB</string>
+    <string name="size_mebibytes_decimal" translatable="false">%1$.1f MiB</string>
 
     <!-- Notification queue and durable history -->
     <string name="notifications_no_reader">No reader connected</string>
@@ -223,8 +223,8 @@
     <string name="notification_details_operation">Operation</string>
     <string name="notification_details_profile">Profile</string>
     <string name="notification_details_profile_state">Profile state</string>
-    <string name="notification_details_eid">EID</string>
-    <string name="notification_details_iccid">ICCID</string>
+    <string name="notification_details_eid" translatable="false">EID</string>
+    <string name="notification_details_iccid" translatable="false">ICCID</string>
     <string name="notification_details_sequence">Sequence number</string>
     <string name="notification_details_action">Action</string>
     <string name="notification_details_status">Status</string>
@@ -265,7 +265,7 @@
     <string name="settings_appearance_theme_summary">Color mode, palette, interface scale and bottom bar style</string>
     <string name="settings_profile_display">Profile display</string>
     <string name="settings_profile_display_summary">Layout, sorting and profile search</string>
-    <string name="settings_lpa_section">LPA</string>
+    <string name="settings_lpa_section" translatable="false">LPA</string>
     <string name="settings_reader_types">Reader types</string>
     <string name="settings_reader_types_summary">NBridge, OMAPI, USB CCID, telephony, BLE and remote</string>
     <string name="settings_compatibility_setup">Compatibility setup</string>
@@ -320,7 +320,7 @@
     <string name="appearance_predictive_back_summary">Enable predictive back animation</string>
     <string name="appearance_interface_scale">Interface Scale</string>
     <string name="appearance_interface_scale_summary">Adjust the global display scale (80% - 110%)</string>
-    <string name="appearance_scale_percent">%1$d%%</string>
+    <string name="appearance_scale_percent" translatable="false">%1$d%%</string>
     <string name="appearance_bottom_navigation">Bottom Navigation</string>
     <string name="appearance_bottom_bar_options">Bottom Bar Options</string>
     <string name="appearance_bar_icons_text">Icon and Text</string>
@@ -401,7 +401,7 @@
     <string name="reader_remote_credential_stored">Bearer credential stored securely</string>
     <string name="reader_remote_credential_none">No bearer credential</string>
     <string name="reader_diagnostics_section">Compatibility diagnostics</string>
-    <string name="reader_diagnostics_android_version">%1$s (API %2$d)</string>
+    <string name="reader_diagnostics_android_version" translatable="false">%1$s (API %2$d)</string>
     <string name="reader_omapi_advertised">Advertised by this device</string>
     <string name="reader_omapi_not_advertised">Not advertised by this device</string>
     <string name="reader_bluetooth_permission">Bluetooth permission</string>
@@ -442,7 +442,7 @@
     <string name="reader_remote_configured_name">Configured remote reader</string>
     <string name="reader_telephony_not_in_build">Not included in this build</string>
     <string name="reader_telephony_permission_status">Phone state: %1$s; protected access: %2$s</string>
-    <string name="reader_diagnostics_app_line">HyperLPA %1$s (%2$d)</string>
+    <string name="reader_diagnostics_app_line" translatable="false">HyperLPA %1$s (%2$d)</string>
     <string name="reader_diagnostics_android_line">Android %1$s (API %2$d)</string>
     <plurals name="reader_diagnostics_found_line">
         <item quantity="one">Readers found: %1$d</item>
@@ -466,11 +466,11 @@
         <item quantity="one">%1$d endpoint</item>
         <item quantity="other">%1$d endpoints</item>
     </plurals>
-    <string name="reader_kind_nbridge">NBridge</string>
-    <string name="reader_kind_omapi">OMAPI</string>
+    <string name="reader_kind_nbridge" translatable="false">NBridge</string>
+    <string name="reader_kind_omapi" translatable="false">OMAPI</string>
     <string name="reader_kind_telephony">Telephony</string>
-    <string name="reader_kind_usb">USB CCID</string>
-    <string name="reader_kind_bluetooth">Bluetooth LE</string>
+    <string name="reader_kind_usb" translatable="false">USB CCID</string>
+    <string name="reader_kind_bluetooth" translatable="false">Bluetooth LE</string>
     <string name="reader_kind_remote">Remote</string>
 
     <!-- Notification and privacy settings -->
@@ -616,7 +616,7 @@
     <string name="operation_keep_connected_summary">Keep the eUICC connected. This can take a few seconds.</string>
     <string name="install_progress_title">Installing profile</string>
     <string name="install_progress_summary">Keep the eUICC connected until installation is complete.</string>
-    <string name="install_progress_percent">%1$d%%</string>
+    <string name="install_progress_percent" translatable="false">%1$d%%</string>
     <string name="install_progress_bytes" tools:ignore="PluralsCandidate">Installing (%1$d / %2$d bytes)…</string>
     <string name="install_progress_preparing">Preparing secure installation…</string>
     <string name="download_progress_preparing">Preparing profile…</string>
@@ -666,8 +666,8 @@
     <string name="profile_provider">Provider</string>
     <string name="profile_unknown_value">Unknown</string>
     <string name="profile_network">Network</string>
-    <string name="profile_mcc">MCC %1$s</string>
-    <string name="profile_mnc">MNC %1$s</string>
+    <string name="profile_mcc" translatable="false">MCC %1$s</string>
+    <string name="profile_mnc" translatable="false">MNC %1$s</string>
     <string name="profile_estimated_storage">Estimated profile storage</string>
     <string name="profile_measured_storage">Measured profile storage</string>
     <string name="profile_advanced_section">Advanced</string>
@@ -803,7 +803,7 @@
     <string name="batch_valid">Valid</string>
     <string name="batch_invalid">Invalid</string>
     <string name="batch_queue_limit">Queue limit</string>
-    <string name="batch_queue_limit_value">%1$d / %2$d</string>
+    <string name="batch_queue_limit_value" translatable="false">%1$d / %2$d</string>
     <string name="batch_duplicates">Duplicates</string>
     <string name="batch_line_error">Line %1$d. %2$s</string>
     <string name="batch_line_duplicate">Line %1$d repeats line %2$d.</string>
@@ -847,7 +847,7 @@
     <string name="euicc_card_name_not_set">Not set</string>
     <string name="euicc_card_name_dialog_summary">Stored locally and linked to this EID. Leave it blank to remove the name.</string>
     <string name="euicc_product">Product</string>
-    <string name="euicc_eid">EID</string>
+    <string name="euicc_eid" translatable="false">EID</string>
     <string name="euicc_eid_reading">Reading…</string>
     <string name="euicc_eid_named_summary">EID: %1$s</string>
     <string name="euicc_category">eUICC category</string>
@@ -912,29 +912,29 @@
     <string name="technical_notification_remote_delete">Remote delete</string>
     <string name="technical_remote_package_result">Remote package result</string>
     <string name="technical_ppr_update_control">PPR update control</string>
-    <string name="technical_ppr1" tools:ignore="Typos">PPR1</string>
-    <string name="technical_ppr2">PPR2</string>
-    <string name="technical_ppr3">PPR3</string>
+    <string name="technical_ppr1" translatable="false" tools:ignore="Typos">PPR1</string>
+    <string name="technical_ppr2" translatable="false">PPR2</string>
+    <string name="technical_ppr3" translatable="false">PPR3</string>
     <string name="technical_contactless">Contactless</string>
-    <string name="technical_usim">USIM</string>
-    <string name="technical_isim">ISIM</string>
-    <string name="technical_csim">CSIM</string>
-    <string name="technical_aka_milenage">AKA Milenage</string>
-    <string name="technical_aka_cave">AKA CAVE</string>
-    <string name="technical_aka_tuak_128">AKA TUAK-128</string>
-    <string name="technical_aka_tuak_256">AKA TUAK-256</string>
+    <string name="technical_usim" translatable="false">USIM</string>
+    <string name="technical_isim" translatable="false">ISIM</string>
+    <string name="technical_csim" translatable="false">CSIM</string>
+    <string name="technical_aka_milenage" translatable="false">AKA Milenage</string>
+    <string name="technical_aka_cave" translatable="false">AKA CAVE</string>
+    <string name="technical_aka_tuak_128" translatable="false">AKA TUAK-128</string>
+    <string name="technical_aka_tuak_256" translatable="false">AKA TUAK-256</string>
     <string name="technical_gba_authentication_usim">GBA authentication (USIM)</string>
     <string name="technical_gba_authentication_isim">GBA authentication (ISIM)</string>
     <string name="technical_mbms_authentication">MBMS authentication</string>
     <string name="technical_eap_client">EAP client</string>
-    <string name="technical_java_card">Java Card</string>
-    <string name="technical_multos">MULTOS</string>
+    <string name="technical_java_card" translatable="false">Java Card</string>
+    <string name="technical_multos" translatable="false">MULTOS</string>
     <string name="technical_multiple_usims">Multiple USIMs</string>
     <string name="technical_multiple_isims">Multiple ISIMs</string>
     <string name="technical_multiple_csims">Multiple CSIMs</string>
     <string name="technical_ber_tlv_files">BER-TLV files</string>
     <string name="technical_df_links">DF links</string>
-    <string name="technical_cat_tp">CAT-TP</string>
+    <string name="technical_cat_tp" translatable="false">CAT-TP</string>
     <string name="technical_get_identity">Get Identity</string>
     <string name="technical_profile_a_x25519">Profile A (X25519)</string>
     <string name="technical_profile_b_p256">Profile B (P-256)</string>
@@ -1054,7 +1054,7 @@
     <string name="support_report_reader_status" tools:ignore="PluralsCandidate">%1$s: enabled=%2$s discovered=%3$d available=%4$d</string>
     <string name="support_report_connected_backend">Connected backend: %1$s</string>
     <string name="support_report_section_flags">[Feature flags]</string>
-    <string name="support_report_flag">%1$s=%2$s</string>
+    <string name="support_report_flag" translatable="false">%1$s=%2$s</string>
     <string name="support_report_yes">yes</string>
     <string name="support_report_no">no</string>
     <string name="support_report_section_failure">[Current failure]</string>
@@ -1062,7 +1062,7 @@
     <string name="support_report_details_omitted">[details omitted]</string>
     <string name="support_report_category_reader">reader</string>
     <string name="support_report_category_notification_history">notification history</string>
-    <string name="support_report_category_lpa">LPA</string>
+    <string name="support_report_category_lpa" translatable="false">LPA</string>
     <string name="support_report_category_operation_failure">operation failure</string>
     <string name="support_report_none">None</string>
     <string name="support_report_section_logs">[Recent warning/error logs; maximum %1$d]</string>
@@ -1100,7 +1100,7 @@
     <string name="remote_relay_address">Relay address</string>
     <string name="remote_enrollment_key">Enrollment key</string>
     <string name="remote_device_name">Device name</string>
-    <string name="remote_relay_address_hint">https://relay.example.workers.dev</string>
+    <string name="remote_relay_address_hint" translatable="false">https://relay.example.workers.dev</string>
     <string name="remote_relay_edit_summary">Test the new address, then save it. A different relay needs its enrollment key. Paired devices must switch to that relay too.</string>
     <string name="remote_test_relay">Test</string>
     <string name="remote_save_relay">Save</string>

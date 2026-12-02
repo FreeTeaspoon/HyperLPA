@@ -1,5 +1,5 @@
 import { decrypt, encrypt, hash, invitationCode, openPackage, Packets, parseInvitation, relayOrigin, sealPackage, secret, uuid, validId } from "./crypto";
-import { post, RelayConnection, RelayError } from "./relay";
+import { messageForError, post, RelayConnection, RelayError } from "./relay";
 import { forgetIdentity, loadIdentity, saveIdentity, validateIdentity, validatePeer } from "./storage";
 import type { Activity, Command, Envelope, Identity, Message, Peer, Snapshot, ViewState } from "./types";
 
@@ -41,7 +41,7 @@ export class Controller {
   async init() {
     if (this.initialized) return; this.initialized = true;
     try { this.emit({ identity: await loadIdentity(), loaded: true }); if (this.state.identity) this.start(); }
-    catch (error) { this.emit({ loaded: true, error: String(error instanceof Error ? error.message : error) }); }
+    catch (error) { this.emit({ loaded: true, error: messageForError(error) }); }
   }
   private async persist(next: Identity) {
     next = { ...next, updated: Math.max(Date.now(), (this.state.identity?.updated ?? 0) + 1) };
@@ -106,8 +106,8 @@ export class Controller {
       this.emit({ connected, ...(connected ? { error: undefined } : { online: {}, notifications: {} }) });
       if (connected) void this.onConnected().catch(error => this.report(error));
     }, error => this.emit({ error }), (id, code) => {
-      this.activity(id, "Rejected by relay", code.replaceAll("_", " "));
-      this.emit({ error: `Relay rejected a request: ${code.replaceAll("_", " ")}. Refresh before trying another change.` });
+      this.activity(id, "Rejected by relay", code);
+      this.emit({ error: { text: "Relay rejected a request: {code}. Refresh before trying another change.", values: { code } } });
     });
     this.connection.start();
     this.timer = setInterval(() => {
@@ -115,7 +115,7 @@ export class Controller {
       if (this.state.connected) void this.tick().catch(error => this.report(error));
     }, 20_000);
   }
-  private report(error: unknown) { this.emit({ error: error instanceof Error ? error.message : "An unexpected error occurred." }); }
+  private report(error: unknown) { this.emit({ error: messageForError(error, "An unexpected error occurred.") }); }
   clearError() { this.emit({ error: undefined }); }
   private async onConnected() {
     await this.refreshGroup();

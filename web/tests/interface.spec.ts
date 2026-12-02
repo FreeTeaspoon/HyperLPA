@@ -26,6 +26,41 @@ test("language follows the browser, can be overridden, and persists after reload
   }
 });
 
+test("localizes dashboard settings, profile metadata and relay errors", async ({ page }) => {
+  await dashboard(page);
+  await page.getByRole("button", { name: "Language", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "简体中文", exact: true }).click();
+  await nav(page, "工具");
+  await expect(page.getByLabel("自动加载 eSIM 配置", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("启用 OMAPI", { exact: true })).toBeVisible();
+  await expect(page.getByText("根 SM-DS", { exact: true })).toBeVisible();
+
+  await nav(page, "eSIM 配置");
+  await page.getByRole("button", { name: "Pinned plan 的操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "查看详情", exact: true }).click();
+  const profile = page.getByRole("dialog");
+  await expect(profile.getByText("未知", { exact: true })).toBeVisible();
+  await expect(profile.getByText("PPR 更新控制, PPR1", { exact: true })).toBeVisible();
+  await expect(profile.getByText("505", { exact: true })).toBeVisible();
+  await expect(profile.getByText("02", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(async () => {
+    const { controller } = await import(location.origin + "/src/lib/controller.ts");
+    const { RelayError } = await import(location.origin + "/src/lib/relay.ts");
+    controller.command = async () => { throw new RelayError("rate_limited", 429); };
+    controller.emit({
+      error: {
+        text: "Relay rejected a request: {code}. Refresh before trying another change.",
+        values: { code: "recipient_unavailable" },
+      },
+    });
+  });
+  await expect(page.getByText(/中继服务拒绝了请求，错误代码为 recipient_unavailable。/)).toBeVisible();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(page.getByText("中继服务拒绝了请求（rate_limited）。", { exact: true })).toBeVisible();
+});
+
 test("keyboard context, field errors and theme choices remain accessible", async ({ page }) => {
   await dashboard(page);
   await page.getByRole("button", { name: /Example phone Online/ }).click();

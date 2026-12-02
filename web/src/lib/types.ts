@@ -67,8 +67,9 @@ export interface Message {
   part?: { transfer: string; index: number; count: number; data: string };
 }
 export interface Activity { id: string; peer: string; label: string; status: string; time: number; detail?: string }
+export type UiMessage = string | { text: string; values: Record<string, string | number> };
 export interface ViewState {
-  loaded: boolean; identity?: Identity; connected: boolean; error?: string;
+  loaded: boolean; identity?: Identity; connected: boolean; error?: UiMessage;
   online: Record<string, number>; snapshots: Record<string, Snapshot>;
   notifications: Record<string, { available: boolean; entries: PhoneNotification[] }>;
   activities: Activity[]; phoneRevisions: Record<string, number>;

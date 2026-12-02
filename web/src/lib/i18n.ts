@@ -7,6 +7,7 @@ import korean from "./locales/ko.json";
 import portuguese from "./locales/pt-BR.json";
 import simplifiedChinese from "./locales/zh-Hans.json";
 import traditionalChinese from "./locales/zh-Hant.json";
+import type { UiMessage } from "./types";
 
 export const languages = {
   en: "English",
@@ -93,7 +94,8 @@ export function useLanguage() {
 export function getLanguage() { return language; }
 export function getLanguagePreference() { return preference; }
 
-export function t(message: string, values?: Record<string, string | number>): string {
+export function t(message: UiMessage, values?: Record<string, string | number>): string {
+  if (typeof message !== "string") return t(message.text, message.values);
   const catalog = catalogs[language];
   const text = Object.hasOwn(catalog, message) ? catalog[message] : message;
   return values ? text.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, name: string) => (

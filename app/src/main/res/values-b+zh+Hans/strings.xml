@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="remote_group_owner_summary">要信任 %1$s 管理这部手机加入的群组吗？群组管理员可以批准其他浏览器加入、授予 eSIM 配置访问权限，也可以撤销这些权限。共享通知仍需在这部手机上授权。</string>
-    <string name="app_name">HyperLPA</string>
     <string name="about_title">关于</string>
     <string name="about_info">应用信息</string>
     <string name="about_app_version">应用版本</string>
@@ -74,6 +73,7 @@
     <string name="common_try_again_later">请稍后重试。</string>
     <string name="common_file_picker_unavailable">此设备上没有可用于选择文件的应用。</string>
     <string name="common_action_failed">操作未完成，请重试。</string>
+    <string name="common_state_description">%1$s。%2$s</string>
     <string name="common_clear">清除</string>
     <string name="common_remove">删除</string>
     <string name="common_none">无</string>
@@ -127,7 +127,6 @@
     <string name="onboarding_ready_connected">读卡器已连接。</string>
     <string name="onboarding_ready_later">您可以随时连接读卡器。</string>
     <string name="onboarding_open_app">打开 HyperLPA</string>
-    <string name="about_version_summary">v%1$s (%2$d)</string>
     <string name="profiles_choose_reader">选择读卡器</string>
     <string name="profiles_none_found">未找到匹配的 eSIM 配置</string>
     <string name="profiles_none_installed">尚未安装 eSIM 配置</string>
@@ -160,7 +159,6 @@
     <string name="profile_action_disable">停用 eSIM 配置</string>
     <string name="profile_action_disable_summary">在已连接的 eUICC 上停用此配置</string>
     <string name="profile_artwork_description">%1$s 的图标</string>
-    <string name="profile_size_estimated">~%1$s</string>
     <string name="size_bytes">%1$d B号机</string>
     <string name="notifications_no_reader">没有连接读卡器</string>
     <string name="notifications_no_reader_message">请先在 eSIM 页连接读卡器，再加载通知。</string>
@@ -196,14 +194,12 @@
     <string name="notification_history_delete_action">删除</string>
     <string name="notification_no_address">无通知地址</string>
     <string name="notification_iccid_summary">ICCID %1$s</string>
-    <string name="notification_details_title">通知细节</string>
-    <string name="notification_details_operation">行动</string>
+    <string name="notification_details_title">通知详情</string>
+    <string name="notification_details_operation">操作</string>
     <string name="notification_details_profile">eSIM 配置</string>
     <string name="notification_details_profile_state">配置状态</string>
-    <string name="notification_details_eid">EID</string>
-    <string name="notification_details_iccid">ICCID</string>
     <string name="notification_details_sequence">序列号</string>
-    <string name="notification_details_action">行动</string>
+    <string name="notification_details_action">通知动作</string>
     <string name="notification_details_status">状态</string>
     <string name="notification_details_trigger">触发</string>
     <string name="notification_details_server">通知服务器</string>
@@ -238,7 +234,6 @@
     <string name="settings_appearance_theme_summary">颜色模式、配色、界面缩放和底部导航栏样式</string>
     <string name="settings_profile_display">eSIM 列表显示</string>
     <string name="settings_profile_display_summary">布局、排序和搜索</string>
-    <string name="settings_lpa_section">LPA</string>
     <string name="settings_reader_types">读卡器类型</string>
     <string name="settings_reader_types_summary">NBridge、OMAPI、USB CCID、手机卡槽、BLE 和远程读卡器</string>
     <string name="settings_compatibility_setup">兼容性检测</string>
@@ -365,8 +360,8 @@
     <string name="reader_remote_credential_stored">已安全保存访问令牌</string>
     <string name="reader_remote_credential_none">未设置访问令牌</string>
     <string name="reader_diagnostics_section">兼容性诊断</string>
-    <string name="reader_omapi_advertised">这个设备的广告</string>
-    <string name="reader_omapi_not_advertised">此设备未发布广告</string>
+    <string name="reader_omapi_advertised">此设备声明支持</string>
+    <string name="reader_omapi_not_advertised">此设备未声明支持</string>
     <string name="reader_bluetooth_permission">蓝牙权限</string>
     <string name="reader_bluetooth_adapter">蓝牙配对设备</string>
     <string name="reader_bluetooth_unsupported">此设备不可用</string>
@@ -378,7 +373,7 @@
     <string name="reader_telephony_permission">电话许可</string>
     <string name="reader_copy_diagnostics">复制已编辑的诊断</string>
     <string name="reader_copy_diagnostics_summary">复制应用、Android 版本、后端服务和读卡器状态</string>
-    <string name="reader_diagnostics_copied">复制的校正诊断</string>
+    <string name="reader_diagnostics_copied">已复制隐去敏感信息的诊断数据</string>
     <string name="reader_available_now">现在可以了</string>
     <string name="reader_no_readers_found">未找到读卡器</string>
     <string name="reader_no_readers_found_summary">请检查权限并连接读卡器，然后下拉重新查找。</string>
@@ -404,31 +399,27 @@
     <string name="reader_remote_configured_name">已配置的远程读卡器</string>
     <string name="reader_telephony_not_in_build">未列入本建筑</string>
     <string name="reader_telephony_permission_status">电话:%1$s;保护访问:%2$s</string>
-    <string name="reader_diagnostics_android_line">Android %1$s (API %2$d)</string>
+    <string name="reader_diagnostics_android_line">Android %1$s（API %2$d）</string>
     <plurals name="reader_diagnostics_found_line">
         <item quantity="other">找到 %1$d 个读卡器</item>
     </plurals>
     <string name="reader_diagnostics_selected_type">选定读卡器类型:%1$s</string>
-    <string name="reader_diagnostics_nbridge">NBridge: %1$s</string>
-    <string name="reader_diagnostics_omapi">OMAPI: %1$s</string>
-    <string name="reader_diagnostics_usb">USB CCID: %1$s</string>
-    <string name="reader_diagnostics_telephony_build">专用电话大楼:%1$s</string>
-    <string name="reader_diagnostics_telephony_enabled">启用专用电话:%1$s</string>
-    <string name="reader_diagnostics_bluetooth">蓝牙 LE:%1$s(%2$s)</string>
+    <string name="reader_diagnostics_nbridge">NBridge：%1$s</string>
+    <string name="reader_diagnostics_omapi">OMAPI：%1$s</string>
+    <string name="reader_diagnostics_usb">USB CCID：%1$s</string>
+    <string name="reader_diagnostics_telephony_build">是否为特权电话功能版本：%1$s</string>
+    <string name="reader_diagnostics_telephony_enabled">特权电话功能已启用：%1$s</string>
+    <string name="reader_diagnostics_bluetooth">低功耗蓝牙：%1$s（%2$s）</string>
     <plurals name="reader_diagnostics_remote">
         <item quantity="other">远程读卡器：%1$s（已配置 %2$d 个地址）</item>
     </plurals>
-    <string name="reader_diagnostics_eid">电离层:%1$s</string>
-    <string name="reader_diagnostics_unavailable">无</string>
+    <string name="reader_diagnostics_eid">EID：%1$s</string>
+    <string name="reader_diagnostics_unavailable">不可用</string>
     <string name="reader_remote_none_configured">未配置远程端点</string>
     <plurals name="reader_remote_endpoint_count">
         <item quantity="other">%1$d 个地址</item>
     </plurals>
-    <string name="reader_kind_nbridge">NBridge</string>
-    <string name="reader_kind_omapi">OMAPI 语言</string>
     <string name="reader_kind_telephony">电话</string>
-    <string name="reader_kind_usb">USB CCID 数据交换系统</string>
-    <string name="reader_kind_bluetooth">蓝牙 LE</string>
     <string name="reader_kind_remote">远程</string>
     <string name="notification_settings_title">通知</string>
     <string name="notification_settings_check_section">检查通知</string>
@@ -470,7 +461,7 @@
     <string name="advanced_lpa_protocol">LPA 协议</string>
     <string name="advanced_mss">ES10x 最大线段大小</string>
     <string name="advanced_mss_bytes">%1$d 字节</string>
-    <string name="advanced_isdr_identifiers">ISD- R 应用程序标识符</string>
+    <string name="advanced_isdr_identifiers">ISD-R 应用标识符</string>
     <plurals name="advanced_isdr_candidates">
         <item quantity="other">%1$d 个备选 AID</item>
     </plurals>
@@ -478,7 +469,7 @@
     <string name="advanced_developer_mode">开发者模式</string>
     <string name="advanced_developer_mode_summary">曝光协议细节和诊断控制</string>
     <string name="advanced_apdu_logging">Verbose 协议记录</string>
-    <string name="advanced_apdu_logging_summary">日志只包含协议消息大小和响应状态单词。 APDU 有效载荷从未被登录。</string>
+    <string name="advanced_apdu_logging_summary">仅记录协议消息长度和响应状态字，不记录 APDU 的有效载荷。</string>
     <string name="advanced_hide_deletion">隐藏配置删除</string>
     <string name="advanced_hide_deletion_summary">从配置细节中删除删除动作</string>
     <string name="advanced_hide_memory_reset">隐藏 eUICC 内存重置</string>
@@ -512,13 +503,13 @@
     <string name="backup_reset_dialog_summary">应用设置将恢复默认值。已保存的标签、提醒、eSIM 配置大小和图标会保留。</string>
     <string name="backup_reset_complete">设置重设</string>
     <string name="backup_reset_failed">无法重设设置</string>
-    <string name="aid_manager_title">ISD- R 辅助设计</string>
-    <string name="aid_manager_input_label">每行一个十六进制AID</string>
-    <string name="aid_manager_empty">输入至少一个自动识别符</string>
-    <string name="aid_manager_input_too_long">AID 列表太长; 文本没有切换</string>
-    <string name="aid_manager_too_many">输入不超过 %1$d 自动识别码</string>
-    <string name="aid_manager_invalid_line">%1$d行必须包含10-32个十六进制字符,长度为均匀</string>
-    <string name="aid_manager_duplicate_line">%1$d号线重复了早先的AID</string>
+    <string name="aid_manager_title">ISD-R 应用标识符（AID）</string>
+    <string name="aid_manager_input_label">每行输入一个十六进制 AID</string>
+    <string name="aid_manager_empty">请至少输入一个 AID</string>
+    <string name="aid_manager_input_too_long">AID 列表过长，未截断任何文本</string>
+    <string name="aid_manager_too_many">最多可输入 %1$d 个 AID</string>
+    <string name="aid_manager_invalid_line">第 %1$d 行必须包含 10 至 32 个十六进制字符，且字符数必须为偶数</string>
+    <string name="aid_manager_duplicate_line">第 %1$d 行与前面某行的 AID 重复</string>
     <string name="reader_addresses_label">地址</string>
     <string name="operation_reading_profiles">阅读 eSIM 个简介...</string>
     <string name="operation_resetting_memory">重置 eUICC 内存</string>
@@ -526,10 +517,10 @@
     <string name="operation_discovering_profiles">发现可用的eSIM 配置...</string>
     <string name="operation_disconnecting_reader">从 eUICC 读卡器断开...</string>
     <string name="failure_reader_unavailable">无法获取请求的读卡器</string>
-    <string name="failure_profile_enable">无法启用eSIM 配置</string>
-    <string name="failure_profile_disable">无法禁用eSIM 配置</string>
-    <string name="failure_profile_delete">无法删除eSIM 配置</string>
-    <string name="failure_profile_not_found_on_selected_reader">未在选中的 eUICC 上安装eSIM 配置</string>
+    <string name="failure_profile_enable">无法启用 eSIM 配置</string>
+    <string name="failure_profile_disable">无法停用 eSIM 配置</string>
+    <string name="failure_profile_delete">无法删除 eSIM 配置</string>
+    <string name="failure_profile_not_found_on_selected_reader">此 eSIM 配置未安装在所选 eUICC 上</string>
     <string name="failure_confirmation_code_required">此激活码需要单独输入确认代码</string>
     <string name="failure_notification_send">无法发送通知</string>
     <string name="failure_notification_sent_remove">通知已经发出,但无法删除</string>
@@ -563,6 +554,7 @@
     <string name="download_progress_finalizing">正在完成最后步骤…</string>
     <string name="download_progress_installing">正在安装…</string>
     <string name="download_progress_waiting">正在处理…</string>
+    <string name="download_progress_detail">%1$d%%，%2$s/%3$s</string>
     <string name="download_progress_status">%1$s %2$s</string>
     <string name="profile_provider_fallback">此运营商</string>
     <string name="profile_collapsed_title">eSIM 配置</string>
@@ -600,15 +592,13 @@
     <string name="profile_provider">运营商</string>
     <string name="profile_unknown_value">未知</string>
     <string name="profile_network">网络</string>
-    <string name="profile_mcc">MCC %1$s 标准</string>
-    <string name="profile_mnc">MNC %1$s (韩语)</string>
     <string name="profile_estimated_storage">预计占用空间</string>
     <string name="profile_measured_storage">实际占用空间</string>
     <string name="profile_advanced_section">高级</string>
     <string name="profile_technical_data">eSIM 配置技术信息</string>
     <string name="profile_technical_hide">隐藏技术信息</string>
     <string name="profile_technical_summary">标识符、事件和策略</string>
-    <string name="accessibility_show_less">显示少一点</string>
+    <string name="accessibility_show_less">收起</string>
     <string name="accessibility_show_more">显示更多</string>
     <string name="profile_notification_address">通知服务器地址</string>
     <string name="profile_notification_events">通知事件</string>
@@ -758,25 +748,24 @@
     <string name="batch_clear_saved">清除已保存的队列</string>
     <string name="batch_clear_title">要清除已保存的队列吗？</string>
     <string name="batch_clear_summary">此操作会删除已保存的激活码和下载结果。已安装的 eSIM 配置仍会保留在 eUICC 上。</string>
-    <string name="euicc_information_title">eUICC 资料</string>
-    <string name="euicc_not_connected">无 eUICC 连接</string>
+    <string name="euicc_information_title">eUICC 信息</string>
+    <string name="euicc_not_connected">未连接 eUICC</string>
     <string name="euicc_not_connected_message">在打开 eUICC 信息前选择一个读卡器。</string>
     <string name="euicc_identity">身份</string>
-    <string name="euicc_card_name">纸牌名称</string>
+    <string name="euicc_card_name">卡片名称</string>
     <string name="euicc_card_name_not_set">未设置</string>
     <string name="euicc_card_name_dialog_summary">本地存储并链接到此 EID。留空以删除名称。</string>
     <string name="euicc_product">产品</string>
-    <string name="euicc_eid">EID</string>
-    <string name="euicc_eid_reading">正在读取...</string>
-    <string name="euicc_eid_named_summary">电离层:%1$s</string>
+    <string name="euicc_eid_reading">正在读取…</string>
+    <string name="euicc_eid_named_summary">EID：%1$s</string>
     <string name="euicc_category">eUICC 分类</string>
     <string name="euicc_sas_accreditation">SAS认证</string>
     <string name="euicc_firmware">固件</string>
     <string name="euicc_connection">连接</string>
     <string name="euicc_reader">读卡器</string>
     <string name="euicc_access_type">访问类型</string>
-    <string name="euicc_reader_details">读卡器细节</string>
-    <string name="euicc_last_refreshed">上次刷新过</string>
+    <string name="euicc_reader_details">读卡器详情</string>
+    <string name="euicc_last_refreshed">上次刷新</string>
     <string name="euicc_profiles_storage">eSIM 配置与存储空间</string>
     <string name="euicc_installed_profiles">已安装的 eSIM 配置</string>
     <string name="euicc_enabled_profiles">已启用的 eSIM 配置</string>
@@ -785,7 +774,7 @@
     <string name="euicc_free_volatile">剩余易失性内存</string>
     <string name="euicc_specifications">规格</string>
     <string name="euicc_profile_package">eSIM 配置包</string>
-    <string name="euicc_protection_profile">保护轮廓（PP）</string>
+    <string name="euicc_protection_profile">保护配置（PP）</string>
     <string name="euicc_capabilities">支持的功能</string>
     <string name="euicc_uicc_capabilities">UICC 支持的功能</string>
     <string name="euicc_remote_provisioning">远程配置</string>
@@ -803,10 +792,10 @@
     <string name="euicc_signing_keys">签名密钥 ID（%1$d）</string>
     <string name="euicc_verification_keys">验证密钥 ID（%1$d）</string>
     <string name="euicc_forbidden_rules">禁止的策略规则</string>
-    <string name="euicc_maintenance">维修</string>
+    <string name="euicc_maintenance">维护</string>
     <string name="euicc_reset_memory">重置 eUICC 存储</string>
     <string name="euicc_reset_memory_summary">移除测试数据并重置受支持的存储区域</string>
-    <string name="euicc_default_smdp_dialog">默认地址 SM-DP+</string>
+    <string name="euicc_default_smdp_dialog">默认 SM-DP+ 地址</string>
     <string name="euicc_default_smdp_dialog_summary">设置此 eUICC 保存的默认 eSIM 配置下载服务器。</string>
     <string name="euicc_discover_profiles">查找可下载的 eSIM 配置</string>
     <string name="euicc_discover_profiles_summary">查询已设置的根 SM-DS，也可以输入其他 SM-DS 服务器名称。</string>
@@ -825,42 +814,30 @@
     <string name="technical_notification_remote_enable">远程启用</string>
     <string name="technical_notification_remote_disable">远程禁用</string>
     <string name="technical_notification_remote_delete">远程删除</string>
-    <string name="technical_remote_package_result">远程软件包结果</string>
+    <string name="technical_remote_package_result">远程操作包结果</string>
     <string name="technical_ppr_update_control">PPR 更新控制</string>
-    <string name="technical_ppr1">PPR1 组合</string>
-    <string name="technical_ppr2">业绩报告2</string>
-    <string name="technical_contactless">无接触者</string>
-    <string name="technical_usim">乌米姆</string>
-    <string name="technical_isim">伊斯兰世界</string>
-    <string name="technical_csim">CSIM</string>
-    <string name="technical_aka_milenage">AKA 迈尔纳奇</string>
-    <string name="technical_aka_cave">阿卡凯</string>
-    <string name="technical_aka_tuak_128">AKA TUAK-128 (韩语)</string>
-    <string name="technical_aka_tuak_256">AKA TUAK - 256 (韩语)</string>
-    <string name="technical_gba_authentication_usim">GBA 认证( USIM)</string>
-    <string name="technical_gba_authentication_isim">GBA 认证( ISIM)</string>
+    <string name="technical_contactless">非接触式</string>
+    <string name="technical_gba_authentication_usim">GBA 认证（USIM）</string>
+    <string name="technical_gba_authentication_isim">GBA 认证（ISIM）</string>
     <string name="technical_mbms_authentication">MBMS 认证</string>
     <string name="technical_eap_client">EAP 客户端</string>
-    <string name="technical_java_card">Java 纸牌</string>
-    <string name="technical_multos">穆尔托斯</string>
     <string name="technical_multiple_usims">多个 USIM</string>
-    <string name="technical_multiple_isims">多个ISIMs</string>
+    <string name="technical_multiple_isims">多个 ISIM</string>
     <string name="technical_multiple_csims">多个 CSIMs</string>
     <string name="technical_ber_tlv_files">BER-TLV 文件</string>
     <string name="technical_df_links">DF 链接</string>
-    <string name="technical_cat_tp">CAT-TP 计算机辅助技术</string>
-    <string name="technical_get_identity">获取身份</string>
-    <string name="technical_profile_a_x25519">概况A(X25519)</string>
-    <string name="technical_profile_b_p256">概况B(P-256)</string>
+    <string name="technical_get_identity">获取标识</string>
+    <string name="technical_profile_a_x25519">配置 A（X25519）</string>
+    <string name="technical_profile_b_p256">配置 B（P-256）</string>
     <string name="technical_suci_calculator_api">SUCI 计算器 API</string>
-    <string name="technical_additional_profiles">其他简介</string>
+    <string name="technical_additional_profiles">其他 eSIM 配置</string>
     <string name="technical_certificate_revocation_lists">证书吊销列表</string>
     <string name="technical_remote_profile_management">远程配置管理</string>
-    <string name="technical_test_profiles">测试eSIM 配置</string>
+    <string name="technical_test_profiles">测试用 eSIM 配置</string>
     <string name="technical_extensible_device_information">可扩展设备信息</string>
     <string name="technical_basic">基础</string>
-    <string name="technical_medium">中型</string>
-    <string name="technical_other">其他人员</string>
+    <string name="technical_medium">中等</string>
+    <string name="technical_other">其他</string>
     <string name="tags_reminders_title">标记提醒</string>
     <string name="tags_reminders_general">A. 概况</string>
     <string name="tags_manager">标签管理器</string>
@@ -909,8 +886,8 @@
     <string name="logs_title">活动日志</string>
     <string name="logs_support_included">包括应用版,Android与设备模型,读卡器后端能力计数,特征标记,是否存在当前故障,最近的警告/错误时间戳,级别和类别,以及消毒通知结果.</string>
     <string name="logs_support_excluded">它排除了故障和活动-log消息细节,ICCIDs,EID,IMEI,激活和确认代码,匹配ID,APDU,配置名称,读卡器ID,远程读卡器URL和证书,以及完整的通知地址.</string>
-    <string name="logs_export_report">出口支助报告</string>
-    <string name="logs_exported">导出支持报告</string>
+    <string name="logs_export_report">导出支持报告</string>
+    <string name="logs_exported">已导出支持报告</string>
     <string name="logs_export_failed">无法导出支持报告</string>
     <string name="logs_all_levels">各级</string>
     <string name="logs_level">日志级别</string>
@@ -944,38 +921,36 @@
     <string name="reader_telephony_port_removable">端口 %1$d（可拆卸）</string>
     <string name="reader_telephony_port_inactive">端口 %1$d（未启用）</string>
     <string name="reader_telephony_port_removable_inactive">端口 %1$d（可拆卸，未启用）</string>
-    <string name="support_report_title">HyperLPA 隐私安全支持报告</string>
-    <string name="support_report_generated">生成时间:%1$s</string>
-    <string name="support_report_included">包括:应用/版本,Android/device模型,读卡器后端能力计数,特征标记,是否存在当前故障,最近的警告/错误时间戳,级别和类别,以及通知结果历史.</string>
+    <string name="support_report_title">HyperLPA 隐私保护支持报告</string>
+    <string name="support_report_generated">生成时间：%1$s</string>
+    <string name="support_report_included">报告包含应用及版本、Android 版本和设备型号、各类读卡器后端的启用和可用情况、功能开关、当前是否有故障、最近警告和错误的时间、级别和类别，以及通知处理结果。</string>
     <string name="support_report_excluded">报告不包含错误和操作日志的详细内容、ICCID、EID、IMEI、激活码或确认码、匹配 ID、APDU、eSIM 配置名称、读卡器 ID、远程读卡器地址或登录凭据，以及完整的通知地址。</string>
-    <string name="support_report_section_app">[阿</string>
-    <string name="support_report_package">包裹:%1$s</string>
+    <string name="support_report_section_app">[应用]</string>
+    <string name="support_report_package">软件包名称：%1$s</string>
     <string name="support_report_version">版本：%1$s（%2$d）</string>
-    <string name="support_report_build_type">建筑类型:%1$s</string>
-    <string name="support_report_section_device">[装置]</string>
-    <string name="support_report_manufacturer">制造商:%1$s</string>
-    <string name="support_report_model">型号:%1$s</string>
-    <string name="support_report_android">Android: %1$s (SDK %2$d)</string>
-    <string name="support_report_section_readers">[阅读后端]</string>
-    <string name="support_report_reader_status">%1$s:启用=%2$s 发现=%3$d 可用=%4$d</string>
-    <string name="support_report_connected_backend">连接后端: %1$s</string>
-    <string name="support_report_section_flags">[花旗]</string>
-    <string name="support_report_flag">%1$s=%2$s (韩语).</string>
-    <string name="support_report_yes">对</string>
-    <string name="support_report_no">无</string>
-    <string name="support_report_section_failure">[目前失效]</string>
+    <string name="support_report_build_type">构建类型：%1$s</string>
+    <string name="support_report_section_device">[设备]</string>
+    <string name="support_report_manufacturer">制造商：%1$s</string>
+    <string name="support_report_model">型号：%1$s</string>
+    <string name="support_report_android">Android：%1$s（SDK %2$d）</string>
+    <string name="support_report_section_readers">[读卡器后端]</string>
+    <string name="support_report_reader_status">%1$s：启用=%2$s 已发现=%3$d 可用=%4$d</string>
+    <string name="support_report_connected_backend">已连接的读卡器后端：%1$s</string>
+    <string name="support_report_section_flags">[功能开关]</string>
+    <string name="support_report_yes">是</string>
+    <string name="support_report_no">否</string>
+    <string name="support_report_section_failure">[当前故障]</string>
     <string name="support_report_failure">类别=%1$s 详细情况=%2$s</string>
-    <string name="support_report_details_omitted">[细节省略]</string>
+    <string name="support_report_details_omitted">[省略详细信息]</string>
     <string name="support_report_category_reader">读卡器</string>
     <string name="support_report_category_notification_history">通知历史</string>
-    <string name="support_report_category_lpa">LPA</string>
     <string name="support_report_category_operation_failure">操作失败</string>
     <string name="support_report_none">无</string>
-    <string name="support_report_section_logs">[最近的警告/错误记录;最多%1$d]</string>
-    <string name="support_report_log">%1$s级=%2$s级 类别=%3$s级 细节=%4$s级</string>
-    <string name="support_report_section_history">[通知结果;最多%1$d]</string>
-    <string name="support_report_history">%1$s 动作=%2$s 状态=%3$s 触发=%4$s 行动=%5$s</string>
-    <string name="support_report_history_host">" 主办单位=%1$s"</string>
+    <string name="support_report_section_logs">[最近的警告和错误日志，最多 %1$d 条]</string>
+    <string name="support_report_log">%1$s 级别=%2$s 类别=%3$s 详情=%4$s</string>
+    <string name="support_report_section_history">[通知处理结果，最多 %1$d 条]</string>
+    <string name="support_report_history">%1$s 动作=%2$s 状态=%3$s 触发=%4$s 操作=%5$s</string>
+    <string name="support_report_history_host">" 服务器=%1$s"</string>
     <string name="support_report_history_reason">" 原因=%1$s"</string>
     <string name="remote_title">远程设备</string>
     <string name="remote_settings_summary">配对设备并管理其 SIM 适配器</string>
@@ -1005,7 +980,6 @@
     <string name="remote_relay_address">中继地址</string>
     <string name="remote_enrollment_key">注册密钥</string>
     <string name="remote_device_name">设备名称</string>
-    <string name="remote_relay_address_hint">https://relay.example.workers.dev</string>
     <string name="remote_relay_edit_summary">请测试新地址后保存。更换中继服务时需要输入新服务的注册密钥，已配对的设备也需要切换到新服务。</string>
     <string name="remote_test_relay">测试</string>
     <string name="remote_save_relay">保存</string>
@@ -1056,10 +1030,10 @@
     <string name="phone_notifications_access_granted">准许访问</string>
     <string name="phone_notifications_access_required">允许 HyperLPA 在 Android 设置中读取通知</string>
     <string name="phone_notifications_adb_title">读取隐藏通知内容</string>
-    <string name="phone_notifications_adb_summary">可选的代码和其他敏感文本的亚行设置</string>
-    <string name="phone_notifications_adb_instructions">首先批准通知访问, 然后从 USB 调试的计算机中运行此命令。它仅适用于新的通知。您共享的 Paired 设备可能会看到校验代码。</string>
+    <string name="phone_notifications_adb_summary">可通过 ADB 选配验证码等敏感通知内容的读取权限</string>
+    <string name="phone_notifications_adb_instructions">请先授予通知访问权限，然后开启手机的 USB 调试，在电脑上运行此命令。它仅对之后收到的通知生效。接收共享通知的已配对设备可能会看到验证码。</string>
     <string name="phone_notifications_adb_copy">复制</string>
-    <string name="phone_notifications_adb_copied">复制的亚行命令</string>
+    <string name="phone_notifications_adb_copied">已复制 ADB 命令</string>
     <string name="phone_notifications_this_phone">这手机上的历史</string>
     <string name="phone_notifications_apps_tip">您的消息应用程序默认在运行。其他的应用程序在发布通知后会出现在这里。关闭一个应用程序将停止共享其保存的历史并收集新通知。</string>
     <string name="phone_notifications_unavailable_title">无通知</string>
@@ -1109,7 +1083,7 @@
     <string name="phone_notifications_copy_text">复制信件文本</string>
     <string name="phone_notifications_text_copied">信件文本已复制</string>
     <string name="phone_inbox_no_devices_online">已配对的手机均不在线，仍可查看已保存的通知。</string>
-    <string name="phone_inbox_source_failure">%1$s: %2$s</string>
+    <string name="phone_inbox_source_failure">%1$s：%2$s</string>
     <string name="phone_inbox_new_arrivals">新通知</string>
     <string name="phone_inbox_view">显示</string>
     <string name="phone_inbox_inbox">收件箱</string>

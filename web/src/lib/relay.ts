@@ -1,7 +1,15 @@
-import type { Envelope, Identity } from "./types";
+import type { Envelope, Identity, UiMessage } from "./types";
 export class RelayError extends Error {
   constructor(public code: string, public status: number) { super(code.replaceAll("_", " ")); }
 }
+
+export function messageForError(error: unknown, fallback = "Something went wrong. Try again."): UiMessage {
+  if (error instanceof RelayError) {
+    return { text: "The relay rejected the request ({code}).", values: { code: error.code } };
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 export async function post<T = Record<string, unknown>>(identity: Pick<Identity, "id" | "token" | "relay">,
   path: string, body: unknown = {}, enrollment?: string): Promise<T> {
   const response = await fetch(identity.relay + path, { method: "POST", cache: "no-store", credentials: "omit",
