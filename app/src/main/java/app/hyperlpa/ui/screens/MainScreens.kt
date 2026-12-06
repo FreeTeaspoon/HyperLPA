@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -53,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
@@ -123,6 +125,7 @@ import app.hyperlpa.ui.components.TextInputDialog
 import app.hyperlpa.ui.components.fillRemainingHeight
 import app.hyperlpa.ui.components.formatProfileDisplayName
 import app.hyperlpa.ui.components.inlinePageStateItem
+import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.pageStateTransition
 import app.hyperlpa.ui.components.profileCountryFlag
 import app.hyperlpa.ui.components.redactIdentifier
@@ -147,7 +150,7 @@ import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -161,6 +164,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -758,12 +762,18 @@ private fun ProfilesEidRow(state: HyperLpaUiState, reading: Boolean, onOpenDetai
         onClick = onOpenDetails.takeIf { info != null },
         endActions = {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
                 contentDescription = null,
-                modifier = Modifier.padding(start = 8.dp).size(width = 10.dp, height = 16.dp).graphicsLayer {
-                    alpha = if (info != null) 1f else 0f
-                    scaleX = if (rtl) -1f else 1f
-                },
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .size(width = 10.dp, height = 16.dp)
+                    .graphicsLayer {
+                        alpha = if (info != null) 1f else 0f
+                        scaleX = if (rtl) -1f else 1f
+                    }
+                    // Match Miuix ArrowPreference's larger symbol canvas inside the row slot.
+                    .wrapContentSize(unbounded = true)
+                    .size(width = 12.dp, height = 32.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
         },
@@ -1160,7 +1170,7 @@ private fun ProfileSizeMeta(text: String) {
             painter = rememberSymbolPainter(MiuixIcons.Symbol.File),
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(12.dp),
+            modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.File),
         )
         Text(
             text = text,
@@ -1423,7 +1433,7 @@ fun NotificationHistoryScreen(
         actions = {
             MutationVisibility(state.notificationHistory.isNotEmpty() && state.lpa.selectedReader?.kind != ReaderKind.REMOTE, resize = false) {
                 IconButton(enabled = !clearingHistory && !historyPopupLocked, onClick = { clearHistoryRequested = true }) {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete), contentDescription = stringResource(R.string.history_clear_local))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete, defaultSize = 28.dp), contentDescription = stringResource(R.string.history_clear_local))
                 }
             }
         },
@@ -1871,6 +1881,7 @@ private fun NotificationSheetCloseButton(onDismissRequest: () -> Unit) {
         Icon(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
             contentDescription = stringResource(R.string.common_close),
+            modifier = Modifier.size(24.dp).scale(1.25f),
             tint = MiuixTheme.colorScheme.onSurface,
         )
     }
@@ -2194,7 +2205,11 @@ private fun ToolPreference(
         title = title,
         summary = summary,
         startAction = {
-            Icon(rememberSymbolPainter(icon), contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+            Icon(
+                painter = rememberSymbolPainter(icon),
+                contentDescription = null,
+                modifier = Modifier.padding(end = 6.dp).size(24.dp).matchLegacyExtendedIconSize(icon),
+            )
         },
         onClick = onClick,
     )

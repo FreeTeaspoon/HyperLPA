@@ -257,7 +257,7 @@ internal fun ResolvedProfileArtwork(
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.BankCards),
                     contentDescription = null,
-                    modifier = Modifier.size(size * 0.52f),
+                    modifier = Modifier.size(size * 0.52f).matchLegacyExtendedIconSize(MiuixIcons.Symbol.BankCards),
                     tint = if (isEnabled) {
                         MiuixTheme.colorScheme.primary
                     } else {

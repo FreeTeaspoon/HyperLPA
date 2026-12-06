@@ -910,7 +910,7 @@ private fun MainTabPage(
                             AppTab.PROFILES -> {
                                 IconButton(onClick = { viewModel.navigate(AppRoute.DownloadProfile, AppRoute.Shell) }) {
                                     Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Download),
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Download, defaultSize = 28.dp),
                                         contentDescription = stringResource(app.hyperlpa.R.string.action_download_profile),
                                     )
                                 }
@@ -919,7 +919,7 @@ private fun MainTabPage(
                                 IconButton(onClick = { viewModel.navigate(AppRoute.NotificationHistory, AppRoute.Shell) },
                                     shadow = GlassShadows.Float) {
                                     Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer, defaultSize = 28.dp),
                                         contentDescription = stringResource(
                                             app.hyperlpa.R.string.notification_history_title,
                                         ),
@@ -931,7 +931,7 @@ private fun MainTabPage(
                                     add(DropdownItem(text = stringResource(app.hyperlpa.R.string.remote_title),
                                         onClick = { viewModel.navigate(AppRoute.RemoteDevices, AppRoute.Shell) }))
                                 })) {
-                                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), stringResource(app.hyperlpa.R.string.remote_more_options))
+                                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), stringResource(app.hyperlpa.R.string.remote_more_options))
                                 }
                             }
                             AppTab.TOOLS,

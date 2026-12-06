@@ -378,7 +378,7 @@ fun EmptyState(
             Icon(
                 painter = rememberSymbolPainter(icon),
                 contentDescription = null,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(36.dp).matchLegacyExtendedIconSize(icon),
                 tint = muted.copy(alpha = 0.7f),
             )
             Spacer(Modifier.height(18.dp))

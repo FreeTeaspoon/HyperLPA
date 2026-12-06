@@ -25,7 +25,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onNodeWithText
@@ -188,6 +191,30 @@ class ProfilesLoadingTest {
 
         compose.runOnIdle { state.value = online }
         assertEquals(originalTop, eidTitle.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun eidChevronKeepsTheVisibleHeightOfTheReaderDetailsArrow() {
+        show({ loaded })
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val density = context.resources.displayMetrics.density
+        val row = compose.onNodeWithText("EID").captureToImage().asAndroidBitmap()
+        val backgroundX = row.width - (4 * density).roundToInt()
+        val arrowRange = row.width - (29 * density).roundToInt() until
+            row.width - (15 * density).roundToInt()
+        val glyphRows = (0 until row.height).filter { y ->
+            val background = row.getPixel(backgroundX, y)
+            arrowRange.any { x ->
+                val pixel = row.getPixel(x, y)
+                val contrast = abs(Color.red(pixel) - Color.red(background)) +
+                    abs(Color.green(pixel) - Color.green(background)) +
+                    abs(Color.blue(pixel) - Color.blue(background))
+                contrast > 72
+            }
+        }
+        assertTrue("The reader-details chevron should be visible", glyphRows.isNotEmpty())
+        val glyphHeight = (glyphRows.last() - glyphRows.first() + 1) / density
+        assertTrue("Expected a roughly 14 dp chevron, measured ${glyphHeight} dp", glyphHeight in 11f..16f)
     }
 
     @Test

@@ -87,6 +87,7 @@ import app.hyperlpa.ui.BluetoothReaderAvailability
 import app.hyperlpa.ui.BluetoothReaderUiState
 import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.MutationContent
 import app.hyperlpa.ui.components.MutationVisibility
@@ -662,6 +663,7 @@ fun ReaderSettingsScreen(
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy),
                             contentDescription = null,
+                            modifier = Modifier.size(24.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Copy),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         )
                     },
@@ -1535,7 +1537,7 @@ fun AidManagerScreen(
         actions = {
             IconButton(onClick = { text = DefaultIsdrAids.joinToString("\n") }) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Reset),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Reset, defaultSize = 28.dp),
                     contentDescription = stringResource(R.string.common_restore_defaults),
                 )
             }

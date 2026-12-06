@@ -88,6 +88,7 @@ import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.components.appLabel
 import app.hyperlpa.ui.components.cachedAppLabel
 import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.mutationItem
 import app.hyperlpa.ui.components.preferenceExpansionLayer
 import app.hyperlpa.ui.components.rememberRevealList
@@ -285,7 +286,7 @@ internal fun RemoteDevicesScreen(
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy),
                                         contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(20.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Copy),
                                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                                     )
                                 },
@@ -712,7 +713,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
         actions = {
             MutationVisibility(entries.isNotEmpty(), resize = false) {
                 IconButton(enabled = !clearingPopupLocked && view?.clearing != true, onClick = { clearRequested = true }) {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete), contentDescription = stringResource(R.string.phone_notifications_clear))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete, defaultSize = 28.dp), contentDescription = stringResource(R.string.phone_notifications_clear))
                 }
             }
             MutationVisibility(peer != null, resize = false) {
@@ -722,7 +723,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                         onClick = { if (!removingDevice) removeRequested = true },
                     ))),
                 ) {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), contentDescription = stringResource(R.string.remote_more_options))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), contentDescription = stringResource(R.string.remote_more_options))
                 }
             }
         },
@@ -880,7 +881,7 @@ internal fun PhoneNotificationRow(
                     }
                     if (actions.isNotEmpty()) {
                         OverlayIconDropdownMenu(entry = DropdownEntry(actions), flatAnchor = true) {
-                            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More), contentDescription = stringResource(R.string.phone_inbox_message_actions),
+                            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), contentDescription = stringResource(R.string.phone_inbox_message_actions),
                                 modifier = Modifier.size(28.dp))
                         }
                     }

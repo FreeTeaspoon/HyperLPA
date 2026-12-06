@@ -144,6 +144,7 @@ import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
 import app.hyperlpa.ui.components.formatProfileDisplayName
 import app.hyperlpa.ui.components.inlinePageStateItem
 import app.hyperlpa.ui.components.lazyGroup
+import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.mutationItem
 import app.hyperlpa.ui.components.preferenceExpansionLayer
 import app.hyperlpa.ui.components.redactIdentifier
@@ -960,7 +961,7 @@ fun DownloadProfileScreen(
                 onClick = onScanQr,
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Scan),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Scan, defaultSize = 28.dp),
                     contentDescription = stringResource(R.string.activation_scan_qr),
                 )
             }
@@ -2696,7 +2697,7 @@ fun LogsScreen(
                 },
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.UploadCloud),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.UploadCloud, defaultSize = 28.dp),
                     contentDescription = stringResource(R.string.logs_export_report),
                 )
             }
@@ -2924,7 +2925,7 @@ private fun ProfileHeroMetadataRow(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Alarm),
                     )
                     Text(
                         text = dateText,
