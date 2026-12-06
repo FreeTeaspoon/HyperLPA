@@ -1031,3 +1031,93 @@ index 091c02c3..e4bf17d6 100644
                      pendingOpen = false
                      visibleState.targetState = false
                  }
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
+index 647130ab..89ece80b 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
+@@ -46,23 +46,38 @@ object GlassMotion {
+         visibilityThreshold = TRANSFORM_VISIBILITY_THRESHOLD,
+     )
+ 
++    /** Sub-pixel settle threshold for pixel-space navigation indicator springs. */
++    internal const val NAV_INDICATOR_VISIBILITY_THRESHOLD: Float = 0.5f
++
+     /** Spring for the leading edge of the navigation indicator. The trailing edge uses the slower
+      *   [navIndicatorTrail] spring to stretch the capsule during travel.
+      */
+     @Stable
+-    fun <T> navIndicator(): SpringSpec<T> = springOf(0.7f, 0.4f)
++    fun navIndicator(): SpringSpec<Float> = folmeSpring(
++        damping = 0.7f,
++        response = 0.4f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Spring for the trailing edge of the navigation indicator. */
+     @Stable
+-    fun <T> navIndicatorTrail(): SpringSpec<T> = springOf(0.75f, 0.5f)
++    fun navIndicatorTrail(): SpringSpec<Float> = folmeSpring(
++        damping = 0.75f,
++        response = 0.5f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Critically damped spring for following navigation drag targets. */
+     @Stable
+-    fun <T> navDragFollow(): SpringSpec<T> = springOf(1f, 0.15f)
++    fun navDragFollow(): SpringSpec<Float> = folmeSpring(
++        damping = 1f,
++        response = 0.15f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Selects [navIndicator] for the leading edge and [navIndicatorTrail] for the trailing edge. */
+     @Stable
+-    fun <T> edgeSpring(leading: Boolean): SpringSpec<T> = if (leading) navIndicator() else navIndicatorTrail()
++    fun edgeSpring(leading: Boolean): SpringSpec<Float> = if (leading) navIndicator() else navIndicatorTrail()
+ 
+     /** Spring for the navigation indicator fill entering a press. */
+     @Stable
+diff --git a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
+index cba4eff7..5044e409 100644
+--- a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
++++ b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
+@@ -72,13 +72,13 @@ class GlassNavigationDragTest {
+             val from = if (forward) inset else inset + 3f * slot
+             val to = if (forward) inset + 3f * slot else inset
+             val left = TargetBasedAnimation(
+-                GlassMotion.edgeSpring<Float>(!forward),
++                GlassMotion.edgeSpring(!forward),
+                 Float.VectorConverter,
+                 from,
+                 to,
+             )
+             val right = TargetBasedAnimation(
+-                GlassMotion.edgeSpring<Float>(forward),
++                GlassMotion.edgeSpring(forward),
+                 Float.VectorConverter,
+                 from + chipWidth,
+                 to + chipWidth,
+@@ -142,4 +142,22 @@ class GlassNavigationDragTest {
+         }
+         assertEquals(100f, previous)
+     }
++
++    @Test
++    fun indicatorSpringsUsePixelVisibilityThresholdAndSettlePromptly() {
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicator().visibilityThreshold)
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicatorTrail().visibilityThreshold)
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navDragFollow().visibilityThreshold)
++
++        val trail = TargetBasedAnimation(
++            animationSpec = GlassMotion.navIndicatorTrail(),
++            typeConverter = Float.VectorConverter,
++            initialValue = 0f,
++            targetValue = 723f,
++        )
++        assertTrue(
++            trail.durationNanos < 900_000_000L,
++            "Expected trailing edge to settle well under 900ms, was ${trail.durationNanos / 1_000_000L}ms",
++        )
++    }
+ }

@@ -507,7 +507,7 @@ c41ebb650e8557a79ef65c80339ecb627ab1f522a3f52bed27c2eab526343269  miuix-glass/sr
 cc563b3003552fd3d81b6508995e3225fb4100d5fd2326d420d1a34293977ad8  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassFloatingToolbar.kt
 ca6a3f3c81a5afc477984244c54717cc14bcf2fa2ef4afbb2e1d26c427ad9597  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconButton.kt
 9cd0feec1446fd45be51851269690c08cde695aa25b0180a10bf36c90fe9dd92  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconDropdownMenu.kt
-86f74beb91d7079f7cb1bce591498cf961e4925caa06ca6960c4f5b2ea95216c  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
+decae868416dd003ed07d0af0c1c325298d3bf1612bf52d9452adf742536300f  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
 eb9670e9fc63610a9d096d6d537b20bd70dddfe71db15fce02e71d7faae15c5f  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt
 923a292826ce69a619b99109ec3e4e665be044f772a0886d1cb62e0b0e128b46  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBarLayout.kt
 b4469c8fa1a684beb8db634998b6668e8af49b0e5043ebc720741365f90bfe39  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationIndicator.kt
@@ -533,7 +533,7 @@ b7fa7c2c977b44568861554631b3fb0a0570c312297189be6abf95fc98939e64  miuix-glass/sr
 f17435373fca93653a016b12c10afee9ca8ae3e98d60a9f16882559409877da6  miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/internal/ScrimBackdrop.kt
 057afb393b54ff86ea45df44ec0af5c55047100a38b9363761c599bb10e4b240  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPopupSettleTest.kt
 ed5244168c4968e038cb8b0502406fa7788810cb327a2a90623c26c1a65cdc5d  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPopupTest.kt
-4908b215dec34d788dd0542db46278603733287c7e2d6c23fa0e98c30a0ea255  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
+08582353da35bd767cd99488a81bc66c1e0ccb17ec419e7ae662251d107a88c5  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
 ea04319ef5418fe2cdc77dd736f28c8d1b4ddaf09431c563cca88c92fb670e6d  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassSecondaryPopupTest.kt
 e47c4b70ab3918867d5b0fdc0d564831e5ee32511fab45ae4ee320283a61a0ce  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassSurfaceTest.kt
 add166c2a58c5f708df00f35d739c1a0db431fcfa0624f3aa0f1bc46214fc97b  miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopupTest.kt

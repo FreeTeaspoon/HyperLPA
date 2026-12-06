@@ -1,8 +1,12 @@
 package app.hyperlpa.ui
 
 import android.app.Application
+import android.app.LocaleConfig
+import android.app.LocaleManager
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -84,13 +88,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.time.Instant
+import java.util.Locale
 
 data class HyperLpaUiState(
     val settingsLoaded: Boolean = false,
     val initialDataLoaded: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val lpa: LpaRepositoryState = LpaRepositoryState(),
-    val selectedTab: AppTab = AppTab.PROFILES,
     val searchQuery: String = "",
     val activationCodeDraft: String = "",
     val metadata: Map<String, ProfileMetadata> = emptyMap(),
@@ -235,6 +239,48 @@ class HyperLpaViewModel(
         private set
     private var backAfterOperation = false
     private val popupLockOwners = mutableSetOf<String>()
+    fun refreshAppLanguage(configurationLocales: LocaleList? = null) {
+        if (configurationLocales != null && configurationLocales == lastRefreshedConfigurationLocales) {
+            return
+        }
+        if (configurationLocales != null) {
+            lastRefreshedConfigurationLocales = configurationLocales
+        }
+        appLanguageRefreshJob?.cancel()
+        appLanguageRefreshJob = viewModelScope.launch {
+            appLanguageMutex.withLock {
+                val cachedOptions = cachedLanguageOptions
+                val languageState = withContext(Dispatchers.IO) {
+                    val app = getApplication<Application>()
+                    val options = cachedOptions ?: loadAppLanguageOptions(app)
+                    val current = app.getSystemService(LocaleManager::class.java)?.applicationLocales?.get(0)
+                    AppLanguageState(options, resolveSelectedLanguageIndex(options, current))
+                }
+                cachedLanguageOptions = languageState.options
+                _appLanguageState.value = languageState
+            }
+        }
+    }
+
+    fun selectAppLanguage(index: Int) {
+        viewModelScope.launch {
+            appLanguageMutex.withLock {
+                val current = _appLanguageState.value
+                val targetLocale = current.options.getOrNull(index)?.locale
+                val locales = targetLocale?.let { LocaleList(it) } ?: LocaleList.getEmptyLocaleList()
+                val applied = withContext(Dispatchers.IO) {
+                    val localeManager = getApplication<Application>().getSystemService(LocaleManager::class.java)
+                        ?: return@withContext false
+                    localeManager.applicationLocales = locales
+                    true
+                }
+                if (applied) {
+                    _appLanguageState.value = current.copy(selectedIndex = if (targetLocale != null) index else -1)
+                }
+            }
+        }
+    }
+
     fun updateOperationPopupLock(locked: Boolean, owner: String = "lpa") {
         if (locked) popupLockOwners.add(owner) else popupLockOwners.remove(owner)
         operationPopupLocked = popupLockOwners.isNotEmpty()
@@ -250,7 +296,8 @@ class HyperLpaViewModel(
     var profileRefreshPending by mutableStateOf(false)
         private set
     private var startRouteResolved = false
-    private val selectedTab = MutableStateFlow(AppTab.PROFILES)
+    private val _selectedTab = MutableStateFlow(AppTab.PROFILES)
+    val selectedTab = _selectedTab.asStateFlow()
     private val searchQuery = MutableStateFlow("")
     private var readerConnectionJob: Job? = null
     private val activationCodeDraft = MutableStateFlow("")
@@ -277,6 +324,12 @@ class HyperLpaViewModel(
     val backupOperationInProgress = _backupOperationInProgress.asStateFlow()
     private val _backupOperationKind = MutableStateFlow<BackupOperationKind?>(null)
     val backupOperationKind = _backupOperationKind.asStateFlow()
+    private val _appLanguageState = MutableStateFlow(AppLanguageState())
+    val appLanguageState = _appLanguageState.asStateFlow()
+    private val appLanguageMutex = Mutex()
+    private var appLanguageRefreshJob: Job? = null
+    private var lastRefreshedConfigurationLocales: LocaleList? = null
+    private var cachedLanguageOptions: List<AppLanguageOption>? = null
     val batchDownloadState = provisioningCoordinator.batchState
     val singleDownloadActive = provisioningCoordinator.singleDownloadActive
     private var simStateRefreshJob: Job? = null
@@ -292,7 +345,6 @@ class HyperLpaViewModel(
     val state = combine(
         settingsStore.settings,
         repository.state,
-        selectedTab,
         searchQuery,
         activationCodeDraft,
         metadataStore.metadata,
@@ -309,13 +361,13 @@ class HyperLpaViewModel(
     ) { values ->
         val settings = values[0] as AppSettings
         val lpa = values[1] as LpaRepositoryState
-        val remote = (values[15] as DeviceSnapshot?).takeIf {
+        val remote = (values[14] as DeviceSnapshot?).takeIf {
             lpa.selectedReader?.deviceId != null && it?.lpa?.selectedReaderId == lpa.selectedReaderId
         }
-        val metadata = remote?.metadata ?: values[5] as Map<String, ProfileMetadata>
-        val refreshToken = values[7] as Int
-        val previewCloudData = values[9] as DownloadPreviewCloudData
-        val requestedSwitch = values[14] as ProfileSwitchRequest?
+        val metadata = remote?.metadata ?: values[4] as Map<String, ProfileMetadata>
+        val refreshToken = values[6] as Int
+        val previewCloudData = values[8] as DownloadPreviewCloudData
+        val requestedSwitch = values[13] as ProfileSwitchRequest?
         val expectedCloudInput = CloudInputs(
             loadOperatorIcons = settings.loadOperatorIcons,
             estimateProfileSize = settings.estimateProfileSize,
@@ -327,7 +379,7 @@ class HyperLpaViewModel(
         val expectedEnrichmentKey = expectedCloudInput.enrichmentKey
         // A card shown again, as after a reader switch, uses its cached cloud data in the same
         // update as its profiles, so its operator icons never arrive a frame after the list.
-        val cloudData = (values[8] as CloudProfileData).let { current ->
+        val cloudData = (values[7] as CloudProfileData).let { current ->
             val sourceKey = expectedEnrichmentKey.copy(refreshToken = 0)
             current.takeIf { it.input?.enrichmentKey == expectedEnrichmentKey }
                 ?: cachedCloudProfileData(sourceKey)
@@ -340,20 +392,19 @@ class HyperLpaViewModel(
             initialDataLoaded = true,
             settings = settings,
             lpa = lpa,
-            selectedTab = values[2] as AppTab,
-            searchQuery = values[3] as String,
-            activationCodeDraft = values[4] as String,
+            searchQuery = values[2] as String,
+            activationCodeDraft = values[3] as String,
             metadata = metadata,
-            providerIcons = remote?.providerIcons ?: values[6] as Map<String, String>,
+            providerIcons = remote?.providerIcons ?: values[5] as Map<String, String>,
             operatorIcons = cloudData.operatorIcons,
             profileSizePredictions = cloudData.profileSizePredictions,
             downloadPreviewIcon = previewCloudData.operatorIcon,
             estimatedDownloadBytes = previewCloudData.estimatedBytes,
             downloadPreviewEnrichmentLoading = previewCloudData.loading,
-            showCancelDownloadConfirmation = values[10] as Boolean,
-            notificationHistory = remote?.history ?: values[11] as List<NotificationHistoryEntry>,
-            pendingProfileDisableConfirmation = values[12] as String?,
-            euiccNames = remote?.euiccNames ?: values[13] as Map<String, String>,
+            showCancelDownloadConfirmation = values[9] as Boolean,
+            notificationHistory = remote?.history ?: values[10] as List<NotificationHistoryEntry>,
+            pendingProfileDisableConfirmation = values[11] as String?,
+            euiccNames = remote?.euiccNames ?: values[12] as Map<String, String>,
             requestedProfileSwitchIccid = requestedSwitch?.iccid,
             requestedProfileSwitchEnabled = requestedSwitch?.enabled ?: false,
             profileEnrichmentReady = lpa.profiles.isEmpty() ||
@@ -371,6 +422,7 @@ class HyperLpaViewModel(
     )
 
     init {
+        refreshAppLanguage(getApplication<Application>().resources.configuration.locales)
         viewModelScope.launch {
             settingsStore.settings.collect { settings ->
                 repository.updateSettings(settings)
@@ -625,16 +677,18 @@ class HyperLpaViewModel(
     fun openPhoneInbox(deviceId: String, entryId: String) {
         backStack.clear()
         backStack.add(AppRoute.Shell)
-        selectedTab.value = AppTab.NOTIFICATIONS
+        _selectedTab.value = AppTab.NOTIFICATIONS
         phoneInboxTarget.value = app.hyperlpa.ui.screens.PhoneInboxTarget(deviceId, entryId)
     }
 
     fun selectTab(tab: AppTab) {
-        selectedTab.value = tab
+        _selectedTab.value = tab
     }
 
+    internal fun selectedTabSnapshot(): AppTab = _selectedTab.value
+
     fun navigationSnapshot(): NavigationSnapshot = NavigationSnapshot(
-        selectedTab = selectedTab.value.name,
+        selectedTab = selectedTabSnapshot().name,
         route = backStack.lastOrNull().toPersistedRoute(),
         routes = backStack.mapNotNull { it.toPersistedRoute() },
     )
@@ -654,7 +708,7 @@ class HyperLpaViewModel(
     }
 
     fun restoreNavigation(snapshot: NavigationSnapshot) {
-        selectedTab.value = AppTab.entries.firstOrNull { it.name == snapshot.selectedTab }
+        _selectedTab.value = AppTab.entries.firstOrNull { it.name == snapshot.selectedTab }
             ?: AppTab.PROFILES
         val routes = snapshot.routes.mapNotNull { it.toAppRoute() }
         val restoredRoute = snapshot.route.toAppRoute()
@@ -910,7 +964,7 @@ class HyperLpaViewModel(
     private fun popProfileDownloadResult() {
         showCancelDownloadConfirmation.value = false
         activationCodeDraft.value = ""
-        selectedTab.value = AppTab.PROFILES
+        _selectedTab.value = AppTab.PROFILES
         repository.clearProfileDownloadResult()
         downloadPreviewCloudData.value = DownloadPreviewCloudData()
         backStack.removeAt(backStack.lastIndex)
@@ -1954,3 +2008,38 @@ private const val MaxCloudProfileSnapshots = 8
 private const val MaxSearchQueryCharacters = 256
 
 enum class BackupOperationKind { CREATE, RESTORE, RESET }
+
+data class AppLanguageOption(
+    val locale: Locale,
+    val displayName: String,
+)
+
+data class AppLanguageState(
+    val options: List<AppLanguageOption> = emptyList(),
+    val selectedIndex: Int = -1,
+)
+
+internal fun loadAppLanguageOptions(context: Context): List<AppLanguageOption> {
+    val supported = LocaleConfig(context).supportedLocales ?: LocaleList.getEmptyLocaleList()
+    return List(supported.size()) { index ->
+        val locale = supported[index]
+        AppLanguageOption(
+            locale = locale,
+            displayName = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) },
+        )
+    }
+}
+
+internal fun resolveSelectedLanguageIndex(
+    options: List<AppLanguageOption>,
+    currentLocale: Locale?,
+    matchesLanguageAndScript: (Locale, Locale) -> Boolean = LocaleList::matchesLanguageAndScript,
+): Int {
+    if (currentLocale == null) return -1
+    val exactMatch = options.indexOfFirst { it.locale == currentLocale }
+    return if (exactMatch >= 0) {
+        exactMatch
+    } else {
+        options.indexOfFirst { matchesLanguageAndScript(currentLocale, it.locale) }
+    }
+}

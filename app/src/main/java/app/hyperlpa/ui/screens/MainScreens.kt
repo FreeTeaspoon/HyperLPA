@@ -1,9 +1,6 @@
 package app.hyperlpa.ui.screens
 
-import android.app.LocaleConfig
-import android.app.LocaleManager
 import android.os.Build
-import android.os.LocaleList
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -57,8 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -86,6 +81,7 @@ import app.hyperlpa.domain.model.ReaderInfo
 import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.domain.model.takeUnicodeCodePoints
 import app.hyperlpa.reminders.formatReminderDate
+import app.hyperlpa.ui.AppLanguageState
 import app.hyperlpa.ui.BluetoothReaderAvailability
 import app.hyperlpa.ui.BluetoothReaderUiState
 import app.hyperlpa.ui.HyperLpaUiState
@@ -2051,6 +2047,8 @@ private fun Instant.formatReminderDateTime(): String = DateTimeFormatter
 @Composable
 fun SettingsScreen(
     state: HyperLpaUiState,
+    languageState: AppLanguageState,
+    onSelectLanguage: (Int) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
@@ -2066,7 +2064,10 @@ fun SettingsScreen(
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.settings_personalisation)) }
         item {
             GroupedCard {
-                LanguagePreference()
+                LanguagePreference(
+                    languageState = languageState,
+                    onSelectLanguage = onSelectLanguage,
+                )
                 ArrowPreference(
                     title = stringResource(R.string.settings_appearance_theme),
                     summary = stringResource(R.string.settings_appearance_theme_summary),
@@ -2138,30 +2139,24 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun LanguagePreference() {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val localeManager = remember(context) { context.getSystemService(LocaleManager::class.java) }
-    val languages = remember(context) {
-        val supported = LocaleConfig(context).supportedLocales ?: LocaleList.getEmptyLocaleList()
-        List(supported.size()) { supported[it] }
+private fun LanguagePreference(
+    languageState: AppLanguageState,
+    onSelectLanguage: (Int) -> Unit,
+) {
+    val systemLabel = stringResource(R.string.settings_language_system)
+    val items = remember(systemLabel, languageState.options) {
+        buildList(languageState.options.size + 1) {
+            add(systemLabel)
+            languageState.options.forEach { add(it.displayName) }
+        }
     }
-    val current = remember(localeManager, configuration) { localeManager.applicationLocales[0] }
-    val selected = current?.let { locale ->
-        val exactMatch = languages.indexOf(locale)
-        if (exactMatch >= 0) exactMatch else languages.indexOfFirst { LocaleList.matchesLanguageAndScript(locale, it) }
-    } ?: -1
 
     OverlayDropdownPreference(
         title = stringResource(R.string.settings_language),
-        items = listOf(stringResource(R.string.settings_language_system)) + languages.map { locale ->
-            locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
-        },
-        selectedIndex = selected + 1,
-        enabled = languages.isNotEmpty(),
-        onSelectedIndexChange = { index ->
-            localeManager.applicationLocales = if (index == 0) LocaleList.getEmptyLocaleList() else LocaleList(languages[index - 1])
-        },
+        items = items,
+        selectedIndex = languageState.selectedIndex + 1,
+        enabled = languageState.options.isNotEmpty(),
+        onSelectedIndexChange = { index -> onSelectLanguage(index - 1) },
     )
 }
 

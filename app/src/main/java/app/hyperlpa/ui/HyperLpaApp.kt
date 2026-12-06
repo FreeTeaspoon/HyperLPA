@@ -34,8 +34,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -760,36 +762,34 @@ private fun MainShell(
             })
         }
     }
-    val inboxOpen = state.selectedTab == AppTab.NOTIFICATIONS && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell
-    LaunchedEffect(inboxOpen, inbox) {
-        if (inboxOpen && arrivalCount > 0) viewModel.remoteDevices.acknowledgePhoneInboxArrivals()
-    }
     val tabs = AppTab.entries
-    val pagerState = rememberPagerState(initialPage = state.selectedTab.ordinal) { tabs.size }
+    // Seed the pager from restored navigation. SyncSelectedTabEffect handles later changes.
+    val initialTab = remember(viewModel) { viewModel.selectedTabSnapshot() }
+    val pagerState = rememberPagerState(initialPage = initialTab.ordinal) { tabs.size }
     val mainPagerState = rememberMainPagerState(pagerState, rootTabBack)
-    val selectedTab by rememberUpdatedState(state.selectedTab)
     val scrollBehaviors = tabs.map { MiuixScrollBehavior() }
+    val navTransition = LocalNavTransitionScope.current
+    val maxBeyondViewportPages = (tabs.size - 1).coerceAtLeast(1)
+    var beyondViewportPageCount by remember { mutableIntStateOf(1) }
+    LaunchedEffect(navTransition, maxBeyondViewportPages) {
+        if (beyondViewportPageCount >= maxBeyondViewportPages) return@LaunchedEffect
+        snapshotFlow { !navTransition.isRunning && navTransition.relativeDepth == 0f }.first { it }
+        withFrameNanos { }
+        beyondViewportPageCount = maxBeyondViewportPages
+    }
 
     rootTabBack.onBack = remember(mainPagerState) {
         { mainPagerState.animateToPage(AppTab.PROFILES.ordinal) }
     }
 
     LaunchedEffect(pagerState.currentPage) { mainPagerState.syncPage() }
-    LaunchedEffect(state.selectedTab) {
-        mainPagerState.animateToPage(state.selectedTab.ordinal)
-    }
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to mainPagerState.navigating }
-            .distinctUntilChanged()
-            .collect { (page, navigating) ->
-                // Cancelling one programmatic scroll can briefly settle its intermediate page.
-                // Wait for the latest request to finish before publishing a page to the model,
-                // otherwise that stale result can cancel the newer tab animation.
-                if (navigating) return@collect
-                val tab = tabs[page]
-                if (tab != selectedTab) viewModel.selectTab(tab)
-            }
-    }
+    SyncSelectedTabEffect(
+        viewModel = viewModel,
+        pagerState = pagerState,
+        mainPagerState = mainPagerState,
+        inboxKey = inbox,
+        arrivalCount = arrivalCount,
+    )
 
     val navigationItems = listOf(
         NavigationItem(stringResource(app.hyperlpa.R.string.nav_profiles), remember { MiuixIcons.Symbol.BankCards.toImageVector() }),
@@ -805,6 +805,7 @@ private fun MainShell(
         MainTabPager(
             state = pagerState,
             modifier = modifier,
+            beyondViewportPageCount = beyondViewportPageCount,
         ) { page ->
             val tab = tabs[page]
             MainTabPage(
@@ -875,6 +876,38 @@ private fun MainShell(
 }
 
 @Composable
+private fun SyncSelectedTabEffect(
+    viewModel: HyperLpaViewModel,
+    pagerState: PagerState,
+    mainPagerState: MainPagerState,
+    inboxKey: Any,
+    arrivalCount: Int,
+) {
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val currentSelectedTab by rememberUpdatedState(selectedTab)
+    val tabs = AppTab.entries
+    val inboxOpen = selectedTab == AppTab.NOTIFICATIONS && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell
+    LaunchedEffect(inboxOpen, inboxKey) {
+        if (inboxOpen && arrivalCount > 0) viewModel.remoteDevices.acknowledgePhoneInboxArrivals()
+    }
+    LaunchedEffect(selectedTab) {
+        mainPagerState.animateToPage(selectedTab.ordinal)
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage to mainPagerState.navigating }
+            .distinctUntilChanged()
+            .collect { (page, navigating) ->
+                // Cancelling one programmatic scroll can briefly settle its intermediate page.
+                // Wait for the latest request to finish before publishing a page to the model,
+                // otherwise that stale result can cancel the newer tab animation.
+                if (navigating) return@collect
+                val tab = tabs[page]
+                if (tab != currentSelectedTab) viewModel.selectTab(tab)
+            }
+    }
+}
+
+@Composable
 private fun MainTabPage(
     tab: AppTab,
     state: HyperLpaUiState,
@@ -884,12 +917,6 @@ private fun MainTabPage(
     bluetoothReaderState: BluetoothReaderUiState,
     onResolveReaderAccess: () -> Unit,
 ) {
-    val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
-    val remoteState by viewModel.remoteDevices.ui.collectAsStateWithLifecycle()
-    val notificationViews by viewModel.remoteDevices.phoneNotificationViews.collectAsStateWithLifecycle()
-    val inboxRefreshing by viewModel.remoteDevices.inboxRefreshing.collectAsStateWithLifecycle()
-    val inboxRefreshFailure by viewModel.remoteDevices.inboxRefreshFailure.collectAsStateWithLifecycle()
-    val inboxTarget by viewModel.phoneInboxTarget.collectAsStateWithLifecycle()
     val profilesLoading = tab == AppTab.PROFILES && state.isProfilesLoading
     val backdrop = rememberAppBackdrop(captureContent = !profilesLoading)
     val listState = rememberLazyListState()
@@ -968,20 +995,28 @@ private fun MainTabPage(
                     refreshPending = viewModel.profileRefreshPending,
                     onRefresh = viewModel::refreshProfiles,
                 )
-                AppTab.NOTIFICATIONS -> app.hyperlpa.ui.screens.PhoneNotificationInboxScreen(
-                    listState = listState,
-                    inbox = inbox, devices = remoteState, views = notificationViews, refreshing = inboxRefreshing,
-                    refreshFailure = inboxRefreshFailure,
-                    modifier = modifier, contentPadding = contentPadding, scrollBehavior = scrollBehavior,
-                    pendingEuiccCount = state.lpa.notifications.size,
-                    target = inboxTarget,
-                    onTargetConsumed = { viewModel.phoneInboxTarget.value = null },
-                    onArchive = { id, entry, archived -> viewModel.remoteDevices.archivePhoneInboxEntry(id, entry, archived) },
-                    onDelete = { id, entry -> viewModel.remoteDevices.deletePhoneInboxEntry(id, entry) },
-                    onRefresh = { deviceId -> viewModel.remoteDevices.refreshPhoneInbox(deviceId) },
-                    onOpenDevices = { viewModel.navigate(AppRoute.RemoteDevices, AppRoute.Shell) },
-                    onOpenPendingEuicc = { viewModel.navigate(AppRoute.PendingEuiccNotifications, AppRoute.Shell) },
-                )
+                AppTab.NOTIFICATIONS -> {
+                    val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
+                    val remoteState by viewModel.remoteDevices.ui.collectAsStateWithLifecycle()
+                    val notificationViews by viewModel.remoteDevices.phoneNotificationViews.collectAsStateWithLifecycle()
+                    val inboxRefreshing by viewModel.remoteDevices.inboxRefreshing.collectAsStateWithLifecycle()
+                    val inboxRefreshFailure by viewModel.remoteDevices.inboxRefreshFailure.collectAsStateWithLifecycle()
+                    val inboxTarget by viewModel.phoneInboxTarget.collectAsStateWithLifecycle()
+                    app.hyperlpa.ui.screens.PhoneNotificationInboxScreen(
+                        listState = listState,
+                        inbox = inbox, devices = remoteState, views = notificationViews, refreshing = inboxRefreshing,
+                        refreshFailure = inboxRefreshFailure,
+                        modifier = modifier, contentPadding = contentPadding, scrollBehavior = scrollBehavior,
+                        pendingEuiccCount = state.lpa.notifications.size,
+                        target = inboxTarget,
+                        onTargetConsumed = { viewModel.phoneInboxTarget.value = null },
+                        onArchive = { id, entry, archived -> viewModel.remoteDevices.archivePhoneInboxEntry(id, entry, archived) },
+                        onDelete = { id, entry -> viewModel.remoteDevices.deletePhoneInboxEntry(id, entry) },
+                        onRefresh = { deviceId -> viewModel.remoteDevices.refreshPhoneInbox(deviceId) },
+                        onOpenDevices = { viewModel.navigate(AppRoute.RemoteDevices, AppRoute.Shell) },
+                        onOpenPendingEuicc = { viewModel.navigate(AppRoute.PendingEuiccNotifications, AppRoute.Shell) },
+                    )
+                }
                 AppTab.TOOLS -> ToolsScreen(
                     listState = listState,
                     state = state,
@@ -990,14 +1025,23 @@ private fun MainTabPage(
                     scrollBehavior = scrollBehavior,
                     onNavigate = { viewModel.navigate(it, AppRoute.Shell) },
                 )
-                AppTab.SETTINGS -> SettingsScreen(
-                    listState = listState,
-                    state = state,
-                    modifier = modifier,
-                    contentPadding = contentPadding,
-                    scrollBehavior = scrollBehavior,
-                    onNavigate = { viewModel.navigate(it, AppRoute.Shell) },
-                )
+                AppTab.SETTINGS -> {
+                    val languageState by viewModel.appLanguageState.collectAsStateWithLifecycle()
+                    val configurationLocales = LocalConfiguration.current.locales
+                    LaunchedEffect(configurationLocales) {
+                        viewModel.refreshAppLanguage(configurationLocales)
+                    }
+                    SettingsScreen(
+                        listState = listState,
+                        state = state,
+                        languageState = languageState,
+                        onSelectLanguage = viewModel::selectAppLanguage,
+                        modifier = modifier,
+                        contentPadding = contentPadding,
+                        scrollBehavior = scrollBehavior,
+                        onNavigate = { viewModel.navigate(it, AppRoute.Shell) },
+                    )
+                }
             }
         }
     }
@@ -1110,6 +1154,7 @@ private fun OperationProgressDialog(operation: LpaOperation, onLockChange: (Bool
 internal fun MainTabPager(
     state: PagerState,
     modifier: Modifier = Modifier,
+    beyondViewportPageCount: Int = (state.pageCount - 1).coerceAtLeast(1),
     pageContent: @Composable PagerScope.(Int) -> Unit,
 ) {
     val flingBehavior = PagerDefaults.flingBehavior(
@@ -1126,7 +1171,7 @@ internal fun MainTabPager(
         userScrollEnabled = false,
         flingBehavior = flingBehavior,
         pageNestedScrollConnection = PagerGestureNestedScrollConnection,
-        beyondViewportPageCount = 1,
+        beyondViewportPageCount = beyondViewportPageCount,
         overscrollEffect = null,
         pageContent = pageContent,
     )
