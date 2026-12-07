@@ -354,19 +354,21 @@ internal class RemoteDevices(
         }
     }
 
-    fun refreshPhoneNotifications(id: String, userInitiated: Boolean = false) {
-        synchronized(phoneRequestLock) { phoneRequests.select(id) }
-        requestPhoneNotifications(id, clear = false, userInitiated = userInitiated)
+    fun refreshPhoneNotifications(id: String, userInitiated: Boolean = false, retry: Boolean = false) {
+        synchronized(phoneRequestLock) {
+            phoneRequests.select(id)
+            requestPhoneNotifications(id, userInitiated = userInitiated, retry = retry)
+        }
     }
 
     private fun canReceiveNotifications(device: PairedDevice): Boolean =
         device.canHostPhoneNotifications()
 
     private fun requestPhoneNotifications(id: String, clear: Boolean = false, userInitiated: Boolean = false,
-        changed: Boolean = false): Unit = synchronized(phoneRequestLock) {
+        changed: Boolean = false, retry: Boolean = false): Unit = synchronized(phoneRequestLock) {
         val device = peer(id)?.takeIf(::canReceiveNotifications) ?: return@synchronized
         phoneRequests.seed(id, config.phoneInbox[id] ?: PhoneInboxDevice())
-        if (!connected && !clear && !userInitiated) return@synchronized
+        if (!connected && !clear && !userInitiated && !retry) return@synchronized
         val requestId = phoneRequests.begin(id, clear, userInitiated, select = false)
         if (requestId == null) {
             if (changed) phoneChangesPending += id

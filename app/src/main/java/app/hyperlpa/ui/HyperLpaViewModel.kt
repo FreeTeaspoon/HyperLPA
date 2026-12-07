@@ -295,6 +295,8 @@ class HyperLpaViewModel(
     // which the repository cannot guarantee once the refresh waits for a lock or a paired device.
     var profileRefreshPending by mutableStateOf(false)
         private set
+    var profileRetryPending by mutableStateOf(false)
+        private set
     private var startRouteResolved = false
     private val _selectedTab = MutableStateFlow(AppTab.PROFILES)
     val selectedTab = _selectedTab.asStateFlow()
@@ -876,10 +878,24 @@ class HyperLpaViewModel(
         }
     }
     fun disconnectReader() = launch { repository.disconnectSession() }
-    fun refreshProfiles() {
-        profileRefreshPending = true
-        readerAction(onRejected = { profileRefreshPending = false }) {
-            try { repository.refresh() } finally { profileRefreshPending = false }
+    fun refreshProfiles() = requestProfileRefresh(fromPull = true)
+
+    fun retryProfiles() = requestProfileRefresh(fromPull = false)
+
+    private fun requestProfileRefresh(fromPull: Boolean) {
+        if (profileRefreshPending || profileRetryPending) return
+        profileRefreshPending = fromPull
+        profileRetryPending = !fromPull
+        val clearPending = {
+            profileRefreshPending = false
+            profileRetryPending = false
+        }
+        readerAction(onRejected = clearPending) {
+            try {
+                repository.refresh()
+            } finally {
+                clearPending()
+            }
         }
     }
     fun setProfileEnabled(iccid: String, enabled: Boolean) {

@@ -117,6 +117,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -295,7 +296,7 @@ fun AppearanceSettingsScreen(
             }
         }
         LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
-        TextField(
+        GlassTextField(
             state = densityTextState,
             inputTransformation = DensityDigitsOnlyTransformation.maxLength(3),
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -501,6 +502,7 @@ fun ReaderSettingsScreen(
         title = stringResource(R.string.reader_settings_title),
         refreshEnabled = state.lpa.initialized && state.lpa.operation is app.hyperlpa.domain.model.LpaOperation.Idle,
         onBack = onBack,
+        packStaticContent = false,
         isRefreshing = refreshing,
         onRefresh = {
             if (!refreshing) {
@@ -1385,13 +1387,13 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             summary = stringResource(R.string.backup_protect_summary) + "\n" +
                 stringResource(R.string.backup_keep_secure_summary),
             fields = {
-                TextField(value = backupPassword, onValueChange = { backupPassword = it.take(128) },
+                GlassTextField(value = backupPassword, onValueChange = { backupPassword = it.take(128) },
                     label = stringResource(R.string.backup_password), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
-                TextField(value = confirmation, onValueChange = { confirmation = it.take(128) },
+                GlassTextField(value = confirmation, onValueChange = { confirmation = it.take(128) },
                     label = stringResource(R.string.backup_confirm_password), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -1426,7 +1428,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
         BackupDialogContent(
             summary = stringResource(R.string.backup_restore_dialog_summary),
             fields = {
-                TextField(value = restorePassword, onValueChange = { restorePassword = it.take(128); restoreError = false },
+                GlassTextField(value = restorePassword, onValueChange = { restorePassword = it.take(128); restoreError = false },
                     label = stringResource(R.string.backup_password), useLabelAsPlaceholder = true, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -1608,7 +1610,7 @@ private fun TextEditorDialog(
             }
         }
         Column {
-            TextField(value = field, onValueChange = { field = it; onValueChange(it.text) },
+            GlassTextField(value = field, onValueChange = { field = it; onValueChange(it.text) },
                 label = stringResource(R.string.reader_addresses_label), useLabelAsPlaceholder = true,
                 minLines = 4, maxLines = 8,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),

@@ -180,7 +180,9 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
@@ -645,31 +647,33 @@ fun ProfileDetailsScreen(
         onDismissRequest = { showReminder = false },
     ) { padding ->
         Column(Modifier.verticalScroll(reminderScroll).padding(padding)) {
-            SheetOption(
-                stringResource(R.string.reminder_week),
-                reminderToday.plusDays(7).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
-            ) {
-                setReminder(reminderToday.plusDays(7).toReminderInstant(reminderZone))
-            }
-            SheetOption(
-                stringResource(R.string.reminder_month),
-                reminderToday.plusDays(30).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
-            ) {
-                setReminder(reminderToday.plusDays(30).toReminderInstant(reminderZone))
-            }
-            SheetOption(
-                stringResource(R.string.reminder_choose_date),
-            ) {
-                if (showReminder) {
-                    showReminder = false
-                    showCustomReminderDatePicker = true
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SheetOption(
+                    stringResource(R.string.reminder_week),
+                    reminderToday.plusDays(7).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
+                ) {
+                    setReminder(reminderToday.plusDays(7).toReminderInstant(reminderZone))
                 }
-            }
-            profile?.reminderAt?.let { saved ->
-                SheetOption(stringResource(R.string.reminder_clear), saved.formatReminderDate(), destructive = true) {
+                SheetOption(
+                    stringResource(R.string.reminder_month),
+                    reminderToday.plusDays(30).toReminderInstant(reminderZone).formatReminderDate(reminderZone),
+                ) {
+                    setReminder(reminderToday.plusDays(30).toReminderInstant(reminderZone))
+                }
+                SheetOption(
+                    stringResource(R.string.reminder_choose_date),
+                ) {
                     if (showReminder) {
                         showReminder = false
-                        showClearReminder = true
+                        showCustomReminderDatePicker = true
+                    }
+                }
+                profile?.reminderAt?.let { saved ->
+                    SheetOption(stringResource(R.string.reminder_clear), saved.formatReminderDate(), destructive = true) {
+                        if (showReminder) {
+                            showReminder = false
+                            showClearReminder = true
+                        }
                     }
                 }
             }
@@ -1718,7 +1722,11 @@ fun BatchDownloadScreen(
         else -> null
     }
 
-    DetailLazyScaffold(title = stringResource(R.string.batch_download_title), onBack = onBack) { _ ->
+    DetailLazyScaffold(
+        title = stringResource(R.string.batch_download_title),
+        onBack = onBack,
+        packStaticContent = false,
+    ) { _ ->
         item {
             TextField(
                 value = values,
@@ -2102,15 +2110,21 @@ fun EuiccDetailsScreen(
                 item("discovered-profiles-heading", contentType = PageStart.Heading) {
                     discovered.Heading { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
                 }
-                lazyGroup(discovered.entries, key = { it }, contentType = "discovered-profile",
-                    rowModifier = { Modifier }, wrapRow = { address, content -> discovered.Row(address, content = content) },
-                ) { address ->
-                    ArrowPreference(
-                        title = address,
-                        summary = stringResource(R.string.euicc_open_discovered_summary),
-                        enabled = address in discoveredSmdpAddresses,
-                        onClick = { onUseDiscoveredAddress(address) },
-                    )
+                item("discovered-profiles") {
+                    GroupedCard {
+                        discovered.entries.forEach { address ->
+                            androidx.compose.runtime.key(address) {
+                                discovered.Row(address) {
+                                    ArrowPreference(
+                                        title = address,
+                                        summary = stringResource(R.string.euicc_open_discovered_summary),
+                                        enabled = address in discoveredSmdpAddresses,
+                                        onClick = { onUseDiscoveredAddress(address) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.profile_advanced_section)) }
@@ -2552,6 +2566,7 @@ fun ScheduledRemindersScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.reminders_scheduled_title),
         onBack = onBack,
+        packStaticContent = false,
         pageState = when {
             initializing && scheduled.isEmpty() -> PageStateKind.LOADING
             scheduled.isEmpty() -> PageStateKind.EMPTY
@@ -3033,7 +3048,7 @@ internal fun ProfileTagsSheet(
         startAction = {
             PlainIconButton(onClick = onCancel) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_sheet_close),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.common_cancel),
                     tint = MiuixTheme.colorScheme.onSurface,
                 )
@@ -3042,7 +3057,7 @@ internal fun ProfileTagsSheet(
         endAction = {
             PlainIconButton(onClick = { if (show) onSave(tags) }) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_sheet_confirm),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.common_save),
                     tint = MiuixTheme.colorScheme.onSurface,
                 )
@@ -3050,23 +3065,25 @@ internal fun ProfileTagsSheet(
         },
     ) { padding ->
         Column(Modifier.verticalScroll(scroll).padding(padding)) {
-            options.forEach { tag ->
-                val checked = tags.any { it.equals(tag, ignoreCase = true) }
-                CheckboxPreference(
-                    title = tag,
-                    checked = checked,
-                    checkboxLocation = CheckboxLocation.End,
-                    enabled = checked || tags.size < MaxProfileTags,
-                    onCheckedChange = { add ->
-                        tags = if (add) tags + tag else tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
-                    },
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                options.forEach { tag ->
+                    val checked = tags.any { it.equals(tag, ignoreCase = true) }
+                    CheckboxPreference(
+                        title = tag,
+                        checked = checked,
+                        checkboxLocation = CheckboxLocation.End,
+                        enabled = checked || tags.size < MaxProfileTags,
+                        onCheckedChange = { add ->
+                            tags = if (add) tags + tag else tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
+                        },
+                    )
+                }
+                ArrowPreference(
+                    title = stringResource(R.string.tags_add),
+                    enabled = tags.size < MaxProfileTags,
+                    onClick = { if (show) showAddTag = true },
                 )
             }
-            ArrowPreference(
-                title = stringResource(R.string.tags_add),
-                enabled = tags.size < MaxProfileTags,
-                onClick = { if (show) showAddTag = true },
-            )
             BottomSheetFooterSpacer()
         }
     }
@@ -3116,7 +3133,7 @@ private fun LogCard(entry: ActivityLogEntry) {
     GroupedCard {
         BasicComponent(
             title = entry.tag.ifBlank { stringResource(R.string.app_name) },
-            summary = "${entry.message}\n${stringResource(entry.level.labelResource())} · ${entry.timestamp.formatDateTime()}",
+            summary = "${entry.message}\n${stringResource(entry.level.labelResource())}, ${entry.timestamp.formatDateTime()}",
             startAction = { app.hyperlpa.ui.components.AppIcon(
                 packageName = app.hyperlpa.BuildConfig.APPLICATION_ID, label = stringResource(R.string.app_name),
                 modifier = Modifier.padding(end = 12.dp),

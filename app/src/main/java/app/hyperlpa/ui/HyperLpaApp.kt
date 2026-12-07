@@ -63,7 +63,6 @@ import app.hyperlpa.ui.components.Os4BackIcon
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
-import app.hyperlpa.ui.components.appBackdropBlur
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import app.hyperlpa.ui.navigation.AppRoute
 import app.hyperlpa.ui.navigation.AppTab
@@ -128,7 +127,6 @@ import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
-import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
@@ -519,11 +517,14 @@ fun HyperLpaApp(
                                 }
                             })
                     }) { padding ->
-                    NotificationsScreen(state = currentState.value, listState = listState,
-                        modifier = Modifier.fillMaxSize().horizontalCutoutPadding().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
-                        contentPadding = padding, scrollBehavior = scroll,
-                        onProcess = viewModel::processNotification, onDelete = viewModel::deleteNotification,
-                        refreshPending = viewModel.profileRefreshPending, onRefresh = viewModel::refreshProfiles)
+                    Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
+                        NotificationsScreen(state = currentState.value, listState = listState,
+                            modifier = Modifier.fillMaxSize().horizontalCutoutPadding(),
+                            contentPadding = padding, scrollBehavior = scroll,
+                            onProcess = viewModel::processNotification, onDelete = viewModel::deleteNotification,
+                            refreshPending = viewModel.profileRefreshPending, onRefresh = viewModel::refreshProfiles,
+                            retryPending = viewModel.profileRetryPending, onRetry = viewModel::retryProfiles)
+                    }
                 }
             }
             entry<AppRoute.PhoneNotificationSettings>(swipeDismiss = swipeBackDirection) {
@@ -754,12 +755,15 @@ private fun MainShell(
 ) {
     val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
     val arrivalCount = remember(inbox) { inbox.values.sumOf { history -> history.entries.count(history::isNew) } }
+    val currentArrivalCount = rememberUpdatedState(arrivalCount)
     val arrivalDescription = stringResource(app.hyperlpa.R.string.phone_inbox_new_arrivals)
-    val inboxBadge: @Composable () -> Unit = {
-        MutationVisibility(arrivalCount > 0, resize = false) {
-            Badge(modifier = Modifier.semantics {
-                contentDescription = arrivalDescription
-            })
+    val inboxBadge: @Composable () -> Unit = remember(arrivalDescription) {
+        {
+            MutationVisibility(currentArrivalCount.value > 0, resize = false) {
+                Badge(modifier = Modifier.semantics {
+                    contentDescription = arrivalDescription
+                })
+            }
         }
     }
     val tabs = AppTab.entries
@@ -810,6 +814,7 @@ private fun MainShell(
             val tab = tabs[page]
             MainTabPage(
                 tab = tab,
+                active = mainPagerState.selectedPage == page && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell,
                 state = state,
                 viewModel = viewModel,
                 scrollBehavior = scrollBehaviors[page],
@@ -847,21 +852,24 @@ private fun MainShell(
         val profilesLoading = state.isProfilesLoading && mainPagerState.selectedPage == AppTab.PROFILES.ordinal
         val backdrop = rememberAppBackdrop(captureContent = !profilesLoading)
         val showLabels = state.settings.navigationLabels == NavigationLabels.ICON_AND_TEXT
+        val glassNavigationItems = remember(navigationItems, showLabels, arrivalDescription) {
+            navigationItems.mapIndexed { index, item ->
+                GlassNavigationItem(
+                    icon = item.icon,
+                    label = item.label.takeIf { showLabels },
+                    contentDescription = item.label,
+                    badge = inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal },
+                )
+            }
+        }
 
         Scaffold(
             containerColor = MiuixTheme.colorScheme.surface,
             snackbarHost = { SnackbarHost(state = snackbarHostState) },
             bottomBar = {
                 GlassNavigationBar(
-                    modifier = Modifier.horizontalCutoutPadding().padding(horizontal = 24.dp),
-                    items = navigationItems.mapIndexed { index, item ->
-                        GlassNavigationItem(
-                            icon = item.icon,
-                            label = item.label.takeIf { showLabels },
-                            contentDescription = item.label,
-                            badge = inboxBadge.takeIf { index == AppTab.NOTIFICATIONS.ordinal },
-                        )
-                    },
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    items = glassNavigationItems,
                     selectedIndex = mainPagerState.selectedPage,
                     onSelect = navigateTo,
                     backdrop = backdrop,
@@ -910,6 +918,7 @@ private fun SyncSelectedTabEffect(
 @Composable
 private fun MainTabPage(
     tab: AppTab,
+    active: Boolean,
     state: HyperLpaUiState,
     viewModel: HyperLpaViewModel,
     scrollBehavior: ScrollBehavior,
@@ -943,8 +952,7 @@ private fun MainTabPage(
                                 }
                             }
                             AppTab.NOTIFICATIONS -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                IconButton(onClick = { viewModel.navigate(AppRoute.NotificationHistory, AppRoute.Shell) },
-                                    shadow = GlassShadows.Float) {
+                                IconButton(onClick = { viewModel.navigate(AppRoute.NotificationHistory, AppRoute.Shell) }) {
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer, defaultSize = 28.dp),
                                         contentDescription = stringResource(
@@ -952,7 +960,7 @@ private fun MainTabPage(
                                         ),
                                     )
                                 }
-                                OverlayIconDropdownMenu(shadow = GlassShadows.Float, entry = DropdownEntry(buildList {
+                                OverlayIconDropdownMenu(entry = DropdownEntry(buildList {
                                     add(DropdownItem(text = stringResource(app.hyperlpa.R.string.phone_inbox_alerts_title),
                                         onClick = { viewModel.navigate(AppRoute.PhoneInboxSettings, AppRoute.Shell) }))
                                     add(DropdownItem(text = stringResource(app.hyperlpa.R.string.remote_title),
@@ -974,8 +982,9 @@ private fun MainTabPage(
             bottom = outerPadding.calculateBottomPadding(),
         )
         val modifier = Modifier.fillMaxSize()
-        val viewport = modifier.horizontalCutoutPadding()
-        Box(if (backdrop == null) viewport else viewport.layerBackdrop(backdrop)) {
+        val backdropModifier = if (backdrop == null) modifier else modifier.layerBackdrop(backdrop)
+        Box(backdropModifier) {
+            Box(modifier.horizontalCutoutPadding()) {
             when (tab) {
                 AppTab.PROFILES -> ProfilesScreen(
                     listState = listState, gridState = gridState, onViewportChanged = { profilesViewport = it },
@@ -994,6 +1003,8 @@ private fun MainTabPage(
                     onRename = viewModel::renameProfile,
                     refreshPending = viewModel.profileRefreshPending,
                     onRefresh = viewModel::refreshProfiles,
+                    retryPending = viewModel.profileRetryPending,
+                    onRetry = viewModel::retryProfiles,
                 )
                 AppTab.NOTIFICATIONS -> {
                     val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
@@ -1040,8 +1051,10 @@ private fun MainTabPage(
                         contentPadding = contentPadding,
                         scrollBehavior = scrollBehavior,
                         onNavigate = { viewModel.navigate(it, AppRoute.Shell) },
+                        active = active,
                     )
                 }
+            }
             }
         }
     }

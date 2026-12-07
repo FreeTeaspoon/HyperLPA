@@ -34,7 +34,7 @@ class ProfilesPageStateTest {
             initialized = true, readerSnapshotPendingRefresh = true,
         )
         assertEquals(PageStateKind.CONTENT, profilesPageState(lpa, lpa.profiles,
-            awaitInitialContent = true, awaitInitialArtwork = true))
+            awaitInitialContent = true))
     }
 
     @Test
@@ -169,6 +169,17 @@ class ProfilesPageStateTest {
         )
 
         assertEquals(PageStateKind.CONTENT, profilesPageState(lpa, emptyList(), refreshPending = true))
+    }
+
+    @Test
+    fun retryAfterNoReaderErrorOwnsLoadingUntilRecoveryCompletes() {
+        val unavailable = LpaRepositoryState(initialized = true)
+        val reader = ReaderInfo("reader", "Reader", ReaderKind.OMAPI)
+        val recovered = unavailable.copy(readers = listOf(reader), selectedReaderId = reader.id)
+
+        assertEquals(PageStateKind.ERROR, profilesPageState(unavailable, emptyList()))
+        assertEquals(PageStateKind.LOADING, profilesPageState(unavailable, emptyList(), retryPending = true))
+        assertEquals(PageStateKind.EMPTY, profilesPageState(recovered, emptyList()))
     }
 
     @Test

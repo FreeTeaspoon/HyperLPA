@@ -228,6 +228,8 @@
     <string name="tools_activity_logs">Aktivitätsprotokoll</string>
     <string name="tools_activity_logs_summary">Ereignisse des LPA und der Lesegeräte ansehen</string>
     <string name="settings_personalisation">Personalisierung</string>
+    <string name="settings_search">Einstellungen suchen</string>
+    <string name="settings_search_empty">Keine passenden Einstellungen</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_system">Systemeinstellung verwenden</string>
     <string name="settings_appearance_theme">Darstellung und Design</string>

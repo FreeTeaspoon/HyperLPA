@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.adaptive.rememberIsWideWindow
-import app.hyperlpa.ui.theme.LocalDarkTheme
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.glass.*
@@ -68,14 +67,9 @@ fun rememberHeaderViewport(grid: LazyGridState): HeaderViewport = remember(grid)
 
 class HeaderBlurState(
     private val viewport: HeaderViewport,
-    private val scroll: ScrollBehavior,
-    private val rampDistancePx: Float,
-    private val collapsible: Boolean,
 ) {
-    val usesCollapseFallback: Boolean
-        get() = collapsible && viewport.measured() && viewport.scrollRangePx() < rampDistancePx
     val isContentScrolled: Boolean
-        get() = viewport.canScrollBackward() || (usesCollapseFallback && scroll.state.collapsedFraction > 0f)
+        get() = viewport.canScrollBackward()
 }
 
 @Composable
@@ -94,10 +88,7 @@ fun Os4TopAppBar(
 ) {
     val wide = rememberIsWideWindow()
     val compact = !wide && !fixed && title.isNotBlank()
-    val ramp = with(LocalDensity.current) { GlassTopAppBarDefaults.ProgressiveBlurRampDistance.toPx() }
-    val overlap = remember(viewport, scrollBehavior, ramp, compact) {
-        HeaderBlurState(viewport, scrollBehavior, ramp, compact)
-    }
+    val overlap = remember(viewport) { HeaderBlurState(viewport) }
     val scrolled by remember(overlap) { derivedStateOf { overlap.isContentScrolled } }
     GlassTopAppBar(
         title = title,
@@ -149,7 +140,7 @@ fun Os4Dialog(
 ) {
     GlassDialog(show = show, onDismissRequest = onDismissRequest,
         backdrop = LocalDialogBackdrop.current, modifier = modifier,
-        title = title, summary = summary, stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current),
+        title = title, summary = summary,
         onDismissFinished = onDismissFinished, content = content)
 }
 
@@ -169,14 +160,12 @@ fun DialogActionButton(text: String, onClick: () -> Unit, modifier: Modifier = M
 fun Os4DropdownPreference(
     items: List<String>, selectedIndex: Int, title: String, onSelectedIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier, summary: String? = null, enabled: Boolean = true,
-    showValue: Boolean = true,
+    showValue: Boolean = true, startAction: (@Composable () -> Unit)? = null,
 ) {
     GlassDropdownPreference(onSelectedIndexChange = onSelectedIndexChange, items = items,
         selectedIndex = selectedIndex, title = title, backdrop = LocalDialogBackdrop.current,
         modifier = modifier, summary = summary?.takeUnless { showValue && it == items.getOrNull(selectedIndex) },
-        enabled = enabled, showValue = showValue,
-        visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(LocalDarkTheme.current),
-            stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current)))
+        enabled = enabled, showValue = showValue, startAction = startAction)
 }
 
 /** Records the page separately so its menus can sample it and leave with it. */
@@ -212,7 +201,6 @@ fun Os4IconDropdownMenu(entry: DropdownEntry, flatAnchor: Boolean = false,
     var openedOn by remember { mutableStateOf<Any?>(null) }
     var show by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    val dark = LocalDarkTheme.current
     val entries = listOf(entry.copy(items = entry.items.map { it.withConfirmFeedback {
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
     } }))
@@ -221,8 +209,6 @@ fun Os4IconDropdownMenu(entry: DropdownEntry, flatAnchor: Boolean = false,
             show = show && openedOn === registry.visit(),
             onDismissRequest = { show = false },
             anchor = anchor, anchorContent = content, entries = entries, backdrop = scene,
-            visuals = GlassPopupDefaults.visuals(
-                style = GlassDefaults.style(dark), stroke = GlassEdgeStrokes.forTheme(dark)),
             onDismissFinished = {
                 show = false
                 openedOn = null
@@ -248,7 +234,15 @@ fun Os4IconDropdownMenu(entry: DropdownEntry, flatAnchor: Boolean = false,
     val anchorModifier = Modifier.glassPopupAnchor(anchor, cornerRadius = size / 2, floating = !flatAnchor)
     val icon: @Composable () -> Unit = { Box(Modifier.glassPopupAnchorContent(anchor)) { content() } }
     if (flatAnchor) {
-        IconButton(onClick = onClick, modifier = anchorModifier.size(size), cornerRadius = size / 2, content = icon)
+        GlassIconButton(
+            onClick = onClick,
+            modifier = anchorModifier,
+            size = size,
+            fill = Color.Transparent,
+            stroke = null,
+            shadow = null,
+            content = icon,
+        )
     } else {
         Os4IconButton(onClick = onClick, modifier = anchorModifier, shadow = shadow, content = icon)
     }
@@ -265,8 +259,8 @@ fun Os4BottomSheet(
 ) {
     GlassBottomSheet(show = show, onDismissRequest = onDismissRequest, backdrop = LocalDialogBackdrop.current,
         modifier = modifier, title = title, startAction = startAction, endAction = endAction,
-        scrollOffset = scrollOffset, progressiveBlur = scrollOffset != null && LocalDialogBackdrop.current != null,
-        insideMargin = insideMargin, stroke = GlassEdgeStrokes.forTheme(LocalDarkTheme.current),
+        scrollOffset = scrollOffset, progressiveBlur = scrollOffset != null,
+        insideMargin = insideMargin,
         onDismissFinished = onDismissFinished) { padding ->
         if (scrollOffset == null) {
             Box(Modifier.padding(padding)) { content(PaddingValues(0.dp)) }

@@ -259,6 +259,8 @@
 
     <!-- Settings landing page -->
     <string name="settings_personalisation">Personalisation</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_search_empty">No matching settings</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">Follow system</string>
     <string name="settings_appearance_theme">Appearance &amp; Theme</string>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -233,9 +234,10 @@ fun OnboardingScreen(
             )
         },
     ) { padding ->
+        val bottomPadding = PaddingValues(bottom = padding.calculateBottomPadding())
         HorizontalPager(
             state = pager,
-            modifier = Modifier.fillMaxSize().then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier).padding(padding).consumeWindowInsets(padding).clipToBounds(),
+            modifier = Modifier.fillMaxSize().then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier).padding(bottomPadding).consumeWindowInsets(bottomPadding).clipToBounds(),
             userScrollEnabled = false,
             overscrollEffect = null,
         ) { shownStep ->
@@ -245,6 +247,7 @@ fun OnboardingScreen(
                 scrollOnlyWhenOverflowing = true,
                 showTopBar = false,
                 parentScrollBehavior = stepScrolls[shownStep],
+                extraTopPadding = padding.calculateTopPadding(),
                 onBack = {},
                 isRefreshing = refreshing,
                 refreshEnabled = shownStep == ReaderStep && reader != OnboardingReader.PAIRED_DEVICE && result != null && !checking,

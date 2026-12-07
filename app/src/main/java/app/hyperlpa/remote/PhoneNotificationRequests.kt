@@ -71,7 +71,7 @@ internal class PhoneNotificationRequests {
 
     private fun failed(deviceId: String, current: PhoneNotificationView, error: String): PhoneNotificationView = current.copy(
         loading = false, refreshing = false, clearing = false,
-        error = if (current.refreshing || current.clearing || (selected == deviceId && !current.loaded)) error else current.error,
+        error = if (current.refreshing || current.clearing || (selected == deviceId && !current.available)) error else current.error,
         refreshError = if (current.refreshing) error else current.refreshError,
     )
 

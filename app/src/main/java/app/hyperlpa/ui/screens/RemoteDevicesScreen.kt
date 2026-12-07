@@ -105,6 +105,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.icon.symbol.Copy
@@ -157,6 +158,7 @@ internal fun RemoteDevicesScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.remote_title),
         onBack = onBack,
+        packStaticContent = false,
         isRefreshing = refreshing,
         refreshEnabled = configured && !state.busy,
         onRefresh = {
@@ -339,7 +341,7 @@ internal fun RemoteDevicesScreen(
         },
     ) {
         Column {
-            TextField(
+            GlassTextField(
                 value = relayDraft,
                 onValueChange = {
                     if (it.length <= 253) {
@@ -354,7 +356,7 @@ internal fun RemoteDevicesScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            TextField(
+            GlassTextField(
                 value = relayEnrollment,
                 onValueChange = { if (it.length <= 256) relayEnrollment = it },
                 label = stringResource(R.string.remote_enrollment_key),
@@ -711,19 +713,21 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
             }
         },
         actions = {
-            MutationVisibility(entries.isNotEmpty(), resize = false) {
-                IconButton(enabled = !clearingPopupLocked && view?.clearing != true, onClick = { clearRequested = true }) {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete, defaultSize = 28.dp), contentDescription = stringResource(R.string.phone_notifications_clear))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutationVisibility(entries.isNotEmpty(), resize = false) {
+                    IconButton(enabled = !clearingPopupLocked && view?.clearing != true, onClick = { clearRequested = true }) {
+                        Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete, defaultSize = 28.dp), contentDescription = stringResource(R.string.phone_notifications_clear))
+                    }
                 }
-            }
-            MutationVisibility(peer != null, resize = false) {
-                OverlayIconDropdownMenu(
-                    entry = DropdownEntry(listOf(DropdownItem(
-                        text = stringResource(R.string.remote_remove_device),
-                        onClick = { if (!removingDevice) removeRequested = true },
-                    ))),
-                ) {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), contentDescription = stringResource(R.string.remote_more_options))
+                MutationVisibility(peer != null, resize = false) {
+                    OverlayIconDropdownMenu(
+                        entry = DropdownEntry(listOf(DropdownItem(
+                            text = stringResource(R.string.remote_remove_device),
+                            onClick = { if (!removingDevice) removeRequested = true },
+                        ))),
+                    ) {
+                        Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), contentDescription = stringResource(R.string.remote_more_options))
+                    }
                 }
             }
         },
@@ -742,7 +746,7 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                         title = stringResource(R.string.phone_notifications_unavailable_title),
                         message = view?.error ?: stringResource(R.string.phone_notifications_unavailable),
                         actionText = stringResource(R.string.common_retry),
-                        onAction = { devices.refreshPhoneNotifications(deviceId, userInitiated = true) },
+                        onAction = { devices.refreshPhoneNotifications(deviceId, retry = true) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

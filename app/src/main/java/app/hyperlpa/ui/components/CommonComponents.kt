@@ -10,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -67,6 +68,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -447,13 +449,17 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.lazyGroup(
         val bottom = if (index == entries.lastIndex) 16.dp else 0.dp
         val entry = entries[index]
         wrapRow(entry) {
-            top.yukonga.miuix.kmp.basic.Surface(
+            Box(
                 modifier = rowModifier().fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = if (index == entries.lastIndex) 6.dp else 0.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = topRadius, topEnd = topRadius,
-                    bottomStart = bottom, bottomEnd = bottom),
-                color = MiuixTheme.colorScheme.surfaceContainer,
+                    .padding(bottom = if (index == entries.lastIndex) 6.dp else 0.dp)
+                    .squircleClip(
+                        topStart = topRadius,
+                        topEnd = topRadius,
+                        bottomEnd = bottom,
+                        bottomStart = bottom,
+                    )
+                    .background(MiuixTheme.colorScheme.surfaceContainer),
             ) { row(entry) }
         }
     }
@@ -467,7 +473,10 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
     key: (T) -> K,
     content: @Composable (T) -> Unit,
 ) {
-    if (rows.entries.isEmpty()) return
+    if (rows.entries.isEmpty()) {
+        items(count = 0) {}
+        return
+    }
     fun itemKey(entry: T) = "$contentType:${key(entry)}"
     val firstKey = itemKey(rows.entries.first())
     val lastKey = itemKey(rows.entries.last())

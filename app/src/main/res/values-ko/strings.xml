@@ -222,6 +222,8 @@
     <string name="tools_activity_logs">활동 기록</string>
     <string name="tools_activity_logs_summary">LPA 및 카드 리더의 이벤트 보기</string>
     <string name="settings_personalisation">개인화</string>
+    <string name="settings_search">설정 검색</string>
+    <string name="settings_search_empty">일치하는 설정 없음</string>
     <string name="settings_language">언어</string>
     <string name="settings_language_system">시스템 설정 따르기</string>
     <string name="settings_appearance_theme">화면 및 테마</string>
@@ -918,7 +920,7 @@
     <string name="reader_telephony_port_removable_inactive">항구 %1$d (유효한 이동할 수 있는)</string>
     <string name="support_report_title">HyperLPA 개인정보 보호 지원 보고서</string>
     <string name="support_report_generated">생성됨: %1$s</string>
-    <string name="support_report_included">포함되는 정보: 앱 및 버전, Android 버전과 기기 모델, 카드 리더 방식별 지원 현황, 기능 설정, 현재 오류 여부, 최근 경고와 오류의 시간·수준·분류, 알림 처리 결과 기록.</string>
+    <string name="support_report_included">포함되는 정보: 앱 및 버전, Android 버전과 기기 모델, 카드 리더 방식별 지원 현황, 기능 설정, 현재 오류 여부, 최근 경고와 오류의 시간, 수준 및 분류, 알림 처리 결과 기록.</string>
     <string name="support_report_excluded">오류 및 활동 로그 메시지의 상세 내용, ICCID, EID, IMEI, 활성화 코드 및 확인 코드, 매칭 ID, APDU, 프로필 이름, 리더 ID, 원격 리더 URL 및 인증 정보, 전체 알림 주소는 포함되지 않습니다.</string>
     <string name="support_report_section_app">[앱]</string>
     <string name="support_report_package">패키지 이름: %1$s</string>
@@ -1118,7 +1120,7 @@
     <string name="failure_profile_delete_outcome_unverified">프로필이 삭제되었을 수 있지만 결과를 확인할 수 없습니다. 다시 시도하기 전에 eUICC를 다시 연결하거나 정보를 새로고침하세요.</string>
     <string name="failure_memory_reset_outcome_unverified">초기화로 eUICC의 데이터가 변경되었을 수 있지만 완료 여부를 확인할 수 없습니다. 다시 시도하기 전에 eUICC를 다시 연결하거나 정보를 새로고침하세요.</string>
     <string name="failure_mutation_refresh_required">이전 eUICC 변경 결과를 확인하지 못했습니다. 프로필을 다시 변경하기 전에 eUICC를 다시 연결하거나 정보를 새로고침하세요.</string>
-    <string name="failure_sim_access_message">eUICC가 이 APK의 서명 인증서를 허용하지 않았습니다. 호환되는 제조사 또는 커뮤니티 빌드, NBridge 또는 시스템·루트 권한을 사용하세요.</string>
+    <string name="failure_sim_access_message">eUICC가 이 APK의 서명 인증서를 허용하지 않았습니다. 호환되는 제조사 또는 커뮤니티 빌드, NBridge 또는 시스템 또는 루트 권한을 사용하세요.</string>
     <string name="operation_keep_connected_summary">eUICC 연결을 유지하세요. 몇 초 정도 걸릴 수 있습니다.</string>
     <string name="profile_disabled_summary">연결된 eUICC에서 이 프로필을 활성화합니다</string>
     <string name="profile_rename_summary">이름은 eUICC에 저장됩니다.</string>

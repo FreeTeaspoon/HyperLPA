@@ -233,6 +233,8 @@
     <string name="tools_activity_logs">Registro de atividades</string>
     <string name="tools_activity_logs_summary">Consulte os eventos do LPA e dos leitores</string>
     <string name="settings_personalisation">Personalização</string>
+    <string name="settings_search">Buscar configurações</string>
+    <string name="settings_search_empty">Nenhuma configuração correspondente</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_system">Usar a configuração do sistema</string>
     <string name="settings_appearance_theme">Aparência e tema</string>

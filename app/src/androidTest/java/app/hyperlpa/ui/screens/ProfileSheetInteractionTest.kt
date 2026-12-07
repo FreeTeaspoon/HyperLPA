@@ -108,6 +108,7 @@ class ProfileSheetInteractionTest {
         addTag.performClick()
         input.performTextInput("Home, work")
         add.performClick()
+        input.assertDoesNotExist()
         compose.onNodeWithContentDescription("Save").performClick()
         compose.runOnIdle { assertEquals(setOf("Work", "Home", "Travel"), saved) }
     }

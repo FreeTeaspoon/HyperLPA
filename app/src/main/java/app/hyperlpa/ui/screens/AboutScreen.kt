@@ -1,3 +1,5 @@
+@file:OptIn(top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi::class)
+
 package app.hyperlpa.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,18 +55,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hyperlpa.BuildConfig
 import app.hyperlpa.R
-import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import app.hyperlpa.ui.components.Os4BackIcon
 import app.hyperlpa.ui.components.Os4TopAppBar
 import app.hyperlpa.ui.components.effect.AboutBackgroundEffect
 import app.hyperlpa.ui.components.rememberAppBackdrop
 import app.hyperlpa.ui.components.rememberHeaderViewport
+import app.hyperlpa.ui.components.rememberOverscrollOffsetCallback
 import app.hyperlpa.ui.theme.LocalDarkTheme
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
+import app.hyperlpa.ui.components.rememberMeasuredScrollBarAdapter
+import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -104,11 +109,14 @@ fun AboutScreen(onBack: () -> Unit, animateBackground: Boolean = true, artwork: 
     Scaffold(
         topBar = {
                 Os4TopAppBar(
-                    modifier = Modifier.horizontalCutoutPadding(),
                     title = stringResource(R.string.about_title),
                     scrollBehavior = scrollBehavior,
                     backdrop = backdrop, viewport = rememberHeaderViewport(lazyListState), fixed = true,
                     titleAlpha = { titleAlpha.value },
+                    artworkFallbackAlpha = {
+                        val progress = ((scrollProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                        1f - (1f - progress) * (1f - progress)
+                    },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Os4BackIcon(
@@ -263,20 +271,21 @@ private fun AboutContent(
             )
         }
 
-        LazyColumn(
-            state = lazyListState,
-            overscrollEffect = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = scrollPadding.calculateTopPadding(),
-                start = scrollPadding.calculateStartPadding(layoutDirection),
-                end = scrollPadding.calculateEndPadding(layoutDirection),
-            ),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = lazyListState,
+                overscrollEffect = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(onOffsetChanged = rememberOverscrollOffsetCallback(scrollBehavior))
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = scrollPadding.calculateTopPadding(),
+                    start = scrollPadding.calculateStartPadding(layoutDirection),
+                    end = scrollPadding.calculateEndPadding(layoutDirection),
+                ),
+            ) {
             item(key = "logoSpacer") {
                 Box(
                     modifier = Modifier
@@ -337,6 +346,13 @@ private fun AboutContent(
                     }
                 }
             }
+        }
+            VerticalScrollBar(
+                adapter = rememberMeasuredScrollBarAdapter(lazyListState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                trackPadding = scrollPadding,
+                topAppBarScrollBehavior = scrollBehavior,
+            )
         }
     }
 }

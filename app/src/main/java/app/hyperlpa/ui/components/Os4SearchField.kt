@@ -44,9 +44,9 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .background(colors.surfaceContainerHigh, CircleShape).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Search), null, Modifier.size(28.dp), tint = colors.disabledOnSurface)
+                Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Search), null, Modifier.size(28.dp), tint = colors.onSurfaceContainerHigh)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    if (value.isEmpty()) Text(label, color = colors.disabledOnSurface, style = MiuixTheme.textStyles.body1)
+                    if (value.isEmpty()) Text(label, color = colors.onSurfaceContainerHigh, style = MiuixTheme.textStyles.body1)
                     field()
                 }
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -56,7 +56,7 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                                 contentDescription = stringResource(R.string.common_clear),
                                 modifier = Modifier.size(20.dp).scale(1.07f),
-                                tint = colors.disabledOnSurface,
+                                tint = colors.onSurfaceContainerHigh,
                             )
                         }
                     }

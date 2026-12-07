@@ -29,7 +29,7 @@ fun miuixGit(vararg args: String): Pair<Int, String> {
     return process.waitFor() to output.trim()
 }
 if (miuixSource.resolve(".git").exists()) {
-    check(miuixGit("rev-parse", "HEAD").second == "9620ddbad3d8d23e25eb3bfc314545ba7bad595e") {
+    check(miuixGit("rev-parse", "HEAD").second == "a5e9370f2d553ff5c5c2c559df088a4312b0eced") {
         "Initialize the pinned Miuix submodule before building: git submodule update --init --recursive"
     }
     if (miuixGit("apply", "--reverse", "--check", miuixPatch.absolutePath).first != 0) {

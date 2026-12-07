@@ -15,9 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,12 +38,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
-import top.yukonga.miuix.kmp.theme.platformDynamicColors
 import top.yukonga.miuix.kmp.material.DefaultRuntimeShaderCache
 import top.yukonga.miuix.kmp.material.LocalRuntimeShaderCache
 
 val LocalBlurEnabled = staticCompositionLocalOf { true }
-internal val LocalBlurAmount = staticCompositionLocalOf<State<Float>?> { null }
 internal val LocalMotionBlurEnabled = compositionLocalOf { true }
 val LocalPlatformDensity = staticCompositionLocalOf<Density?> { null }
 val LocalDarkTheme = staticCompositionLocalOf { false }
@@ -72,14 +68,9 @@ fun HyperLpaTheme(
         settings.themeMode == ThemeMode.DARK -> ColorSchemeMode.MonetDark
         else -> ColorSchemeMode.MonetSystem
     }
-    val dynamicSeed = if (settings.useMonet && settings.accent == ThemeAccent.SYSTEM) {
-        platformDynamicColors(isDark).primary
-    } else {
-        null
-    }
     val keyColor = when {
         !settings.useMonet -> null
-        settings.accent == ThemeAccent.SYSTEM -> dynamicSeed
+        settings.accent == ThemeAccent.SYSTEM -> null
         else -> settings.accent.seedColor
     }
     val controller = remember(colorMode, keyColor, settings.palette) {
@@ -93,15 +84,13 @@ fun HyperLpaTheme(
     val generatedColors = controller.currentColors()
     val colors = remember(generatedColors, isDark, settings.useMonet, settings.pureBlack) {
         if (settings.useMonet && isDark && settings.pureBlack) {
-            generatedColors.copy(background = Color.Black, surface = Color.Black)
+            generatedColors.copy(surface = Color.Black)
         } else {
             generatedColors
         }
     }
 
     val interfaceScale by animateFloatAsState(normalizedInterfaceScale(settings.densityScale), tween(150), label = "Interface scale")
-    val blurAmount = animateFloatAsState(if (settings.blurEnabled) 1f else 0f, tween(150), label = "Blur amount")
-    val keepBackdrop by remember(blurAmount) { derivedStateOf { blurAmount.value > 0f } }
     AnimatedPaletteTheme(controller, colors) {
         val platformDensity = LocalDensity.current
         val scaledDensity = remember(platformDensity, interfaceScale) {
@@ -115,8 +104,7 @@ fun HyperLpaTheme(
             LocalRuntimeShaderCache provides shaderCache,
             LocalDensity provides scaledDensity,
             LocalPlatformDensity provides platformDensity,
-            LocalBlurEnabled provides (settings.blurEnabled || keepBackdrop),
-            LocalBlurAmount provides blurAmount,
+            LocalBlurEnabled provides settings.blurEnabled,
             LocalMotionBlurEnabled provides settings.blurEnabled,
             LocalDarkTheme provides isDark,
             LocalContentColor provides MiuixTheme.colorScheme.onSurface,

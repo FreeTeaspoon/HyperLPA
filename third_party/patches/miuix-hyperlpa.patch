@@ -1,24 +1,24 @@
 diff --git a/build-logic/src/main/kotlin/BuildConfig.kt b/build-logic/src/main/kotlin/BuildConfig.kt
-index ac20933b..86641941 100644
+index ac20933b..ec916ddf 100644
 --- a/build-logic/src/main/kotlin/BuildConfig.kt
 +++ b/build-logic/src/main/kotlin/BuildConfig.kt
 @@ -17,12 +17,14 @@ object BuildConfig {
  }
-
+ 
  fun org.gradle.api.Project.getGitVersionCode(): Int {
 +    if (!rootDir.resolve(".git").exists()) return 1
      return providers.exec {
          commandLine("git", "rev-list", "--count", "HEAD")
      }.standardOutput.asText.get().trim().toInt()
  }
-
+ 
  fun org.gradle.api.Project.getGitHashShort(): String {
-+    if (!rootDir.resolve(".git").exists()) return "9620ddba"
++    if (!rootDir.resolve(".git").exists()) return "a5e9370f"
      return providers.exec {
          commandLine("git", "rev-parse", "--short", "HEAD")
      }.standardOutput.asText.get().trim()
 diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt
-index 8a031aeb..b2b7ad4e 100644
+index fded85fe..3c2034b1 100644
 --- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt
 +++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt
 @@ -10,13 +10,12 @@ import androidx.compose.ui.graphics.RenderEffect
@@ -36,9 +36,9 @@ index 8a031aeb..b2b7ad4e 100644
  import top.yukonga.miuix.kmp.blur.internal.chain
  import top.yukonga.miuix.kmp.blur.internal.computeProgressiveGradient
  import top.yukonga.miuix.kmp.blur.internal.createBlurEffect
-@@ -334,9 +333,10 @@ internal fun obtainBlendColorsEffect(scope: BackdropEffectScopeImpl, colors: Blu
+@@ -330,9 +329,10 @@ internal fun obtainBlendColorsEffect(scope: BackdropEffectScopeImpl, colors: Blu
      if (cached != null && scope.cachedBlendColors == colors) return cached
-
+ 
      val needsExtended = colors.needsExtendedBlend()
 +    val modes = colors.blendColors.take(MAX_BLEND_LAYERS).map { it.mode.value }.toSet()
      val shader = scope.obtainRuntimeShader(
@@ -49,7 +49,7 @@ index 8a031aeb..b2b7ad4e 100644
      )
      shader.setBlendLayerUniforms(scope, colors, needsExtended)
      return createRuntimeShaderEffect(shader, "child").also {
-@@ -370,9 +370,10 @@ internal fun buildRampBlendColorsEffect(
+@@ -366,9 +366,10 @@ internal fun buildRampBlendColorsEffect(
      }
      val needsExtended = colors.needsExtendedBlend()
      val curveKind = progressiveCurveKind(curve)
@@ -69,7 +69,7 @@ index 1db9efd7..b9eced0e 100644
 @@ -500,6 +500,19 @@ internal fun buildBlendModeShader(
      )
  }
-
+ 
 +/** Keeps unused blend branches out of GPU programs on drivers with limited compiler memory. */
 +internal fun buildSpecializedBlendModeShader(modes: Set<Int>, rampMix: Boolean = false, curveKind: Int = 3): String = buildBlendModeShader(includeExtended = modes.any { it >= 100 }, rampMix = rampMix, curveKind = curveKind)
 +    .lineSequence()
@@ -85,7 +85,7 @@ index 1db9efd7..b9eced0e 100644
 +
  internal val BLEND_MODE_SHADER_STANDARD: String = buildBlendModeShader(includeExtended = false)
  internal val BLEND_MODE_SHADER_EXTENDED: String = buildBlendModeShader(includeExtended = true)
-
+ 
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt
 index 4404487e..858f9185 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt
@@ -146,6 +146,53 @@ index 35226da2..8cceeee3 100644
          ) {
              groups.forEachIndexed { groupIndex, entry ->
                  entry.items.forEachIndexed { itemIndex, item ->
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
+index ebf71104..773d082b 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
+@@ -46,23 +46,38 @@ object GlassMotion {
+         visibilityThreshold = TRANSFORM_VISIBILITY_THRESHOLD,
+     )
+ 
++    /** Sub-pixel settle threshold for pixel-space navigation indicator springs. */
++    internal const val NAV_INDICATOR_VISIBILITY_THRESHOLD: Float = 0.5f
++
+     /** Spring for the leading edge of the navigation indicator. The trailing edge uses the slower
+      *   [navIndicatorTrail] spring to stretch the capsule during travel.
+      */
+     @Stable
+-    fun <T> navIndicator(): SpringSpec<T> = springOf(0.7f, 0.4f)
++    fun navIndicator(): SpringSpec<Float> = folmeSpring(
++        damping = 0.7f,
++        response = 0.4f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Spring for the trailing edge of the navigation indicator. */
+     @Stable
+-    fun <T> navIndicatorTrail(): SpringSpec<T> = springOf(0.75f, 0.5f)
++    fun navIndicatorTrail(): SpringSpec<Float> = folmeSpring(
++        damping = 0.75f,
++        response = 0.5f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Critically damped spring for following navigation drag targets. */
+     @Stable
+-    fun <T> navDragFollow(): SpringSpec<T> = springOf(1f, 0.15f)
++    fun navDragFollow(): SpringSpec<Float> = folmeSpring(
++        damping = 1f,
++        response = 0.15f,
++        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
++    )
+ 
+     /** Selects [navIndicator] for the leading edge and [navIndicatorTrail] for the trailing edge. */
+     @Stable
+-    fun <T> edgeSpring(leading: Boolean): SpringSpec<T> = if (leading) navIndicator() else navIndicatorTrail()
++    fun edgeSpring(leading: Boolean): SpringSpec<Float> = if (leading) navIndicator() else navIndicatorTrail()
+ 
+     /** Spring for the navigation indicator fill entering a press. */
+     @Stable
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt
 index 6fb93925..6de23c42 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt
@@ -204,7 +251,7 @@ index 6fb93925..6de23c42 100644
 +                },
 +        )
 +    }
-
+ 
      val density = LocalDensity.current
      val shadowOutsets = remember(visuals.shadow, density) {
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
@@ -213,7 +260,7 @@ index 4e3be967..e06ca8ef 100644
 +++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
 @@ -4,9 +4,10 @@
  package top.yukonga.miuix.kmp.glass
-
+ 
  import androidx.compose.animation.core.Animatable
 +import androidx.compose.animation.core.MutableTransitionState
  import androidx.compose.animation.core.animateFloat
@@ -273,7 +320,50 @@ index 4e3be967..e06ca8ef 100644
 +        catchOutsideTaps = show,
          content = content,
      )
-
+ 
+diff --git a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
+index cba4eff7..5044e409 100644
+--- a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
++++ b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
+@@ -72,13 +72,13 @@ class GlassNavigationDragTest {
+             val from = if (forward) inset else inset + 3f * slot
+             val to = if (forward) inset + 3f * slot else inset
+             val left = TargetBasedAnimation(
+-                GlassMotion.edgeSpring<Float>(!forward),
++                GlassMotion.edgeSpring(!forward),
+                 Float.VectorConverter,
+                 from,
+                 to,
+             )
+             val right = TargetBasedAnimation(
+-                GlassMotion.edgeSpring<Float>(forward),
++                GlassMotion.edgeSpring(forward),
+                 Float.VectorConverter,
+                 from + chipWidth,
+                 to + chipWidth,
+@@ -142,4 +142,22 @@ class GlassNavigationDragTest {
+         }
+         assertEquals(100f, previous)
+     }
++
++    @Test
++    fun indicatorSpringsUsePixelVisibilityThresholdAndSettlePromptly() {
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicator().visibilityThreshold)
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicatorTrail().visibilityThreshold)
++        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navDragFollow().visibilityThreshold)
++
++        val trail = TargetBasedAnimation(
++            animationSpec = GlassMotion.navIndicatorTrail(),
++            typeConverter = Float.VectorConverter,
++            initialValue = 0f,
++            targetValue = 723f,
++        )
++        assertTrue(
++            trail.durationNanos < 900_000_000L,
++            "Expected trailing edge to settle well under 900ms, was ${trail.durationNanos / 1_000_000L}ms",
++        )
++    }
+ }
 diff --git a/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt b/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt
 index 68d013e5..09549e08 100644
 --- a/miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt
@@ -341,12 +431,12 @@ index 68d013e5..09549e08 100644
                  }
 @@ -695,7 +717,6 @@ private fun NavDisplayLayout(
      val density = LocalDensity.current
-
+ 
      val externalGestureOwnershipProvider = remember(predictiveBackOwnership) { { predictiveBackOwnership.generation } }
 -    val onCommitBack = remember { { currentOnBack.value() } }
      val onCancelSwipe = remember { {} }
      val onSwipeGesture = remember(presentation) { { g: NavGesture? -> presentation.gesture = g } }
-
+ 
 @@ -730,7 +751,7 @@ private fun NavDisplayLayout(
                  motion = topMotion,
                  settleSink = presentation,
@@ -359,7 +449,7 @@ index 68d013e5..09549e08 100644
 @@ -781,10 +802,9 @@ private fun NavDisplayLayout(
              }
          }
-
+ 
 -        // Highest visible layer; the fullscreen dim scrim renders just beneath it.
 -        val topMostVisibleIndex = visibleEntries.fold(-1) { acc, e ->
 -            maxOf(acc, indexByContentKey[e.contentKey] ?: -1)
@@ -367,13 +457,13 @@ index 68d013e5..09549e08 100644
 +        // A leaving entry and its replacement may share an index. Only the last
 +        // visible entry in draw order owns the fullscreen dim, by identity.
 +        val scrimOwner = visibleEntries.lastOrNull()
-
+ 
          visibleEntries.fastForEach { entry ->
              key(entry.contentKey) {
 @@ -808,7 +828,7 @@ private fun NavDisplayLayout(
                      val upperEntry = renderEntries.firstOrNull { indexByContentKey[it.contentKey] == entryIndex + 1 }
                      val upperTransition = upperEntry?.transitionOrNull() ?: transition
-
+ 
 -                    if (effects.dimAmount > 0f && entryIndex == topMostVisibleIndex && entryIndex > 0) {
 +                    if (effects.dimAmount > 0f && entry === scrimOwner && entryIndex > 0) {
                          // Fullscreen dim scrim UNDER the top-most visible layer (reference shell
@@ -403,7 +493,7 @@ index 68d013e5..09549e08 100644
 +        enablePredictiveBack = enablePredictiveBack,
      )
  }
-
+ 
 @@ -1137,6 +1161,7 @@ fun NavDisplay(
   * @param onBack callback for a system/predictive back; defaults to [NavController.pop].
   * @param transition the global default [NavTransition]; per-route overrides win.
@@ -514,7 +604,7 @@ index b9eaec83..d5553589 100644
      var currentOnCancel: (sessionId: Long) -> Unit = {}
 @@ -178,6 +181,8 @@ internal class NavigationEventFlowAdapter(
      override fun onBackCancelled() = handleBackCancelled()
-
+ 
      internal fun handleBackStarted(event: NavigationEvent) {
 +        // Keep the handler registered and treat a completed Back as a discrete pop.
 +        if (!progressEnabled) return
@@ -590,7 +680,7 @@ index b99ef2bf..79fa5c2f 100644
 +                enabled = { currentEnabled },
              )
          }
-
+ 
 @@ -203,7 +212,7 @@ fun PullToRefresh(
              awaitPointerEventScope {
                  while (true) {
@@ -612,7 +702,7 @@ index b99ef2bf..79fa5c2f 100644
 @@ -238,17 +247,26 @@ fun PullToRefresh(
              Modifier.offset { IntOffset(0, contentPadding.calculateTopPadding().roundToPx()) }
          }
-
+ 
 +        val header: @Composable () -> Unit = {
 +            RefreshHeader(
 +                pullToRefreshState = pullToRefreshState,
@@ -647,7 +737,7 @@ index b99ef2bf..79fa5c2f 100644
      }
 @@ -517,14 +535,14 @@ class PullToRefreshState(
      }
-
+ 
      /** Handles the pointer release event to either trigger a refresh or rebound the indicator. */
 -    internal suspend fun handlePointerRelease(onRefresh: () -> Unit, isRefreshingNow: () -> Boolean) {
 +    internal suspend fun handlePointerRelease(onRefresh: () -> Unit, isRefreshingNow: () -> Boolean, canRefresh: () -> Boolean = { true }) {
@@ -675,16 +765,16 @@ index b99ef2bf..79fa5c2f 100644
                  val consumedByAppBar = topAppBarScrollBehavior?.nestedScrollConnection?.onPreScroll(available, source) ?: Offset.Zero
 @@ -662,7 +682,7 @@ private fun createPullToRefreshConnection(
              }
-
+ 
              RefreshState.RefreshComplete, RefreshState.Refreshing -> {
 -                return available
 +                return topAppBarScrollBehavior?.nestedScrollConnection?.onPreScroll(available, source) ?: Offset.Zero
              }
-
+ 
              else -> {
 @@ -675,9 +695,10 @@ private fun createPullToRefreshConnection(
      }
-
+ 
      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
 +        if (!enabled()) return topAppBarScrollBehavior?.nestedScrollConnection?.onPostScroll(consumed, available, source) ?: Offset.Zero
          when (pullToRefreshState.refreshState) {
@@ -692,11 +782,11 @@ index b99ef2bf..79fa5c2f 100644
 -                return available
 +                return topAppBarScrollBehavior?.nestedScrollConnection?.onPostScroll(consumed, available, source) ?: Offset.Zero
              }
-
+ 
              else -> {
 @@ -693,13 +714,22 @@ private fun createPullToRefreshConnection(
      }
-
+ 
      override suspend fun onPreFling(available: Velocity): Velocity {
 -        if (pullToRefreshState.refreshState != RefreshState.Idle) {
 +        if (!enabled()) return Velocity.Zero
@@ -707,7 +797,7 @@ index b99ef2bf..79fa5c2f 100644
          }
          return Velocity.Zero
      }
-
+ 
      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
 +        if (!enabled()) return topAppBarScrollBehavior?.nestedScrollConnection?.onPostFling(consumed, available) ?: Velocity.Zero
 +        if (pullToRefreshState.refreshState == RefreshState.Refreshing ||
@@ -729,16 +819,16 @@ index b99ef2bf..79fa5c2f 100644
 @@ -742,7 +773,7 @@ private fun RefreshHeader(
          }
      }
-
+ 
 -    val refreshText by remember(pullToRefreshState, refreshTexts) {
 +    val refreshText by remember(pullToRefreshState, refreshTexts, showSuccessOnCompletion) {
          computedStateOf {
              when (pullToRefreshState.refreshState) {
                  RefreshState.Idle -> ""
 @@ -755,7 +786,7 @@ private fun RefreshHeader(
-
+ 
                  RefreshState.Refreshing -> refreshTexts.getOrElse(2) { "" }
-
+ 
 -                RefreshState.RefreshComplete -> refreshTexts.getOrElse(3) { "" }
 +                RefreshState.RefreshComplete -> refreshTexts.getOrElse(if (showSuccessOnCompletion) 3 else 2) { "" }
              }
@@ -768,7 +858,7 @@ index b99ef2bf..79fa5c2f 100644
 +        }
      }
  }
-
+ 
 @@ -851,6 +886,7 @@ private fun RefreshIndicator(
      pullToRefreshState: PullToRefreshState,
      circleSize: Dp,
@@ -779,7 +869,7 @@ index b99ef2bf..79fa5c2f 100644
      Box(
 @@ -913,13 +949,15 @@ private fun RefreshIndicator(
                  }
-
+ 
                  RefreshState.RefreshComplete -> {
 -                    drawRefreshCompleteIndicator(
 -                        center,
@@ -815,7 +905,7 @@ index a070608b..731c9ec7 100644
 @@ -31,6 +32,10 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
  import top.yukonga.miuix.kmp.theme.LocalTextStyles
  import top.yukonga.miuix.kmp.theme.MiuixTheme
-
+ 
 +typealias PlainTextMotion = @Composable (String, Modifier, TextAlign, @Composable (String, Modifier) -> Unit) -> Unit
 +
 +val LocalPlainTextMotion = staticCompositionLocalOf<PlainTextMotion?> { null }
@@ -877,10 +967,10 @@ index a070608b..731c9ec7 100644
 +    if (motion == null || onTextLayout != null) render(text, modifier)
 +    else motion(text, modifier, resolvedStyle.textAlign, render)
  }
-
+ 
  /**
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
-index e998ca71..7a95bba9 100644
+index a836de70..c043290d 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
 +++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
 @@ -6,6 +6,7 @@ package top.yukonga.miuix.kmp.layout
@@ -918,21 +1008,21 @@ index e998ca71..7a95bba9 100644
      val imeInsets = WindowInsets.ime
 -    val keyboardController = LocalSoftwareKeyboardController.current
      val isLargeScreen = largeScreen ?: DialogDefaults.isLargeScreen()
-
+ 
      LaunchedEffect(show) {
-@@ -175,9 +177,6 @@ internal fun DialogContentLayout(
+@@ -174,9 +176,6 @@ internal fun DialogContentLayout(
              enterSettled.value = true
          } else {
              if (!internalVisible.value) return@LaunchedEffect
 -            if (imeInsets.getBottom(density) > 0) {
 -                keyboardController?.hide()
 -            }
-             val exitSpec = motionAtStart.exitSpec(interrupted = !enterSettled.value)
+             val exitSpec = motionAtStart.exitSpec(largeScreen = largeAtStart, interrupted = !enterSettled.value)
              val offScreenTarget = if (!largeAtStart && dialogHeightPx.intValue > 0) {
                  val insetBottom = if (defaultWindowInsetsPadding) {
-@@ -283,6 +282,11 @@ internal fun DialogContentLayout(
+@@ -279,6 +278,11 @@ internal fun DialogContentLayout(
      }
-
+ 
      popupHost(internalVisible.value) {
 +        var hasFocus by remember { mutableStateOf(false) }
 +        val focusManager = LocalFocusManager.current
@@ -942,7 +1032,7 @@ index e998ca71..7a95bba9 100644
          val navigationEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
          NavigationBackHandler(
              state = navigationEventState,
-@@ -336,7 +340,7 @@ internal fun DialogContentLayout(
+@@ -332,7 +336,7 @@ internal fun DialogContentLayout(
              dialogWidthPx = dialogWidthPx,
              onDismissRequest = requestDismiss,
              isLargeScreen = isLargeScreen,
@@ -1031,93 +1121,3 @@ index 091c02c3..e4bf17d6 100644
                      pendingOpen = false
                      visibleState.targetState = false
                  }
-diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
-index 647130ab..89ece80b 100644
---- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
-+++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt
-@@ -46,23 +46,38 @@ object GlassMotion {
-         visibilityThreshold = TRANSFORM_VISIBILITY_THRESHOLD,
-     )
- 
-+    /** Sub-pixel settle threshold for pixel-space navigation indicator springs. */
-+    internal const val NAV_INDICATOR_VISIBILITY_THRESHOLD: Float = 0.5f
-+
-     /** Spring for the leading edge of the navigation indicator. The trailing edge uses the slower
-      *   [navIndicatorTrail] spring to stretch the capsule during travel.
-      */
-     @Stable
--    fun <T> navIndicator(): SpringSpec<T> = springOf(0.7f, 0.4f)
-+    fun navIndicator(): SpringSpec<Float> = folmeSpring(
-+        damping = 0.7f,
-+        response = 0.4f,
-+        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
-+    )
- 
-     /** Spring for the trailing edge of the navigation indicator. */
-     @Stable
--    fun <T> navIndicatorTrail(): SpringSpec<T> = springOf(0.75f, 0.5f)
-+    fun navIndicatorTrail(): SpringSpec<Float> = folmeSpring(
-+        damping = 0.75f,
-+        response = 0.5f,
-+        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
-+    )
- 
-     /** Critically damped spring for following navigation drag targets. */
-     @Stable
--    fun <T> navDragFollow(): SpringSpec<T> = springOf(1f, 0.15f)
-+    fun navDragFollow(): SpringSpec<Float> = folmeSpring(
-+        damping = 1f,
-+        response = 0.15f,
-+        visibilityThreshold = NAV_INDICATOR_VISIBILITY_THRESHOLD,
-+    )
- 
-     /** Selects [navIndicator] for the leading edge and [navIndicatorTrail] for the trailing edge. */
-     @Stable
--    fun <T> edgeSpring(leading: Boolean): SpringSpec<T> = if (leading) navIndicator() else navIndicatorTrail()
-+    fun edgeSpring(leading: Boolean): SpringSpec<Float> = if (leading) navIndicator() else navIndicatorTrail()
- 
-     /** Spring for the navigation indicator fill entering a press. */
-     @Stable
-diff --git a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
-index cba4eff7..5044e409 100644
---- a/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
-+++ b/miuix-glass/src/commonTest/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationDragTest.kt
-@@ -72,13 +72,13 @@ class GlassNavigationDragTest {
-             val from = if (forward) inset else inset + 3f * slot
-             val to = if (forward) inset + 3f * slot else inset
-             val left = TargetBasedAnimation(
--                GlassMotion.edgeSpring<Float>(!forward),
-+                GlassMotion.edgeSpring(!forward),
-                 Float.VectorConverter,
-                 from,
-                 to,
-             )
-             val right = TargetBasedAnimation(
--                GlassMotion.edgeSpring<Float>(forward),
-+                GlassMotion.edgeSpring(forward),
-                 Float.VectorConverter,
-                 from + chipWidth,
-                 to + chipWidth,
-@@ -142,4 +142,22 @@ class GlassNavigationDragTest {
-         }
-         assertEquals(100f, previous)
-     }
-+
-+    @Test
-+    fun indicatorSpringsUsePixelVisibilityThresholdAndSettlePromptly() {
-+        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicator().visibilityThreshold)
-+        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navIndicatorTrail().visibilityThreshold)
-+        assertEquals(GlassMotion.NAV_INDICATOR_VISIBILITY_THRESHOLD, GlassMotion.navDragFollow().visibilityThreshold)
-+
-+        val trail = TargetBasedAnimation(
-+            animationSpec = GlassMotion.navIndicatorTrail(),
-+            typeConverter = Float.VectorConverter,
-+            initialValue = 0f,
-+            targetValue = 723f,
-+        )
-+        assertTrue(
-+            trail.durationNanos < 900_000_000L,
-+            "Expected trailing edge to settle well under 900ms, was ${trail.durationNanos / 1_000_000L}ms",
-+        )
-+    }
- }

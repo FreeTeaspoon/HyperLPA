@@ -1,3 +1,5 @@
+@file:OptIn(top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi::class)
+
 package app.hyperlpa.ui.screens
 
 import androidx.compose.foundation.layout.*
@@ -6,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -93,12 +96,15 @@ internal fun PhoneNotificationInboxScreen(
         suppressRefresh = firstLoad,
         isRefreshing = refreshing || visibleViews.values.any { it.refreshing },
         onRefresh = { onRefresh(selected) },
-        modifier = modifier.fillMaxSize().overScrollVertical(),
+        modifier = modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = rememberOverscrollOffsetCallback(scrollBehavior),
+        ),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap),
         topAppBarScrollBehavior = scrollBehavior,
     ) {
         CenteredContent { sidePadding ->
-            LazyColumn(
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().testTag("phone-inbox-list").scrollEndHaptic(),
                 overscrollEffect = null,
@@ -178,6 +184,13 @@ internal fun PhoneNotificationInboxScreen(
                             snackbar(copied, SnackbarDuration.Short)
                         })
                 }
+            }
+                VerticalScrollBar(
+                    adapter = rememberMeasuredScrollBarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    trackPadding = contentPadding,
+                    topAppBarScrollBehavior = scrollBehavior,
+                )
             }
         }
     }

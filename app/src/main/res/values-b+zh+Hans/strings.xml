@@ -228,6 +228,8 @@
     <string name="tools_activity_logs">活动日志</string>
     <string name="tools_activity_logs_summary">查看 LPA 和读卡器的操作记录</string>
     <string name="settings_personalisation">个性化</string>
+    <string name="settings_search">搜索设置</string>
+    <string name="settings_search_empty">未找到相关设置</string>
     <string name="settings_language">语言</string>
     <string name="settings_language_system">跟随系统</string>
     <string name="settings_appearance_theme">外观与主题</string>

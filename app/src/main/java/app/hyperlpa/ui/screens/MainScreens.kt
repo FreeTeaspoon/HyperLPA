@@ -1,8 +1,11 @@
+@file:OptIn(top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi::class)
+
 package app.hyperlpa.ui.screens
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,13 +52,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -106,7 +117,6 @@ import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateHost
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.ProfileArtworkSnapshots
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.ProfilesStateIcon
@@ -125,6 +135,7 @@ import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.pageStateTransition
 import app.hyperlpa.ui.components.profileCountryFlag
 import app.hyperlpa.ui.components.redactIdentifier
+import app.hyperlpa.ui.components.rememberOverscrollOffsetCallback
 import app.hyperlpa.ui.components.rememberProfileArtworkBitmaps
 import app.hyperlpa.ui.components.rowMutation
 import app.hyperlpa.ui.navigation.AppRoute
@@ -144,6 +155,10 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import app.hyperlpa.ui.components.rememberMeasuredScrollBarAdapter
+import top.yukonga.miuix.kmp.basic.VerticalScrollBar
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Next
@@ -185,6 +200,8 @@ fun ProfilesScreen(
     onRename: (String, String) -> Unit,
     refreshPending: Boolean = false,
     onRefresh: () -> Unit,
+    retryPending: Boolean = false,
+    onRetry: () -> Unit = onRefresh,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
     onViewportChanged: (app.hyperlpa.ui.components.HeaderViewport) -> Unit = {},
@@ -211,7 +228,6 @@ fun ProfilesScreen(
         cloudIconLookupPending = state.settings.loadOperatorIcons && !state.profileEnrichmentReady,
     )
     val lastPageState = remember { LastPageState() }
-    val artworkWarmupReady by ProfileArtworkSnapshots.ready.collectAsStateWithLifecycle()
     val hasNoSearchResults = state.searchQuery.isNotBlank() &&
         state.lpa.profiles.isNotEmpty() &&
         profiles.isEmpty()
@@ -252,14 +268,11 @@ fun ProfilesScreen(
         )
         else -> stringResource(app.hyperlpa.R.string.reader_none_message)
     }
-    // Cold-start thumbnail warmup may finish behind the first loader; network enrichment does not.
     val pageState = profilesPageState(
-        state.lpa, profiles, refreshPending = refreshPending,
+        state.lpa, profiles, refreshPending = refreshPending, retryPending = retryPending,
         awaitInitialContent = lastPageState.kind == PageStateKind.LOADING,
-        awaitInitialArtwork = state.settings.showProfileIconOnHome &&
-            lastPageState.kind == PageStateKind.LOADING && !artworkWarmupReady,
     )
-    val inlineReaderLoading = pageState == PageStateKind.LOADING && connection != null &&
+    val inlineReaderLoading = !retryPending && pageState == PageStateKind.LOADING && connection != null &&
         lastPageState.kind != PageStateKind.LOADING
     val hostState = if (pageState == PageStateKind.LOADING && !inlineReaderLoading) {
         PageStateKind.LOADING
@@ -331,7 +344,7 @@ fun ProfilesScreen(
                     modifier = fillModifier,
                     icon = model.icon,
                     actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
+                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRetry() } },
                 )
                 PageStateKind.EMPTY -> EmptyState(
                     title = model.title,
@@ -339,7 +352,7 @@ fun ProfilesScreen(
                     modifier = fillModifier,
                     icon = model.icon,
                     actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRefresh() } },
+                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRetry() } },
                 )
                 PageStateKind.CONTENT -> Unit
             }
@@ -348,16 +361,13 @@ fun ProfilesScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         PagePullToRefresh(
-            suppressRefresh = pageState == PageStateKind.LOADING,
+            suppressRefresh = pageState == PageStateKind.LOADING || pageState == PageStateKind.ERROR,
             isRefreshing = isRefreshing,
             enabled = state.lpa.initialized && (state.lpa.operation is LpaOperation.Idle || isRefreshing),
-            onRefresh = {
-                // A pull on the no-reader state also asks for missing Bluetooth access, which must
-                // never stop the other reader providers from refreshing.
-                if (pageState == PageStateKind.ERROR) onResolveReaderAccess()
-                onRefresh()
-            },
-            modifier = Modifier.fillMaxSize().overScrollVertical(),
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().overScrollVertical(
+                onOffsetChanged = rememberOverscrollOffsetCallback(scrollBehavior),
+            ),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap,
                 bottom = contentPadding.calculateBottomPadding(),
@@ -383,6 +393,7 @@ fun ProfilesScreen(
                     label = "profile-layout",
                 ) { grid ->
                     if (grid) {
+                    Box(Modifier.fillMaxSize()) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(280.dp),
                         state = gridState,
@@ -437,7 +448,15 @@ fun ProfilesScreen(
                             }
                         }
                     }
+                    VerticalScrollBar(
+                        adapter = rememberMeasuredScrollBarAdapter(gridState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                        trackPadding = contentPadding,
+                        topAppBarScrollBehavior = scrollBehavior,
+                    )
+                    }
                     } else {
+                    Box(Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -482,6 +501,13 @@ fun ProfilesScreen(
                             }
                         }
                     }
+                    VerticalScrollBar(
+                        adapter = rememberMeasuredScrollBarAdapter(listState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                        trackPadding = contentPadding,
+                        topAppBarScrollBehavior = scrollBehavior,
+                    )
+                    }
                 }
                 }
                 }
@@ -504,8 +530,9 @@ internal fun profilesPageState(
     profiles: List<ProfileInfo>,
     refreshPending: Boolean = false,
     awaitInitialContent: Boolean = false,
-    awaitInitialArtwork: Boolean = false,
+    retryPending: Boolean = false,
 ): PageStateKind = when {
+    retryPending -> PageStateKind.LOADING
     lpa.operation is LpaOperation.Connecting && lpa.operation.readerId != null &&
         lpa.operation.readerId != lpa.selectedReaderId -> PageStateKind.LOADING
     lpa.operation is LpaOperation.Connecting && !lpa.readerSnapshotPendingRefresh &&
@@ -520,7 +547,6 @@ internal fun profilesPageState(
         !lpa.readerSnapshotPendingRefresh -> PageStateKind.LOADING
     !lpa.initialized ||
         (lpa.operation is LpaOperation.DiscoveringReaders && lpa.profiles.isEmpty()) -> PageStateKind.LOADING
-    awaitInitialArtwork && !lpa.readerSnapshotPendingRefresh && lpa.profiles.isNotEmpty() -> PageStateKind.LOADING
     lpa.readers.isEmpty() -> PageStateKind.ERROR
     lpa.selectedReader == null -> PageStateKind.EMPTY
     // An empty list is unconfirmed until the refresh finishes; the pull-to-refresh indicator
@@ -573,58 +599,60 @@ private fun ProfileActionsOverlay(
         profile?.let { selectedProfile ->
             val isEnabled = selectedProfile.state == ProfileState.ENABLED
             Column {
-                ArrowPreference(
-                    title = stringResource(
-                        if (selectedProfile.isPinned) {
-                            R.string.profile_action_unpin
-                        } else {
-                            R.string.profile_action_pin
-                        },
-                    ),
-                    summary = stringResource(
-                        if (selectedProfile.isPinned) {
-                            R.string.profile_action_unpin_summary
-                        } else {
-                            R.string.profile_action_pin_summary
-                        },
-                    ),
-                    onClick = {
-                        onSetPinned(selectedProfile.iccid, !selectedProfile.isPinned)
-                        isClosing = true
-                    },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.profile_rename),
-                    summary = stringResource(R.string.profile_rename_summary),
-                    onClick = {
-                        if (!isClosing) {
-                            renameProfile = selectedProfile
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    ArrowPreference(
+                        title = stringResource(
+                            if (selectedProfile.isPinned) {
+                                R.string.profile_action_unpin
+                            } else {
+                                R.string.profile_action_pin
+                            },
+                        ),
+                        summary = stringResource(
+                            if (selectedProfile.isPinned) {
+                                R.string.profile_action_unpin_summary
+                            } else {
+                                R.string.profile_action_pin_summary
+                            },
+                        ),
+                        onClick = {
+                            onSetPinned(selectedProfile.iccid, !selectedProfile.isPinned)
                             isClosing = true
-                            showHomeRename = true
-                        }
-                    },
-                )
-                ArrowPreference(
-                    title = stringResource(
-                        if (isEnabled) {
-                            R.string.profile_action_disable
-                        } else {
-                            R.string.profile_action_enable
                         },
-                    ),
-                    summary = stringResource(
-                        if (isEnabled) {
-                            R.string.profile_action_disable_summary
-                        } else {
-                            R.string.profile_action_enable_summary
+                    )
+                    ArrowPreference(
+                        title = stringResource(R.string.profile_rename),
+                        summary = stringResource(R.string.profile_rename_summary),
+                        onClick = {
+                            if (!isClosing) {
+                                renameProfile = selectedProfile
+                                isClosing = true
+                                showHomeRename = true
+                            }
                         },
-                    ),
-                    enabled = !profileSwitchLocked,
-                    onClick = {
-                        onEnableChange(selectedProfile.iccid, !isEnabled)
-                        isClosing = true
-                    },
-                )
+                    )
+                    ArrowPreference(
+                        title = stringResource(
+                            if (isEnabled) {
+                                R.string.profile_action_disable
+                            } else {
+                                R.string.profile_action_enable
+                            },
+                        ),
+                        summary = stringResource(
+                            if (isEnabled) {
+                                R.string.profile_action_disable_summary
+                            } else {
+                                R.string.profile_action_enable_summary
+                            },
+                        ),
+                        enabled = !profileSwitchLocked,
+                        onClick = {
+                            onEnableChange(selectedProfile.iccid, !isEnabled)
+                            isClosing = true
+                        },
+                    )
+                }
                 ProfileActionSheetFooterSpacer()
             }
         }
@@ -989,9 +1017,7 @@ internal fun ProfileCard(
                     enabled = switchEnabled,
                     colors = SwitchDefaults.switchColors(
                         disabledCheckedThumbColor = MiuixTheme.colorScheme.onPrimary,
-                        disabledUncheckedThumbColor = if (MiuixTheme.isDynamicColor) {
-                            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        } else MiuixTheme.colorScheme.onSecondary,
+                        disabledUncheckedThumbColor = MiuixTheme.colorScheme.onSecondary,
                         disabledCheckedTrackColor = MiuixTheme.colorScheme.primary,
                         disabledUncheckedTrackColor = MiuixTheme.colorScheme.secondary,
                     ),
@@ -1212,6 +1238,8 @@ fun NotificationsScreen(
     onDelete: (Long) -> Unit,
     refreshPending: Boolean = false,
     onRefresh: () -> Unit,
+    retryPending: Boolean = false,
+    onRetry: () -> Unit = onRefresh,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     val profileFallbackName = stringResource(R.string.profile_default_name)
@@ -1232,17 +1260,19 @@ fun NotificationsScreen(
     val hasReader = state.lpa.selectedReader != null
 
     val resultState = when {
-        !state.lpa.initialized -> PageStateKind.LOADING
+        retryPending || !state.lpa.initialized -> PageStateKind.LOADING
         !hasReader -> PageStateKind.ERROR
         state.lpa.notifications.isEmpty() -> PageStateKind.EMPTY
         else -> PageStateKind.CONTENT
     }
     PagePullToRefresh(
-        suppressRefresh = resultState == PageStateKind.LOADING,
+        suppressRefresh = resultState == PageStateKind.LOADING || resultState == PageStateKind.ERROR,
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         enabled = state.lpa.initialized && (state.lpa.operation is LpaOperation.Idle || isRefreshing),
-        modifier = modifier.fillMaxSize().overScrollVertical(),
+        modifier = modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = rememberOverscrollOffsetCallback(scrollBehavior),
+        ),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + RefreshHeaderTopGap),
         topAppBarScrollBehavior = scrollBehavior,
     ) {
@@ -1251,21 +1281,29 @@ fun NotificationsScreen(
                 var shownNotifications by remember { mutableStateOf(state.lpa.notifications) }
                 if (resultState == kind) shownNotifications = state.lpa.notifications
                 CenteredContent { sidePadding ->
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().scrollEndHaptic(),
-                        overscrollEffect = null,
-                        contentPadding = PaddingValues(start = sidePadding, end = sidePadding,
-                            top = contentPadding.calculateTopPadding() + 12.dp,
-                            bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
-                        items(shownNotifications, key = LpaNotification::sequenceNumber, contentType = { "pending-notification" }) { notification ->
-                            val profile = profilesByIccid[notification.iccid]
-                            NotificationCard(notification = notification,
-                                modifier = rowMutation(),
-                                profileName = profile?.let { formatProfileDisplayName(it,
-                                    state.settings.phoneFormatStrategy, profileFallbackName,
-                                    state.settings.profileNameRedaction).fullText },
-                                providerName = profile?.providerName?.takeIf(String::isNotBlank),
-                                onClick = { openActions(notification) })
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().scrollEndHaptic(),
+                            overscrollEffect = null,
+                            contentPadding = PaddingValues(start = sidePadding, end = sidePadding,
+                                top = contentPadding.calculateTopPadding() + 12.dp,
+                                bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
+                            items(shownNotifications, key = LpaNotification::sequenceNumber, contentType = { "pending-notification" }) { notification ->
+                                val profile = profilesByIccid[notification.iccid]
+                                NotificationCard(notification = notification,
+                                    modifier = rowMutation(),
+                                    profileName = profile?.let { formatProfileDisplayName(it,
+                                        state.settings.phoneFormatStrategy, profileFallbackName,
+                                        state.settings.profileNameRedaction).fullText },
+                                    providerName = profile?.providerName?.takeIf(String::isNotBlank),
+                                    onClick = { openActions(notification) })
+                            }
                         }
+                        VerticalScrollBar(
+                            adapter = rememberMeasuredScrollBarAdapter(listState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                            trackPadding = contentPadding,
+                            topAppBarScrollBehavior = scrollBehavior,
+                        )
                     }
                 }
             } else {
@@ -1280,7 +1318,7 @@ fun NotificationsScreen(
                     icon = if (kind == PageStateKind.ERROR) ReaderStateIcon else MiuixIcons.Symbol.Community,
                     modifier = insets,
                     actionText = stringResource(R.string.common_retry).takeIf { kind == PageStateKind.ERROR },
-                    onAction = onRefresh,
+                    onAction = onRetry,
                 )
                 }
             }
@@ -1371,22 +1409,24 @@ private fun NotificationActionsSheet(
         onDismissFinished = onDismissFinished,
     ) {
         Column {
-            ArrowPreference(
-                title = stringResource(R.string.notifications_option_send),
-                summary = stringResource(R.string.notifications_option_send_summary),
-                onClick = onSend,
-            )
-            ArrowPreference(
-                title = stringResource(R.string.notification_history_option_details),
-                summary = stringResource(R.string.notifications_option_details_summary),
-                onClick = onViewDetails,
-            )
-            ArrowPreference(
-                title = stringResource(R.string.notifications_option_delete),
-                summary = stringResource(R.string.notifications_option_delete_summary),
-                titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
-                onClick = onDelete,
-            )
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                ArrowPreference(
+                    title = stringResource(R.string.notifications_option_send),
+                    summary = stringResource(R.string.notifications_option_send_summary),
+                    onClick = onSend,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.notification_history_option_details),
+                    summary = stringResource(R.string.notifications_option_details_summary),
+                    onClick = onViewDetails,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.notifications_option_delete),
+                    summary = stringResource(R.string.notifications_option_delete_summary),
+                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                    onClick = onDelete,
+                )
+            }
             ProfileActionSheetFooterSpacer()
         }
     }
@@ -1547,8 +1587,8 @@ private fun NotificationHistoryCard(
     val timestamp = entry.timestamp.formatReminderDateTime()
     GroupedCard(modifier = modifier, onClick = onClick, onLongPress = onLongPress) {
         BasicComponent(
-            title = "$actionLabel · $operationLabel",
-            summary = "$profileLabel\n$statusLabel · $timestamp",
+            title = "$actionLabel, $operationLabel",
+            summary = "$profileLabel\n$statusLabel, $timestamp",
             startAction = { app.hyperlpa.ui.components.AppIcon(
                 packageName = app.hyperlpa.BuildConfig.APPLICATION_ID, label = stringResource(R.string.app_name),
                 modifier = Modifier.padding(end = 12.dp),
@@ -1637,6 +1677,7 @@ private fun NotificationDetailsSheet(
         show = show,
         title = profileName ?: stringResource(R.string.notification_details_title),
         startAction = { NotificationSheetCloseButton(onDismissRequest) },
+        insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
         scrollOffset = { if (sheetList.firstVisibleItemIndex > 0) Float.MAX_VALUE else sheetList.firstVisibleItemScrollOffset.toFloat() },
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
@@ -1725,6 +1766,7 @@ private fun NotificationHistoryDetailsSheet(
         show = show,
         title = entry.profileName ?: operationLabel,
         startAction = { NotificationSheetCloseButton(onDismissRequest) },
+        insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
         scrollOffset = { if (sheetList.firstVisibleItemIndex > 0) Float.MAX_VALUE else sheetList.firstVisibleItemScrollOffset.toFloat() },
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
@@ -1844,23 +1886,25 @@ private fun NotificationHistoryActionsSheet(
         onDismissFinished = onDismissFinished,
     ) {
         Column {
-            ArrowPreference(
-                title = stringResource(R.string.notification_history_option_details),
-                summary = stringResource(R.string.notification_history_option_details_summary),
-                onClick = onViewDetails,
-            )
-            if (entry.sequenceNumber != null) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 ArrowPreference(
-                    title = stringResource(R.string.notification_history_option_resend),
-                    summary = stringResource(R.string.notification_history_option_resend_summary),
-                    onClick = onResend,
+                    title = stringResource(R.string.notification_history_option_details),
+                    summary = stringResource(R.string.notification_history_option_details_summary),
+                    onClick = onViewDetails,
+                )
+                if (entry.sequenceNumber != null) {
+                    ArrowPreference(
+                        title = stringResource(R.string.notification_history_option_resend),
+                        summary = stringResource(R.string.notification_history_option_resend_summary),
+                        onClick = onResend,
+                    )
+                }
+                ArrowPreference(
+                    title = stringResource(R.string.notification_history_option_delete),
+                    summary = stringResource(R.string.notification_history_option_delete_summary),
+                    onClick = onDelete,
                 )
             }
-            ArrowPreference(
-                title = stringResource(R.string.notification_history_option_delete),
-                summary = stringResource(R.string.notification_history_option_delete_summary),
-                onClick = onDelete,
-            )
             ProfileActionSheetFooterSpacer()
         }
     }
@@ -1869,15 +1913,13 @@ private fun NotificationHistoryActionsSheet(
 @Composable
 private fun NotificationSheetCloseButton(onDismissRequest: () -> Unit) {
     val dismiss = LocalDismissState.current ?: onDismissRequest
-    PlainIconButton(
+    GlassIconButton(
         onClick = dismiss,
-        minWidth = 44.dp,
-        minHeight = 44.dp,
+        modifier = Modifier.padding(start = 12.dp),
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1, defaultSize = 28.dp),
             contentDescription = stringResource(R.string.common_close),
-            modifier = Modifier.size(24.dp).scale(1.25f),
             tint = MiuixTheme.colorScheme.onSurface,
         )
     }
@@ -1970,6 +2012,7 @@ fun ToolsScreen(
         modifier = modifier,
         contentPadding = contentPadding,
         scrollBehavior = scrollBehavior,
+        packStaticContent = true,
     ) {
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tools_profile_management)) }
         item {
@@ -2054,94 +2097,219 @@ fun SettingsScreen(
     scrollBehavior: ScrollBehavior,
     onNavigate: (AppRoute) -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    active: Boolean = true,
 ) {
+    val useMonet = state.settings.useMonet
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchIndex = rememberSettingsSearchIndex()
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val searchResults = remember(trimmedQuery, searchIndex) {
+        searchSettings(trimmedQuery, searchIndex)
+    }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val clearSearch: () -> Unit = {
+        searchQuery = ""
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    val backEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = backEventState,
+        isBackEnabled = active && isSearching,
+        onBackCompleted = clearSearch,
+    )
+    val bottomInset = maxOf(
+        contentPadding.calculateBottomPadding(),
+        with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() },
+    )
+    val effectivePadding = PaddingValues(
+        top = contentPadding.calculateTopPadding(),
+        bottom = bottomInset,
+    )
     PreferencePage(
         listState = listState,
         modifier = modifier,
-        contentPadding = contentPadding,
+        contentPadding = effectivePadding,
         scrollBehavior = scrollBehavior,
     ) {
-        item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.settings_personalisation)) }
-        item {
-            GroupedCard {
-                LanguagePreference(
-                    languageState = languageState,
-                    onSelectLanguage = onSelectLanguage,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_appearance_theme),
-                    summary = stringResource(R.string.settings_appearance_theme_summary),
-                    onClick = { onNavigate(AppRoute.AppearanceSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_profile_display),
-                    summary = stringResource(R.string.settings_profile_display_summary),
-                    onClick = { onNavigate(AppRoute.ProfileDisplaySettings) },
+        item(key = "settings-search") {
+            app.hyperlpa.ui.components.Os4SearchField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it.take(MaxSearchQueryCharacters) },
+                label = stringResource(R.string.settings_search),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 6.dp),
+            )
+        }
+        if (!isSearching) {
+            item(key = "settings-card-personalisation") {
+                GroupedCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(SettingsOptionsFadeMillis),
+                        placementSpec = null,
+                        fadeOutSpec = tween(SettingsOptionsFadeMillis),
+                    ),
+                ) {
+                    LanguagePreference(
+                        languageState = languageState,
+                        onSelectLanguage = onSelectLanguage,
+                        useMonet = useMonet,
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.APPEARANCE,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.PROFILE_DISPLAY,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.ProfileDisplaySettings) },
+                    )
+                }
+            }
+            item(key = "settings-card-lpa") {
+                GroupedCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(SettingsOptionsFadeMillis),
+                        placementSpec = null,
+                        fadeOutSpec = tween(SettingsOptionsFadeMillis),
+                    ),
+                ) {
+                    SettingsEntryPreference(
+                        group = SettingsGroup.READERS,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.ReaderSettings) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.REMOTE_DEVICES,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.RemoteDevices) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.COMPATIBILITY,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.CompatibilityWizard) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.NOTIFICATIONS,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.NotificationSettings) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.ADVANCED,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.AdvancedSettings) },
+                    )
+                }
+            }
+            item(key = "settings-card-privacy") {
+                GroupedCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(SettingsOptionsFadeMillis),
+                        placementSpec = null,
+                        fadeOutSpec = tween(SettingsOptionsFadeMillis),
+                    ),
+                ) {
+                    SettingsEntryPreference(
+                        group = SettingsGroup.PRIVACY,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.PrivacySettings) },
+                    )
+                }
+            }
+            item(key = "settings-card-app") {
+                GroupedCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(SettingsOptionsFadeMillis),
+                        placementSpec = null,
+                        fadeOutSpec = tween(SettingsOptionsFadeMillis),
+                    ),
+                ) {
+                    SettingsEntryPreference(
+                        group = SettingsGroup.BACKUP,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.BackupRestoreSettings) },
+                    )
+                    SettingsEntryPreference(
+                        group = SettingsGroup.ABOUT,
+                        useMonet = useMonet,
+                        onClick = { onNavigate(AppRoute.About) },
+                    )
+                }
+            }
+        } else if (searchResults.isEmpty()) {
+            inlinePageStateItem(key = "settings-search-empty", listState = listState) { stateModifier ->
+                EmptyState(
+                    title = stringResource(R.string.settings_search_empty),
+                    message = stringResource(R.string.profiles_search_empty_message),
+                    icon = MiuixIcons.Symbol.Search,
+                    actionText = stringResource(R.string.common_clear),
+                    onAction = clearSearch,
+                    modifier = stateModifier,
                 )
             }
-        }
-        item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.settings_lpa_section)) }
-        item {
-            GroupedCard {
-                ArrowPreference(
-                    title = stringResource(R.string.settings_reader_types),
-                    summary = stringResource(R.string.settings_reader_types_summary),
-                    onClick = { onNavigate(AppRoute.ReaderSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.remote_title),
-                    summary = stringResource(R.string.remote_settings_summary),
-                    onClick = { onNavigate(AppRoute.RemoteDevices) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_compatibility_setup),
-                    summary = stringResource(R.string.settings_compatibility_setup_summary),
-                    onClick = { onNavigate(AppRoute.CompatibilityWizard) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_notification_processing),
-                    summary = stringResource(R.string.settings_notification_processing_summary),
-                    onClick = { onNavigate(AppRoute.NotificationSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_advanced_lpa),
-                    summary = stringResource(R.string.settings_advanced_lpa_summary),
-                    onClick = { onNavigate(AppRoute.AdvancedSettings) },
-                )
-            }
-        }
-        item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.settings_privacy_section)) }
-        item {
-            GroupedCard {
-                ArrowPreference(
-                    title = stringResource(R.string.settings_privacy_cloud),
-                    summary = stringResource(R.string.settings_privacy_cloud_summary),
-                    onClick = { onNavigate(AppRoute.PrivacySettings) },
-                )
-            }
-        }
-        item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.settings_app_section)) }
-        item {
-            GroupedCard {
-                ArrowPreference(
-                    title = stringResource(R.string.settings_backup_restore),
-                    summary = stringResource(R.string.settings_backup_restore_summary),
-                    onClick = { onNavigate(AppRoute.BackupRestoreSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_about),
-                    summary = stringResource(R.string.settings_about_summary),
-                    onClick = { onNavigate(AppRoute.About) },
-                )
+        } else {
+            items(
+                items = searchResults,
+                key = { "settings-search-${it.group.name}" },
+                contentType = { "settings-search-group" },
+            ) { result ->
+                GroupedCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(SettingsResultsFadeMillis),
+                        placementSpec = null,
+                        fadeOutSpec = tween(SettingsResultsFadeMillis),
+                    ),
+                ) {
+                    if (result.group == SettingsGroup.LANGUAGE) {
+                        LanguagePreference(
+                            languageState = languageState,
+                            onSelectLanguage = onSelectLanguage,
+                            useMonet = useMonet,
+                        )
+                    } else {
+                        result.entries.forEachIndexed { index, entry ->
+                            SettingsSearchResultRow(
+                                entry = entry,
+                                query = trimmedQuery,
+                                showIcon = index == 0,
+                                useMonet = useMonet,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    entry.route?.let(onNavigate)
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
+private fun SettingsEntryPreference(
+    group: SettingsGroup,
+    useMonet: Boolean,
+    onClick: () -> Unit,
+) {
+    ArrowPreference(
+        title = stringResource(group.titleRes),
+        startAction = { SettingsRowIcon(group = group, useMonet = useMonet) },
+        onClick = onClick,
+    )
+}
+
+@Composable
 private fun LanguagePreference(
     languageState: AppLanguageState,
     onSelectLanguage: (Int) -> Unit,
+    useMonet: Boolean,
 ) {
     val systemLabel = stringResource(R.string.settings_language_system)
     val items = remember(systemLabel, languageState.options) {
@@ -2156,9 +2324,13 @@ private fun LanguagePreference(
         items = items,
         selectedIndex = languageState.selectedIndex + 1,
         enabled = languageState.options.isNotEmpty(),
+        startAction = { SettingsRowIcon(group = SettingsGroup.LANGUAGE, useMonet = useMonet) },
         onSelectedIndexChange = { index -> onSelectLanguage(index - 1) },
     )
 }
+
+private const val SettingsOptionsFadeMillis = 180
+private const val SettingsResultsFadeMillis = 150
 
 @Composable
 private fun PreferencePage(
@@ -2166,26 +2338,35 @@ private fun PreferencePage(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    packStaticContent: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val pageContent = MishkaPageContent(content)
     CenteredContent(modifier = modifier) { sidePadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            overscrollEffect = null,
-            contentPadding = PaddingValues(
-                start = sidePadding,
-                end = sidePadding,
-                top = contentPadding.calculateTopPadding() + pageContent.topPadding,
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
-            ),
-            content = pageContent.content,
-        )
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(onOffsetChanged = rememberOverscrollOffsetCallback(scrollBehavior))
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                overscrollEffect = null,
+                contentPadding = PaddingValues(
+                    start = sidePadding,
+                    end = sidePadding,
+                    top = contentPadding.calculateTopPadding() + pageContent.topPadding,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                ),
+                content = if (packStaticContent) pageContent.packedContent else pageContent.content,
+            )
+            VerticalScrollBar(
+                adapter = rememberMeasuredScrollBarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                trackPadding = contentPadding,
+                topAppBarScrollBehavior = scrollBehavior,
+            )
+        }
     }
 }
 

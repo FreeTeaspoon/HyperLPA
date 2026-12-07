@@ -221,6 +221,7 @@ private fun TorchAction(torchOn: Boolean, onClick: () -> Unit) {
         Icon(
             painter = painterResource(R.drawable.ic_scanner_torch),
             contentDescription = stringResource(if (torchOn) R.string.activation_scanner_torch_off else R.string.activation_scanner_torch_on),
+            modifier = Modifier.size(28.dp),
             tint = androidx.compose.animation.animateColorAsState(
                 if (torchOn) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
                 animationSpec = androidx.compose.animation.core.tween(150),

@@ -26,10 +26,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.R
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -100,7 +98,7 @@ fun TextInputDialog(
         val shownError = validationError ?: error.takeUnless { editedSinceError }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         val canConfirm = confirmEnabled && validationError == null && (allowBlank || value.text.isNotBlank())
-        TextField(
+        GlassTextField(
             value = value,
             onValueChange = { input ->
                 val filtered = inputFilter(input.text)

@@ -11,7 +11,8 @@ class AppSettingsValidationTest {
         val settings = AppSettings()
 
         assertEquals(false, settings.compatibilityWizardCompleted)
-        assertEquals(false, settings.predictiveBack)
+        assertEquals(true, settings.blurEnabled)
+        assertEquals(true, settings.predictiveBack)
         assertEquals(DEFAULT_INTERFACE_SCALE, settings.densityScale)
         assertEquals(NavigationLabels.ICON_AND_TEXT, settings.navigationLabels)
         assertEquals(ProfileNameRedactionMode.NONE, settings.profileNameRedaction)

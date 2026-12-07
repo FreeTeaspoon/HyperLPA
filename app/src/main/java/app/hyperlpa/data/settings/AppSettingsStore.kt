@@ -113,6 +113,8 @@ enum class RedactionMode {
     FULL,
 }
 
+private const val DefaultPredictiveBack = true
+
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -121,7 +123,7 @@ data class AppSettings(
     val accent: ThemeAccent = ThemeAccent.SYSTEM,
     val palette: ThemePalette = ThemePalette.TONAL_SPOT,
     val blurEnabled: Boolean = true,
-    val predictiveBack: Boolean = false,
+    val predictiveBack: Boolean = DefaultPredictiveBack,
     val densityScale: Float = DEFAULT_INTERFACE_SCALE,
     val navigationLabels: NavigationLabels = NavigationLabels.ICON_AND_TEXT,
     val profileLayout: ProfileLayout = ProfileLayout.LIST,
@@ -481,7 +483,7 @@ class AppSettingsStore(context: Context) {
         accent = preferences.enum(Keys.Accent, ThemeAccent.SYSTEM),
         palette = preferences.enum(Keys.Palette, ThemePalette.TONAL_SPOT),
         blurEnabled = preferences[Keys.BlurEnabled] ?: true,
-        predictiveBack = preferences[Keys.PredictiveBack] ?: false,
+        predictiveBack = preferences[Keys.PredictiveBack] ?: DefaultPredictiveBack,
         densityScale = normalizedInterfaceScale(
             preferences[Keys.DensityScale] ?: DEFAULT_INTERFACE_SCALE,
         ),
