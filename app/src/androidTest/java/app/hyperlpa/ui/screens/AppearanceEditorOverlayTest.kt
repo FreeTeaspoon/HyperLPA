@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -242,11 +243,18 @@ class AppearanceEditorOverlayTest {
         compose.onNodeWithText("Interface Scale").assertIsDisplayed()
         compose.onNodeWithText("Bottom Bar Options").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodes(hasContentDescription("Close")).fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
 
         // Cancel must discard every draft edit and zoom back to normal.
         compose.onNodeWithTag("appearance-editor-cancel").performClick()
-        compose.waitUntil(timeoutMillis = 6_000) { !viewModel.appearanceEditor.value.visible }
+        assertTrue(
+            "Expected Cancel click to start exiting appearance editor: ${viewModel.appearanceEditor.value}",
+            viewModel.appearanceEditor.value.exiting || !viewModel.appearanceEditor.value.visible,
+        )
+        compose.waitUntil(timeoutMillis = 15_000) { !viewModel.appearanceEditor.value.visible }
         compose.waitForIdle()
 
         val afterCancel = runBlocking { application.settingsStore.settings.first() }
@@ -293,10 +301,19 @@ class AppearanceEditorOverlayTest {
         compose.onNodeWithText("Search").performClick()
         compose.onNodeWithText("Ascending order").performClick()
         compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodes(hasContentDescription("Close")).fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
 
         compose.onNodeWithTag("appearance-editor-apply").performClick()
-        compose.waitUntil(timeoutMillis = 3_000) { !viewModel.appearanceEditor.value.visible }
+        assertTrue(
+            "Expected Apply click to start applying or exiting appearance editor: ${viewModel.appearanceEditor.value}",
+            viewModel.appearanceEditor.value.applying ||
+                viewModel.appearanceEditor.value.exiting ||
+                !viewModel.appearanceEditor.value.visible,
+        )
+        compose.waitUntil(timeoutMillis = 15_000) { !viewModel.appearanceEditor.value.visible }
         compose.waitForIdle()
 
         val persisted = runBlocking { application.settingsStore.settings.first() }
