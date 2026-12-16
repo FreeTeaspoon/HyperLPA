@@ -1,7 +1,10 @@
 import { decode, encode, parseInvitation, relayOrigin, secret, validId } from "./crypto";
 import type { Identity, Peer } from "./types";
-const aad = new TextEncoder().encode("HyperLPA browser identity v1");
+const utf8 = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const aad = utf8.encode("HyperLPA browser identity v1");
 let opening: Promise<IDBDatabase> | undefined;
+let cachedKey: Promise<CryptoKey> | undefined;
 function database() {
   return opening ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open("hyperlpa-browser-v1", 1);
@@ -26,11 +29,20 @@ async function put(key: string, value: unknown) {
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
-async function localKey() {
-  const existing = await get<CryptoKey>("key");
-  if (existing) return existing;
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  await put("key", key); return key;
+function localKey(): Promise<CryptoKey> {
+  if (cachedKey) return cachedKey;
+  const promise = (async () => {
+    const existing = await get<CryptoKey>("key");
+    if (existing) return existing;
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await put("key", key);
+    return key;
+  })();
+  cachedKey = promise;
+  void promise.catch(() => {
+    if (cachedKey === promise) cachedKey = undefined;
+  });
+  return promise;
 }
 export function validatePeer(value: Peer): Peer {
   if (!value || !validId(value.id) || !validId(value.pair) || typeof value.name !== "string" ||
@@ -74,13 +86,14 @@ export async function loadIdentity(): Promise<Identity | undefined> {
   if (!value) return;
   const key = await get<CryptoKey>("key");
   if (!key) throw new Error("Browser key is missing. Restore your recovery file.");
+  cachedKey = Promise.resolve(key);
   const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(value.nonce), additionalData: aad }, key, decode(value.body));
-  return validateIdentity(JSON.parse(new TextDecoder().decode(plaintext)), true);
+  return validateIdentity(JSON.parse(utf8Decoder.decode(plaintext)), true);
 }
 export async function saveIdentity(value: Identity) {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const body = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad },
-    await localKey(), new TextEncoder().encode(JSON.stringify(value)));
+    await localKey(), utf8.encode(JSON.stringify(value)));
   await put("state", { nonce: encode(nonce), body: encode(new Uint8Array(body)) });
 }
 export async function forgetIdentity() { await put("state", undefined); }

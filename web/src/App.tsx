@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Download, Ellipsis, History, Info, KeyRound, Languages, Laptop, LoaderCircle, Monitor, Moon, Plus, RadioTower, RefreshCw, RotateCcw, Search, Settings2, ShieldCheck, Smartphone, SlidersHorizontal, Sun, Trash2, Unplug, Upload, X } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { commandLabel, controller } from "@/lib/controller";
@@ -51,9 +51,37 @@ const remoteSettingLabels = {
 } satisfies Record<keyof RemoteSettings, string>;
 const online = (s: ViewState, id: string) => s.connected && Date.now() - (s.online[id] ?? 0) < 60_000;
 const pageTitles = { devices: "Devices", profiles: "Profiles", notifications: "Notifications", history: "eUICC history", tools: "Phone tools", group: "Trusted group", activity: "Activity" } satisfies Record<Page, string>;
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const pluralRulesCache = new Map<string, Intl.PluralRules>();
 function errorMessage(error: unknown) { return t(messageForError(error)); }
-function localTime(time: number) { return new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" }).format(time); }
-function localNumber(value: number) { return new Intl.NumberFormat(getLanguage()).format(value); }
+function localTime(time: number) {
+  const locale = getLanguage();
+  let formatter = dateFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+    dateFormatters.set(locale, formatter);
+  }
+  return formatter.format(time);
+}
+function localNumber(value: number) {
+  const locale = getLanguage();
+  let formatter = numberFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale);
+    numberFormatters.set(locale, formatter);
+  }
+  return formatter.format(value);
+}
+function pluralCategory(count: number) {
+  const locale = getLanguage();
+  let rules = pluralRulesCache.get(locale);
+  if (!rules) {
+    rules = new Intl.PluralRules(locale);
+    pluralRulesCache.set(locale, rules);
+  }
+  return rules.select(count);
+}
 function historyStatus(status: string) {
   if (status === "SUCCEEDED" || status === "SUCCESS") return t("Completed");
   if (status === "FAILED") return t("Failed");
@@ -195,18 +223,45 @@ export function App() {
   const [browserId, setBrowserId] = useState(""); const [query, setQuery] = useState("");
   const identity = state.identity;
   const owner = identity?.role === "owner";
-  const phones = identity?.peers.filter(p => p.kind === "phone") ?? [];
-  const browsers = identity?.peers.filter(p => p.kind === "browser") ?? [];
-  const eligiblePhones = phones.filter(p => page === "profiles" ? p.profiles : page === "notifications" ? p.notifications : true);
+  const peers = identity?.peers;
+  const phones = useMemo(() => peers?.filter(p => p.kind === "phone") ?? [], [peers]);
+  const browsers = useMemo(() => peers?.filter(p => p.kind === "browser") ?? [], [peers]);
+  const eligiblePhones = useMemo(
+    () => phones.filter(p => page === "profiles" ? p.profiles : page === "notifications" ? p.notifications : true),
+    [phones, page],
+  );
   const phone = eligiblePhones.find(p => p.id === phoneId) ?? eligiblePhones.find(p => p.approved) ?? eligiblePhones[0];
-  const catalogs = phone ? Object.entries(state.snapshots).filter(([key]) => key.startsWith(phone.id + "/")).map(([, snapshot]) => snapshot) : [];
-  const readers = [...new Map(catalogs.flatMap(s => s.lpa.readers).filter(r => !r.deviceId).map(r => [r.id, r])).values()];
+  const readers = useMemo(() => {
+    if (!phone) return [];
+    const prefix = phone.id + "/";
+    const byId = new Map<string, Reader>();
+    for (const [key, item] of Object.entries(state.snapshots)) {
+      if (!key.startsWith(prefix)) continue;
+      for (const r of item.lpa.readers) {
+        if (!r.deviceId) byId.set(r.id, r);
+      }
+    }
+    return [...byId.values()];
+  }, [phone, state.snapshots]);
   const reader = readers.find(r => r.id === readerId) ?? readers[0];
   const snapshot = phone && reader ? state.snapshots[`${phone.id}/${reader.id}`] : undefined;
-  const profiles = snapshot?.lpa.profiles.map(profile => ({ ...profile,
+  const profiles = useMemo(() => snapshot?.lpa.profiles.map(profile => ({ ...profile,
     tags: snapshot.metadata?.[profile.iccid]?.tags ?? profile.tags,
     isPinned: snapshot.metadata?.[profile.iccid]?.isPinned ?? profile.isPinned,
-  })).sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned)) ?? [];
+  })).sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned)) ?? [], [snapshot]);
+  const notificationEntries = phone ? state.notifications[phone.id]?.entries : undefined;
+  const filteredNotifications = useMemo(() => {
+    if (!notificationEntries) return [];
+    const needle = query.trim().toLowerCase();
+    const list = needle
+      ? notificationEntries.filter(n => `${n.appLabel} ${n.title} ${n.text}`.toLowerCase().includes(needle))
+      : [...notificationEntries];
+    return list.sort((a, b) => b.timestamp - a.timestamp);
+  }, [notificationEntries, query]);
+  const sortedHistory = useMemo(
+    () => snapshot?.history?.length ? [...snapshot.history].sort((a, b) => b.timestampEpochMillis - a.timestampEpochMillis) : [],
+    [snapshot?.history],
+  );
   const pending = phone ? identity?.pending.find(p => p.peer === phone.id) : undefined;
   const phoneOnline = phone ? online(state, phone.id) : false;
   const lastRead = useRef("");
@@ -246,7 +301,7 @@ export function App() {
   </div></header><main id="main" className="shell" tabIndex={-1}>
     {!state.loaded ? <div className="initial-loading" role="status"><LoaderCircle className="spin" /><span>{t("Opening dashboard")}</span></div> : !identity ? <><Setup onRun={run} />{connectionError && <Alert variant="destructive"><AlertDescription>{connectionError}</AlertDescription></Alert>}</> : <>
       <div className="page-heading"><div><h1 tabIndex={-1}>{t(pageTitles[page])}</h1>
-        <p>{page === "devices" ? t(new Intl.PluralRules(getLanguage()).select(phones.length) === "one" ? "{count} phone · {online} online" : "{count} phones · {online} online", {
+        <p>{page === "devices" ? t(pluralCategory(phones.length) === "one" ? "{count} phone · {online} online" : "{count} phones · {online} online", {
           count: localNumber(phones.length), online: localNumber(phones.filter(peer => online(state, peer.id)).length),
         }) : page === "group" ? (owner ? t("Managed by this browser") : t("Managed by {owner}", {
           owner: identity.peers.find(peer => peer.id === identity.owner)?.name ?? t("your owner device"),
@@ -298,7 +353,7 @@ export function App() {
       {page === "notifications" && <>
         {phones.some(p => p.approved && p.notifications) ? <><div className="content-toolbar"><div className="toolbar picks">{phonePicker}<div className="search-field"><Search /><Input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Find a notification")} aria-label={t("Find a notification")} /></div></div><Button variant="ghost" disabled={!phone || !online(state, phone.id) || !phone.notifications} onClick={() => void run(() => controller.requestNotifications(phone!.id))}><RefreshCw data-icon="inline-start" />{t("Refresh")}</Button></div>
           {phone && online(state, phone.id) && state.notifications[phone.id]?.available ? <>
-            {state.notifications[phone.id].entries.filter(n => `${n.appLabel} ${n.title} ${n.text}`.toLowerCase().includes(query.toLowerCase())).length ? <div className="records">{state.notifications[phone.id].entries.filter(n => `${n.appLabel} ${n.title} ${n.text}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.timestamp - a.timestamp).map(n => <article className="notification-row" key={n.id}>
+            {filteredNotifications.length ? <div className="records">{filteredNotifications.map(n => <article className="notification-row" key={n.id}>
               <div className="record-main"><div className="notification-meta"><span>{n.appLabel || n.packageName}</span><time dateTime={new Date(n.timestamp).toISOString()}>{localTime(n.timestamp)}</time></div><h2>{n.title || t("Notification")}</h2><p>{n.text}</p></div>
               <div className="toolbar"><CopyButton value={n.text} label={t("Copy notification text")} /><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={t("Actions for notification {title}", { title: n.title })}><Ellipsis /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem variant="destructive" onSelect={() => ask({ actionLabel: t("Delete entry"), title: t("Delete this history entry?"), description: t("Removes this entry from HyperLPA’s notification history on the source phone. It does not delete the original message."), destructive: true, action: () => controller.deleteNotification(phone.id, n.id) })}>{t("Delete history entry")}</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent></DropdownMenu></div>
             </article>)}</div> : <NoItems icon={Bell} title={query ? t("No matching notifications") : t("No notifications yet")} description={query ? t("Try a different word or clear your search.") : t("Notifications from the apps allowed on this phone will appear here.")} />}
@@ -308,7 +363,7 @@ export function App() {
       </>}
       {page === "history" && <>
         {phones.some(p => p.approved && p.profiles) ? <><div className="content-toolbar"><div className="toolbar picks">{phonePicker}{readers.length > 0 && <Choose value={reader?.id ?? ""} onChange={setReaderId} label={t("Reader")}>{readers.map(r => <SelectItem value={r.id} key={r.id}>{r.name}</SelectItem>)}</Choose>}</div><BusyButton variant="ghost" busy={refreshing} disabled={!phone || !reader || !online(state, phone.id) || !!pending} onClick={() => void run(() => command({ action: "REFRESH" }))}><RefreshCw data-icon="inline-start" />{t("Refresh")}</BusyButton></div>
-          {snapshot?.history?.length ? <div className="records">{[...snapshot.history].sort((a, b) => b.timestampEpochMillis - a.timestampEpochMillis).map(entry => <div className="record-row" key={`${entry.timestampEpochMillis}-${entry.sequenceNumber ?? entry.notificationOperation}`}><History /><div className="record-main"><span>{t("{operation} notification", { operation: t(entry.notificationOperation.toLowerCase()) })} · {historyStatus(entry.status)}</span><div className="record-subtitle">{entry.profileName || entry.providerName || "eUICC"} · {localTime(entry.timestampEpochMillis)}</div><div className="record-subtitle identifier">{entry.endpointHost || entry.notificationAddress || t("No endpoint")}</div></div><div className="toolbar"><Button variant="ghost" size="icon" aria-label={t("Resend notification")} disabled={!!pending || !phone || !reader || !online(state, phone.id) || entry.action !== "SEND"} onClick={() => void run(() => command({ action: "RESEND_NOTIFICATION", history: entry }))}><RotateCcw /></Button><Button variant="ghost" size="icon" aria-label={t("Delete history entry")} className="text-destructive" disabled={!!pending || !phone || !reader || !online(state, phone.id)} onClick={() => ask({ actionLabel: t("Delete entry"), title: t("Delete this eUICC history entry?"), description: t("Remove the {operation} entry for {profile}? This cannot be undone.", { operation: t(entry.notificationOperation.toLowerCase()), profile: entry.profileName || entry.providerName || t("this eUICC") }), destructive: true, action: () => command({ action: "DELETE_HISTORY", history: entry, confirmed: true }) })}><Trash2 /></Button></div></div>)}</div> : <NoItems icon={History} title={t("No eUICC history")} description={t("Notification send and delete outcomes appear here after the phone processes them.")} />}
+          {sortedHistory.length ? <div className="records">{sortedHistory.map(entry => <div className="record-row" key={`${entry.timestampEpochMillis}-${entry.sequenceNumber ?? entry.notificationOperation}`}><History /><div className="record-main"><span>{t("{operation} notification", { operation: t(entry.notificationOperation.toLowerCase()) })} · {historyStatus(entry.status)}</span><div className="record-subtitle">{entry.profileName || entry.providerName || "eUICC"} · {localTime(entry.timestampEpochMillis)}</div><div className="record-subtitle identifier">{entry.endpointHost || entry.notificationAddress || t("No endpoint")}</div></div><div className="toolbar"><Button variant="ghost" size="icon" aria-label={t("Resend notification")} disabled={!!pending || !phone || !reader || !online(state, phone.id) || entry.action !== "SEND"} onClick={() => void run(() => command({ action: "RESEND_NOTIFICATION", history: entry }))}><RotateCcw /></Button><Button variant="ghost" size="icon" aria-label={t("Delete history entry")} className="text-destructive" disabled={!!pending || !phone || !reader || !online(state, phone.id)} onClick={() => ask({ actionLabel: t("Delete entry"), title: t("Delete this eUICC history entry?"), description: t("Remove the {operation} entry for {profile}? This cannot be undone.", { operation: t(entry.notificationOperation.toLowerCase()), profile: entry.profileName || entry.providerName || t("this eUICC") }), destructive: true, action: () => command({ action: "DELETE_HISTORY", history: entry, confirmed: true }) })}><Trash2 /></Button></div></div>)}</div> : <NoItems icon={History} title={t("No eUICC history")} description={t("Notification send and delete outcomes appear here after the phone processes them.")} />}
         </> : <NoItems icon={History} title={t("No profile access")} description={t("Grant profile access to a phone to view its eUICC history.")} />}
       </>}
       {page === "tools" && <>
@@ -417,7 +472,7 @@ function FormModal({ form, open, onClose, identity, command, returnFocus, phoneI
         });
         setBatchProgress(0);
         await controller.batchDownload(phoneId, readerId, eid, requests, setBatchProgress);
-        toast.success(t(new Intl.PluralRules(getLanguage()).select(requests.length) === "one" ? "{count} profile installed" : "{count} profiles installed", { count: localNumber(requests.length) })); onClose();
+        toast.success(t(pluralCategory(requests.length) === "one" ? "{count} profile installed" : "{count} profiles installed", { count: localNumber(requests.length) })); onClose();
       }
     } catch (error) { errors.report(error); } finally { setBusy(false); }
   }

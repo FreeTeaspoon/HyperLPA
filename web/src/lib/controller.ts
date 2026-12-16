@@ -3,7 +3,7 @@ import { messageForError, post, RelayConnection, RelayError } from "./relay";
 import { forgetIdentity, loadIdentity, saveIdentity, validateIdentity, validatePeer } from "./storage";
 import type { Activity, Command, Envelope, Identity, Message, Peer, Snapshot, ViewState } from "./types";
 
-type GroupResponse = { owner: string; package: string; revision: number; members: { id: string; role: string; status: string; revision: number }[] };
+type GroupResponse = { owner: string; package: string; revision: number; unchanged?: boolean; members: { id: string; role: string; status: string; revision: number }[] };
 export const commandLabel = (action: string) => ({ READERS: "Read devices", REFRESH: "Refresh profiles", SWITCH: "Switch profile",
   DELETE: "Delete profile", RENAME: "Rename profile", DOWNLOAD: "Download profile", RESET: "Reset eUICC",
   TAGS: "Update tags", PIN: "Pin profile", PROCESS_NOTIFICATION: "Process eUICC notification",
@@ -16,12 +16,16 @@ export class Controller {
   private connection?: RelayConnection;
   private timer?: ReturnType<typeof setInterval>;
   private saves: Promise<void> = Promise.resolve();
+  private ownerBackups: Promise<void> = Promise.resolve();
+  private ownerBackupPending = false;
   private tasks: Promise<unknown> = Promise.resolve();
   private publications: Promise<void> = Promise.resolve();
   private packets = new Packets();
   private seen = new Map<string, number>();
+  private lastSeenPrune = 0;
   private reads = new Map<string, { peer: string; readerId: string }>();
   private revisions = new Map<string, number>();
+  private requestWaiters = new Map<string, Set<() => void>>();
   private initialized = false;
   private refreshingGroup = false;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -43,17 +47,63 @@ export class Controller {
     try { this.emit({ identity: await loadIdentity(), loaded: true }); if (this.state.identity) this.start(); }
     catch (error) { this.emit({ loaded: true, error: messageForError(error) }); }
   }
-  private async persist(next: Identity) {
+  private async persist(next: Identity, syncBackup = false) {
     next = { ...next, updated: Math.max(Date.now(), (this.state.identity?.updated ?? 0) + 1) };
     this.emit({ identity: next });
     this.saves = this.saves.catch(() => {}).then(async () => {
       await saveIdentity(next);
-      if (next.role === "owner") {
-        const value = await sealPackage(next.token, next.id, next.id, next.updated!, next);
-        await post(next, "/v1/group/publish", { id: next.id, revision: next.updated, package: value });
-      }
     });
     await this.saves;
+    if (next.role === "owner") {
+      const backup = this.scheduleOwnerBackup();
+      if (syncBackup) await backup;
+    }
+  }
+  private scheduleOwnerBackup(): Promise<void> {
+    if (this.ownerBackupPending) return this.ownerBackups;
+    this.ownerBackupPending = true;
+    const run = this.ownerBackups.catch(() => {}).then(async () => {
+      this.ownerBackupPending = false;
+      const latest = this.state.identity;
+      if (!latest || latest.role !== "owner" || !latest.updated) return;
+      const value = await sealPackage(latest.token, latest.id, latest.id, latest.updated, latest);
+      await post(latest, "/v1/group/publish", { id: latest.id, revision: latest.updated, package: value });
+    });
+    this.ownerBackups = run;
+    void run.catch(() => {});
+    return run;
+  }
+  private notifyRequestWaiters(requestId: string) {
+    const waiters = this.requestWaiters.get(requestId);
+    if (!waiters) return;
+    this.requestWaiters.delete(requestId);
+    for (const wake of waiters) wake();
+  }
+  private waitForRequestUpdate(requestId: string, timeoutMs: number): Promise<boolean> {
+    return new Promise(resolve => {
+      let settled = false;
+      const wake = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.requestWaiters.get(requestId)?.delete(wake);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const waiters = this.requestWaiters.get(requestId);
+        waiters?.delete(wake);
+        if (waiters && waiters.size === 0) this.requestWaiters.delete(requestId);
+        resolve(false);
+      }, timeoutMs);
+      let waiters = this.requestWaiters.get(requestId);
+      if (!waiters) {
+        waiters = new Set();
+        this.requestWaiters.set(requestId, waiters);
+      }
+      waiters.add(wake);
+    });
   }
   private async interruptedSetup(identity: Identity, error: unknown) {
     if (error instanceof RelayError && error.status >= 400 && error.status < 500) {
@@ -78,7 +128,7 @@ export class Controller {
       await post(identity, "/v1/register", { id, token: identity.token }, enrollment);
       await post(identity, "/v1/group/create", {}, enrollment);
     } catch (error) { await this.interruptedSetup(identity, error); throw error; }
-    await this.persist(identity); this.start();
+    await this.persist(identity, true); this.start();
   }
   async join(code: string, name: string) {
     if (this.state.identity) throw new Error("A group is already configured in this browser.");
@@ -91,7 +141,7 @@ export class Controller {
     await saveIdentity(identity);
     try { await post(identity, "/v1/group/join", { id: identity.id, token: identity.token, ticket: invitation.ticket }); }
     catch (error) { await this.interruptedSetup(identity, error); throw error; }
-    await this.persist(identity); this.start();
+    await this.persist(identity, true); this.start();
   }
   async restore(identity: Identity) {
     await post(identity, "/v1/group/state");
@@ -111,8 +161,8 @@ export class Controller {
     });
     this.connection.start();
     this.timer = setInterval(() => {
-      this.emit();
       if (this.state.connected) void this.tick().catch(error => this.report(error));
+      else this.emit();
     }, 20_000);
   }
   private report(error: unknown) { this.emit({ error: messageForError(error, "An unexpected error occurred.") }); }
@@ -127,8 +177,14 @@ export class Controller {
     for (const pending of this.identity.pending) await this.send(this.peer(pending.peer), { kind: "status", requestId: pending.id });
   }
   private async tick() {
-    const notifications = Object.fromEntries(Object.entries(this.state.notifications).filter(([id]) => Date.now() - (this.state.online[id] ?? 0) < 60_000));
-    this.emit({ notifications });
+    const now = Date.now();
+    const entries = Object.entries(this.state.notifications);
+    const filtered = entries.filter(([id]) => now - (this.state.online[id] ?? 0) < 60_000);
+    if (filtered.length !== entries.length) {
+      this.emit({ notifications: Object.fromEntries(filtered) });
+    } else {
+      this.emit();
+    }
     await this.refreshGroup();
     for (const peer of this.identity.peers.filter(p => p.approved)) {
       await this.send(peer, { kind: "hello", name: this.identity.name });
@@ -136,9 +192,8 @@ export class Controller {
         await this.syncPhone(peer);
     }
     for (const operation of this.identity.pending) await this.send(this.peer(operation.peer), { kind: "status", requestId: operation.id });
-    for (const [id, value] of this.reads) {
+    for (const [id] of this.reads) {
       if (!this.state.activities.some(a => a.id === id && Date.now() - a.time < 60_000)) this.reads.delete(id);
-      void value;
     }
   }
   private async send(peer: Peer, message: Message) {
@@ -173,9 +228,10 @@ export class Controller {
       const peer = this.peer(id);
       if (this.identity.role !== "owner" || peer.kind !== "browser") throw new Error("Owner approval is required.");
       await post(this.identity, "/v1/group/approve", { id });
-      await this.persist({ ...this.identity, revision: this.nextRevision(), peers: this.identity.peers.map(p => p.id === id ? { ...p, approved: true } : p) });
+      const revision = this.nextRevision();
+      await this.persist({ ...this.identity, revision, peers: this.identity.peers.map(p => p.id === id ? { ...p, approved: true } : p) }, true);
       // New browsers start with no phone permissions. The owner explicitly grants access.
-      await this.publish();
+      await this.publish(revision);
       await this.send(this.peer(id), { kind: "paired", name: this.identity.name, groupVersion: 1 });
     });
   }
@@ -188,20 +244,26 @@ export class Controller {
       const previous = grants[phoneId][browserId];
       grants[phoneId][browserId] = { ...(previous ?? { id: browserId, name: this.peer(browserId).name, pair: uuid(), secret: secret(),
         kind: "browser", approved: true }), profiles, notifications };
-      await this.persist({ ...this.identity, revision: this.nextRevision(), grants }); await this.publish();
+      const revision = this.nextRevision();
+      await this.persist({ ...this.identity, revision, grants }, true);
+      await this.publish(revision);
     });
   }
-  private publish() {
-    const next = this.publications.catch(() => {}).then(() => this.publishNow());
+  private publish(persistedRevision?: number) {
+    const next = this.publications.catch(() => {}).then(() => this.publishNow(persistedRevision));
     this.publications = next; return next;
   }
-  private async publishNow() {
-    const revision = this.nextRevision();
-    await this.persist({ ...this.identity, revision });
-    for (const browser of this.identity.peers.filter(p => p.kind === "browser" && p.approved)) {
-      await this.publishBrowser(browser, revision);
+  private async publishNow(persistedRevision?: number) {
+    const revision = persistedRevision ?? this.nextRevision();
+    if (persistedRevision === undefined) {
+      await this.persist({ ...this.identity, revision }, true);
     }
-    for (const phone of this.identity.peers.filter(p => p.kind === "phone" && p.approved)) await this.syncPhone(phone);
+    const browsers = this.identity.peers.filter(p => p.kind === "browser" && p.approved);
+    const phones = this.identity.peers.filter(p => p.kind === "phone" && p.approved);
+    await Promise.all([
+      ...browsers.map(browser => this.publishBrowser(browser, revision)),
+      ...phones.map(phone => this.syncPhone(phone)),
+    ]);
   }
   private async publishBrowser(browser: Peer, revision: number) {
     const phones = this.identity.peers.filter(p => p.kind === "phone" && p.approved).flatMap(phone => {
@@ -220,8 +282,8 @@ export class Controller {
     // Resume only missing publications after a disconnect or a bounded relay rate limit.
     // Share the publication queue so an older retry cannot overwrite a newer change.
     const next = this.publications.catch(() => {}).then(async () => {
-      const latest = await post<GroupResponse>(this.identity, "/v1/group/state");
-      for (const browser of behind(latest)) await this.publishBrowser(browser, this.identity.revision);
+      const latest = await post<GroupResponse>(this.identity, "/v1/group/state", { knownRevision: this.identity.updated ?? 0 });
+      await Promise.all(behind(latest).map(browser => this.publishBrowser(browser, this.identity.revision)));
     });
     this.publications = next; await next;
   }
@@ -236,19 +298,20 @@ export class Controller {
     if (this.refreshingGroup) return;
     this.refreshingGroup = true;
     try {
-      const group = await post<GroupResponse>(this.identity, "/v1/group/state");
+      const knownRevision = this.identity.role === "owner" ? (this.identity.updated ?? 0) : this.identity.revision;
+      const group = await post<GroupResponse>(this.identity, "/v1/group/state", { knownRevision });
       if (group.owner !== this.identity.owner) throw new Error("The relay group owner has changed. Re-enroll this browser.");
       if (this.identity.role === "owner") {
-        if (group.package && group.revision > (this.identity.updated ?? 0)) {
+        if (!group.unchanged && group.package && group.revision > (this.identity.updated ?? 0)) {
           const recovered = validateIdentity(await openPackage(this.identity.token, this.identity.id, this.identity.id, group.revision, group.package) as Identity, true);
           if (recovered.id !== this.identity.id || recovered.token !== this.identity.token || recovered.role !== "owner") throw new Error("Invalid owner recovery package.");
           if (group.revision > (this.identity.updated ?? 0)) {
             await saveIdentity(recovered); this.emit({ identity: recovered });
           }
         }
-        if (group.revision < (this.identity.updated ?? 0)) await this.persist(this.identity);
+        if (group.revision < (this.identity.updated ?? 0)) await this.persist(this.identity, true);
         await this.reconcilePackages(group);
-      } else if (group.package && group.revision > this.identity.revision) {
+      } else if (!group.unchanged && group.package && group.revision > this.identity.revision) {
         const owner = this.peer(this.identity.owner);
         const data = await openPackage(owner.secret, owner.id, this.identity.id, group.revision, group.package) as { phones: Peer[] };
         if (!Array.isArray(data.phones) || data.phones.length > 64) throw new Error("Invalid group package.");
@@ -278,18 +341,20 @@ export class Controller {
       } else await post(this.identity, "/v1/group/revoke", { id });
       const grants = structuredClone(this.identity.grants); delete grants[id];
       for (const value of Object.values(grants)) delete value[id];
-      await this.persist({ ...this.identity, revision: this.nextRevision(), peers: this.identity.peers.filter(p => p.id !== id), grants,
-        pending: this.identity.pending.filter(p => p.peer !== id) });
+      const revision = this.nextRevision();
+      await this.persist({ ...this.identity, revision, peers: this.identity.peers.filter(p => p.id !== id), grants,
+        pending: this.identity.pending.filter(p => p.peer !== id) }, true);
       this.emit({ notifications: {}, snapshots: Object.fromEntries(Object.entries(this.state.snapshots).filter(([key]) => !key.startsWith(id + "/"))) });
-      await this.publish();
+      await this.publish(revision);
     });
   }
   async rename(id: string, name: string) {
     return this.queue(async () => {
       if (!name.trim() || name.trim().length > 80) throw new Error("Enter a name, up to 80 characters.");
       if (this.identity.role !== "owner") throw new Error("Only the owner can rename devices.");
-      await this.persist({ ...this.identity, revision: this.nextRevision(), peers: this.identity.peers.map(p => p.id === id ? { ...p, name: name.trim() } : p) });
-      await this.publish();
+      const revision = this.nextRevision();
+      await this.persist({ ...this.identity, revision, peers: this.identity.peers.map(p => p.id === id ? { ...p, name: name.trim() } : p) }, true);
+      await this.publish(revision);
     });
   }
   async readers(id: string) { if (this.peer(id).profiles) return this.command(id, { action: "READERS" }); }
@@ -322,18 +387,24 @@ export class Controller {
     for (let index = 0; index < requests.length; index++) {
       const requestId = await this.command(id, { ...requests[index], action: "DOWNLOAD", readerId, eid });
       const deadline = Date.now() + 30 * 60_000;
+      let decisionSent = false;
       while (Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 750));
         const pending = this.identity.pending.find(p => p.id === requestId);
         const snapshot = this.state.snapshots[`${id}/${readerId}`];
-        if (pending && snapshot?.lpa.pendingProfileDownload) {
+        if (pending && snapshot?.lpa.pendingProfileDownload && !decisionSent) {
+          decisionSent = true;
           await this.decision(id, requestId, true);
         } else if (!pending) {
           const activity = this.state.activities.find(item => item.id === requestId);
           if (activity?.status === "Completed") break;
           if (activity?.status === "Failed" || activity?.status === "Outcome unverified") throw new Error(activity.detail ?? "A batch item failed.");
         }
-        await this.queryPending(requestId);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const woke = await this.waitForRequestUpdate(requestId, Math.min(10_000, remaining));
+        if (!woke && this.identity.pending.some(p => p.id === requestId)) {
+          await this.queryPending(requestId);
+        }
       }
       if (this.identity.pending.some(p => p.id === requestId)) throw new Error("A batch item did not finish before timeout.");
       onProgress?.(index + 1);
@@ -370,7 +441,11 @@ export class Controller {
     this.emit({ activities: this.state.activities.map(a => a.id === id ? { ...a, status, detail } : a) });
   }
   private async receive(e: Envelope) {
-    for (const [id, expires] of this.seen) if (expires <= Date.now()) this.seen.delete(id);
+    const now = Date.now();
+    if (now - this.lastSeenPrune >= 5_000) {
+      this.lastSeenPrune = now;
+      for (const [id, expires] of this.seen) if (expires <= now) this.seen.delete(id);
+    }
     if (this.seen.has(e.id)) { this.connection?.ack(e.id); return; }
     let peer = this.identity.peers.find(p => p.id === e.from && p.pair === e.pair);
     const invitation = this.identity.invitation;
@@ -395,11 +470,12 @@ export class Controller {
           this.emit({ error: "Update HyperLPA on this phone before enrolling it in a trusted group." }); return;
         }
         if (peer.kind === "phone") await post(this.identity, "/v1/group/add-phone", { id: peer.id });
-        await this.persist({ ...this.identity, revision: this.identity.role === "owner" ? this.nextRevision() : this.identity.revision,
-          peers: this.identity.peers.map(p => p.id === peer!.id ? { ...p, approved: true } : p) });
+        const nextRev = this.identity.role === "owner" ? this.nextRevision() : this.identity.revision;
+        await this.persist({ ...this.identity, revision: nextRev,
+          peers: this.identity.peers.map(p => p.id === peer!.id ? { ...p, approved: true } : p) }, this.identity.role === "owner");
         peer = this.peer(peer.id);
         if (peer.kind === "phone") {
-          await this.publish();
+          await this.publish(nextRev);
           await this.send(peer, { kind: "hello", name: this.identity.name });
           await this.readers(peer.id);
         } else await this.refreshGroup();
@@ -434,7 +510,9 @@ export class Controller {
     const pending = this.identity.pending.find(p => p.peer === peer.id && p.id === message.requestId);
     const read = message.requestId ? this.reads.get(message.requestId) : undefined;
     if (message.kind === "missing" && pending) {
-      this.activity(pending.id, "Outcome unverified", "The phone has no saved result. Do not repeat the operation. Refresh after the command expires."); return;
+      this.activity(pending.id, "Outcome unverified", "The phone has no saved result. Do not repeat the operation. Refresh after the command expires.");
+      this.notifyRequestWaiters(pending.id);
+      return;
     }
     if (message.kind !== "result" || !message.requestId || !pending && read?.peer !== peer.id) return;
     const previous = this.revisions.get(message.requestId) ?? -1;
@@ -451,11 +529,13 @@ export class Controller {
       message.outcome?.failure?.message);
     if (message.done) {
       this.reads.delete(message.requestId);
+      this.revisions.delete(message.requestId);
       if (pending) await this.persist({ ...this.identity, pending: this.identity.pending.filter(p => p.id !== message.requestId) });
       if (pending && (!message.snapshot || !message.outcome?.type.endsWith("Success"))) {
         const snapshots = { ...this.state.snapshots }; delete snapshots[`${peer.id}/${pending.readerId}`]; this.emit({ snapshots });
       }
     }
+    this.notifyRequestWaiters(message.requestId);
   }
   async forgetLocal() {
     this.connection?.stop(); clearInterval(this.timer); await this.saves.catch(() => {}); await forgetIdentity();
