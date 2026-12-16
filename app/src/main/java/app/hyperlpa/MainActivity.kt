@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private var bluetoothPermissionGranted by mutableStateOf(false)
     private var bluetoothAdapterEnabled by mutableStateOf(false)
     private var refreshReadersAfterSettings by mutableStateOf(false)
+    private var launchUptimeMs: Long = 0L
     private var simStateReceiverRegistered = false
     private val snackbarHostState = SnackbarHostState()
     private val simStateReceiver = object : BroadcastReceiver() {
@@ -82,12 +84,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        launchUptimeMs = SystemClock.uptimeMillis()
         // Compose the saved theme and navigation on the first traversal. Waiting
         // for the combined UI flow delays the platform's normal launch handoff.
         initialSettings = runBlocking(Dispatchers.IO) {
             applicationGraph.settingsStore.settings.first()
         }
         super.onCreate(savedInstanceState)
+        if (!initialSettings.compatibilityWizardCompleted) {
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        }
         applyHyperLpaSystemBars(
             isDark = when (initialSettings.themeMode) {
                 ThemeMode.SYSTEM -> resources.configuration.uiMode and
@@ -126,10 +132,21 @@ class MainActivity : ComponentActivity() {
 
         intent?.let(::consumeActivationIntent)
         viewModel.resolveStartRoute(initialSettings)
+        if (!initialSettings.compatibilityWizardCompleted) {
+            val appName = getString(R.string.app_name)
+            lifecycleScope.launch(Dispatchers.Default) {
+                app.hyperlpa.ui.screens.OnboardingWordmarkCache.obtain(appName)
+            }
+            lifecycleScope.launch(Dispatchers.Default) {
+                app.hyperlpa.ui.screens.preloadOnboardingGlobe(resources)
+            }
+        }
 
         setContent {
             val state = viewModel.state.collectAsStateWithLifecycle().value
-            LaunchedEffect(state.settings.themeMode) {
+            val appearanceEditor = viewModel.appearanceEditor.collectAsStateWithLifecycle().value
+            LaunchedEffect(state.settings.themeMode, appearanceEditor.visible) {
+                if (appearanceEditor.visible) return@LaunchedEffect
                 // Android uses the last application night mode for its launch window.
                 getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
                     when (state.settings.themeMode) {
@@ -163,7 +180,10 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshReaders()
                 }
             }
-            HyperLpaTheme(settings = state.settings) {
+            HyperLpaTheme(
+                settings = state.settings,
+                forceDarkSystemBars = appearanceEditor.visible && !appearanceEditor.exiting,
+            ) {
                 HyperLpaApp(
                     state = state,
                     backStack = viewModel.navigationBackStack,
@@ -185,6 +205,7 @@ class MainActivity : ComponentActivity() {
                         requestRuntimePermissions(state.settings.copy(enableBle = true), userInitiated = true)
                     },
                     onOpenBluetoothSettings = ::openBluetoothSettings,
+                    launchUptimeMs = if (!initialSettings.compatibilityWizardCompleted) launchUptimeMs else 0L,
                 )
             }
         }

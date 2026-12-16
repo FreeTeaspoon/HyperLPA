@@ -1,6 +1,9 @@
 package app.hyperlpa.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,8 +40,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -70,7 +81,14 @@ import app.hyperlpa.ui.navigation.titleRes
 import app.hyperlpa.ui.screens.AboutScreen
 import app.hyperlpa.ui.screens.AdvancedSettingsScreen
 import app.hyperlpa.ui.screens.AidManagerScreen
+import app.hyperlpa.ui.screens.AppearanceEditorMotionState
+import app.hyperlpa.ui.screens.AppearanceEditorOverlay
+import app.hyperlpa.ui.screens.AppearanceEditorSurroundColor
 import app.hyperlpa.ui.screens.AppearanceSettingsScreen
+import app.hyperlpa.ui.screens.appearanceEditorSurround
+import app.hyperlpa.ui.screens.appearanceEditorViewport
+import app.hyperlpa.ui.theme.PaletteCrossfadeHost
+import app.hyperlpa.ui.screens.rememberAppearanceSampleState
 import app.hyperlpa.ui.screens.BackupRestoreSettingsScreen
 import app.hyperlpa.ui.screens.BatchDownloadScreen
 import app.hyperlpa.ui.screens.CompatibilityWizardScreen
@@ -81,6 +99,7 @@ import app.hyperlpa.ui.screens.NotificationHistoryScreen
 import app.hyperlpa.ui.screens.NotificationSettingsScreen
 import app.hyperlpa.ui.screens.NotificationsScreen
 import app.hyperlpa.ui.screens.OnboardingScreen
+import app.hyperlpa.ui.screens.rememberSetupHandoff
 import app.hyperlpa.ui.screens.PrivacySettingsScreen
 import app.hyperlpa.ui.screens.ProfileDetailsScreen
 import app.hyperlpa.ui.screens.ProfileDisplaySettingsScreen
@@ -118,13 +137,17 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.*
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.BankCards
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Messages
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
@@ -137,6 +160,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavMotion
 import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
+import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -168,6 +192,7 @@ fun HyperLpaApp(
     onRequestBluetoothPermission: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onRequestRemoteNotificationPermission: ((Boolean) -> Unit) -> Unit = onRequestNotificationPermission,
+    launchUptimeMs: Long = 0L,
 ) {
     val currentState = rememberUpdatedState(state)
     val currentNotificationPermissionGranted = rememberUpdatedState(notificationPermissionGranted)
@@ -178,7 +203,7 @@ fun HyperLpaApp(
     val rootTabBack = remember { RootTabBackState() }
     val aboutArtwork = rememberAboutArtwork()
     val navCornerRadius = if (rememberIsWideWindow()) 0.dp else rememberNavSystemCornerRadius()
-    val navSurface = MiuixTheme.colorScheme.surface
+    val navSurface = MiuixTheme.settledColorScheme.surface
     val swipeBackDirection = when (LocalLayoutDirection.current) {
         LayoutDirection.Rtl -> NavSwipeDirection.RightToLeft
         else -> NavSwipeDirection.LeftToRight
@@ -199,46 +224,87 @@ fun HyperLpaApp(
     }
 
     val finishedPage = rememberAppBackdrop()
+    val appearanceEditor by viewModel.appearanceEditor.collectAsStateWithLifecycle()
+    val editorMotion = remember { AppearanceEditorMotionState() }
+    val editorBackdrop = if (
+        appearanceEditor.visible &&
+        app.hyperlpa.ui.theme.LocalBlurEnabled.current &&
+        isRenderEffectSupported() &&
+        isRuntimeShaderSupported()
+    ) {
+        rememberLayerBackdrop(backgroundColor = AppearanceEditorSurroundColor)
+    } else {
+        null
+    }
     val profileNameRedaction = state.settings.profileNameRedaction
     val eidRedaction = state.settings.eidRedaction
     val iccidRedaction = state.settings.iccidRedaction
-    CompositionLocalProvider(
-        LocalMiuixSnackbar provides showSnackbar,
-        LocalDialogBackdrop provides finishedPage,
-        LocalPlainTextMotion provides { text, modifier, alignment, content ->
+    val plainTextMotion = remember(profileNameRedaction, eidRedaction, iccidRedaction) {
+        val motion: top.yukonga.miuix.kmp.basic.PlainTextMotion = { text, modifier, alignment, content ->
             key(profileNameRedaction, eidRedaction, iccidRedaction) {
                 PreferenceTextMotion(text, modifier, alignment, content)
             }
-        },
+        }
+        motion
+    }
+    CompositionLocalProvider(
+        LocalMiuixSnackbar provides showSnackbar,
+        LocalDialogBackdrop provides finishedPage,
+        LocalPlainTextMotion provides plainTextMotion,
     ) {
+        val onFirstRunIntro = backStack.lastOrNull() == AppRoute.FirstRunSetup && !viewModel.firstRunHandoffPending
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = navSurface,
+            containerColor = if (onFirstRunIntro) Color.Black else navSurface,
             snackbarHost = {
                 if (backStack.lastOrNull() != AppRoute.Shell) {
                     SnackbarHost(state = snackbarHostState)
                 }
             },
         ) { _ ->
-            Box(Modifier.fillMaxSize().then(if (finishedPage != null) Modifier.layerBackdrop(finishedPage) else Modifier)) {
+            Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (editorBackdrop != null) Modifier.layerBackdrop(editorBackdrop) else Modifier)
+                    .appearanceEditorSurround(
+                        active = appearanceEditor.visible,
+                        motion = editorMotion,
+                    ),
+            ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .appearanceEditorViewport(
+                        active = appearanceEditor.visible,
+                        motion = editorMotion,
+                        systemCornerRadius = navCornerRadius,
+                    )
+                    .then(if (finishedPage != null) Modifier.layerBackdrop(finishedPage) else Modifier),
+            ) {
+                PaletteCrossfadeHost(active = appearanceEditor.visible) {
                 RootTabBackHandler(
                     rootTabBack = rootTabBack,
-                    isRootRoute = backStack.size == 1 && backStack.lastOrNull() == AppRoute.Shell,
+                    isRootRoute = backStack.size == 1 && backStack.lastOrNull() == AppRoute.Shell && !appearanceEditor.visible,
                 )
                 // Draw the saved start page and its loader immediately. The combined
                 // data flow must not hold the whole page at zero opacity during startup.
                 NavDisplay(
                 backStack = backStack,
                 onBack = { viewModel.navigateBack(navigationOwner) },
-                transition = if (viewModel.instantNavigation) InstantNavTransition else NavTransitions.MiuixDefault,
+                transition = when {
+                    viewModel.instantNavigation -> InstantNavTransition
+                    viewModel.firstRunHandoffPending -> rememberSetupHandoff()
+                    else -> HyperLpaNavTransition
+                },
                 enablePredictiveBack = state.settings.predictiveBack,
                 effects = NavDisplayEffects(
                     enableCornerClip = true,
                     cornerClipRadius = navCornerRadius,
-                    cornerClipMode = NavCornerClipMode.Leading,
+                    cornerClipMode = if (viewModel.firstRunHandoffPending) NavCornerClipMode.All else NavCornerClipMode.Leading,
                     dimAmount = 0.5f,
-                    blockInputDuringTransition = false,
-                    backdropColor = navSurface,
+                    blockInputDuringTransition = viewModel.firstRunHandoffPending,
+                    backdropColor = if (onFirstRunIntro) Color.Black else navSurface,
                 ),
                 ) {
                 entry<AppRoute.Shell>(swipeDismiss = swipeBackDirection) {
@@ -263,11 +329,14 @@ fun HyperLpaApp(
                 }
             entry<AppRoute.ProfileDetails>(swipeDismiss = swipeBackDirection) { route ->
                 val profile = currentState.value.allProfiles.firstOrNull { it.iccid == route.iccid }
+                val suggestedTags = remember(currentState.value.profiles) {
+                    currentState.value.profiles.flatMapTo(linkedSetOf()) { it.tags }
+                }
                 ProfileDetailsScreen(
                     profile = profile,
                     lpa = currentState.value.lpa,
                     settings = currentState.value.settings,
-                    suggestedTags = currentState.value.profiles.flatMap { it.tags }.toSet(),
+                    suggestedTags = suggestedTags,
                     operatorIcon = currentState.value.operatorIcons[route.iccid],
                     iconLookupPending = currentState.value.settings.loadOperatorIcons &&
                         !currentState.value.profileEnrichmentReady,
@@ -315,7 +384,6 @@ fun HyperLpaApp(
                 )
             }
             entry<AppRoute.DownloadProfile>(
-                transition = NavTransitions.MiuixDefault,
                 swipeDismiss = swipeBackDirection,
             ) {
                 val singleDownloadActive by viewModel.singleDownloadActive.collectAsStateWithLifecycle()
@@ -340,7 +408,7 @@ fun HyperLpaApp(
                     onContinue = viewModel::downloadProfile,
                 )
             }
-            entry<AppRoute.ScanQrCode>(transition = ScannerTransition, swipeDismiss = swipeBackDirection) {
+            entry<AppRoute.ScanQrCode>(swipeDismiss = swipeBackDirection) {
                 val resources = LocalResources.current
                 ScanQrCodeScreen(
                     active = backStack.lastOrNull() == AppRoute.ScanQrCode,
@@ -353,7 +421,6 @@ fun HyperLpaApp(
                 )
             }
             entry<AppRoute.ConfirmProfileDownload>(
-                transition = NavTransitions.MiuixDefault,
                 swipeDismiss = NavSwipeDirection.None,
             ) {
                 val livePreview = currentState.value.lpa.pendingProfileDownload
@@ -407,7 +474,6 @@ fun HyperLpaApp(
                 }
             }
             entry<AppRoute.ProfileDownloadResult>(
-                transition = NavTransitions.MiuixDefault,
                 swipeDismiss = NavSwipeDirection.None,
             ) { route ->
                 val resultIndex = backStack.lastIndex
@@ -569,14 +635,26 @@ fun HyperLpaApp(
                     onBack = { viewModel.navigateBack(AppRoute.CompatibilityWizard) },
                     onRefreshReaders = { viewModel.refreshReaders().join() },
                     onContinue = viewModel::dismissCompatibilityWizard,
+                    bluetoothReaderState = currentBluetoothReaderState.value,
+                    onOpenReaderSettings = {
+                        viewModel.navigate(AppRoute.ReaderSettings, AppRoute.CompatibilityWizard)
+                    },
+                    onOpenRemoteDevices = {
+                        viewModel.navigate(AppRoute.RemoteDevices, AppRoute.CompatibilityWizard)
+                    },
                 )
             }
             entry<AppRoute.FirstRunSetup>(
                 transition = InstantNavTransition,
                 swipeDismiss = NavSwipeDirection.None,
             ) {
+                val language by viewModel.appLanguageState.collectAsStateWithLifecycle()
+                val locales = LocalConfiguration.current.locales
+                LaunchedEffect(locales) { viewModel.refreshAppLanguage(locales) }
                 OnboardingScreen(
                     state = currentState.value,
+                    language = language,
+                    onSelectLanguage = viewModel::selectAppLanguage,
                     bluetoothReaderState = currentBluetoothReaderState.value,
                     onPreferenceChange = viewModel::setOnboardingPreference,
                     onLayoutChange = viewModel::setProfileLayout,
@@ -593,6 +671,7 @@ fun HyperLpaApp(
                     onFinish = viewModel::finishFirstRunSetup,
                     finishing = viewModel.finishingFirstRun,
                     active = backStack.lastOrNull() == AppRoute.FirstRunSetup,
+                    launchUptimeMs = launchUptimeMs,
                 )
             }
             entry<AppRoute.NotificationSettings>(swipeDismiss = swipeBackDirection) {
@@ -721,6 +800,23 @@ fun HyperLpaApp(
                 onCancel = viewModel::cancelLastEnabledProfileDisable,
                 onConfirm = viewModel::confirmLastEnabledProfileDisable,
             )
+                }
+            }
+            }
+            AppearanceEditorOverlay(
+                editorState = appearanceEditor,
+                settings = state.settings,
+                hasRealProfiles = state.lpa.profiles.isNotEmpty(),
+                motion = editorMotion,
+                editorBackdrop = editorBackdrop,
+                onUpdateDraft = viewModel::updateAppearanceDraft,
+                onSelectPreviewTab = viewModel::setAppearanceEditorPreviewTab,
+                onToggleSampleProfiles = viewModel::setAppearanceEditorSampleProfiles,
+                onConsumeInitialSheet = viewModel::consumeAppearanceEditorInitialSheet,
+                onCancel = viewModel::cancelAppearanceEditor,
+                onApply = viewModel::applyAppearanceEditor,
+                onExitFinished = viewModel::finishAppearanceEditorExit,
+            )
             }
         }
     }
@@ -786,6 +882,42 @@ private fun MainShell(
         { mainPagerState.animateToPage(AppTab.PROFILES.ordinal) }
     }
 
+    val appearanceEditor by viewModel.appearanceEditor.collectAsStateWithLifecycle()
+    val useSampleProfiles = appearanceEditor.visible && appearanceEditor.useSampleProfiles
+    val otherPreviewTab = if (appearanceEditor.returnTab == AppTab.PROFILES) AppTab.SETTINGS else AppTab.PROFILES
+    val showOtherPreview = appearanceEditor.visible && appearanceEditor.previewTab == otherPreviewTab
+    val otherPreviewProgress = remember { Animatable(0f) }
+    LaunchedEffect(appearanceEditor.visible, appearanceEditor.sessionId, showOtherPreview) {
+        if (!appearanceEditor.visible) {
+            otherPreviewProgress.snapTo(0f)
+        } else {
+            otherPreviewProgress.animateTo(
+                targetValue = if (showOtherPreview) 1f else 0f,
+                animationSpec = tween(280, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)),
+            )
+        }
+    }
+    val renderOtherPreview by remember {
+        derivedStateOf { otherPreviewProgress.value > 0.001f }
+    }
+    LaunchedEffect(
+        appearanceEditor.visible,
+        appearanceEditor.applying,
+        appearanceEditor.exiting,
+        appearanceEditor.previewTab,
+        appearanceEditor.returnTab,
+    ) {
+        if (
+            appearanceEditor.visible &&
+            appearanceEditor.applying &&
+            appearanceEditor.exiting &&
+            appearanceEditor.previewTab != appearanceEditor.returnTab
+        ) {
+            snapshotFlow { otherPreviewProgress.value >= 0.99f }.first { it }
+            mainPagerState.snapToPage(appearanceEditor.previewTab.ordinal)
+        }
+    }
+
     LaunchedEffect(pagerState.currentPage) { mainPagerState.syncPage() }
     SyncSelectedTabEffect(
         viewModel = viewModel,
@@ -793,7 +925,15 @@ private fun MainShell(
         mainPagerState = mainPagerState,
         inboxKey = inbox,
         arrivalCount = arrivalCount,
+        appearanceEditorVisible = appearanceEditor.visible,
     )
+
+    val displayedSelectedPage = if (appearanceEditor.visible) {
+        appearanceEditor.previewTab.ordinal
+    } else {
+        mainPagerState.selectedPage
+    }
+    val previewSlideDirection = if (otherPreviewTab == AppTab.PROFILES) -1f else 1f
 
     val navigationItems = listOf(
         NavigationItem(stringResource(app.hyperlpa.R.string.nav_profiles), remember { MiuixIcons.Symbol.BankCards.toImageVector() }),
@@ -806,22 +946,62 @@ private fun MainShell(
         if (index != mainPagerState.selectedPage) mainPagerState.animateToPage(index)
     }
     val pagerContent: @Composable (Modifier, PaddingValues) -> Unit = { modifier, outerPadding ->
-        MainTabPager(
-            state = pagerState,
-            modifier = modifier,
-            beyondViewportPageCount = beyondViewportPageCount,
-        ) { page ->
-            val tab = tabs[page]
-            MainTabPage(
-                tab = tab,
-                active = mainPagerState.selectedPage == page && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell,
-                state = state,
-                viewModel = viewModel,
-                scrollBehavior = scrollBehaviors[page],
-                outerPadding = outerPadding,
-                bluetoothReaderState = bluetoothReaderState,
-                onResolveReaderAccess = onResolveReaderAccess,
-            )
+        Box(modifier) {
+            MainTabPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = if (appearanceEditor.visible) otherPreviewProgress.value else 0f
+                        if (p > 0.001f) {
+                            alpha = 1f - p
+                            translationX = -previewSlideDirection * size.width * 0.14f * p
+                            val s = 1f - 0.03f * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                    },
+                beyondViewportPageCount = beyondViewportPageCount,
+            ) { page ->
+                val tab = tabs[page]
+                MainTabPage(
+                    tab = tab,
+                    active = mainPagerState.selectedPage == page && viewModel.navigationBackStack.lastOrNull() == AppRoute.Shell,
+                    state = state,
+                    viewModel = viewModel,
+                    scrollBehavior = scrollBehaviors[page],
+                    outerPadding = outerPadding,
+                    bluetoothReaderState = bluetoothReaderState,
+                    onResolveReaderAccess = onResolveReaderAccess,
+                    useSampleProfiles = useSampleProfiles,
+                )
+            }
+            if (appearanceEditor.visible && renderOtherPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = otherPreviewProgress.value
+                            alpha = p
+                            translationX = previewSlideDirection * size.width * 0.14f * (1f - p)
+                            val s = 0.97f + 0.03f * p
+                            scaleX = s
+                            scaleY = s
+                        },
+                ) {
+                    MainTabPage(
+                        tab = otherPreviewTab,
+                        active = false,
+                        state = state,
+                        viewModel = viewModel,
+                        scrollBehavior = scrollBehaviors[otherPreviewTab.ordinal],
+                        outerPadding = outerPadding,
+                        bluetoothReaderState = bluetoothReaderState,
+                        onResolveReaderAccess = onResolveReaderAccess,
+                        useSampleProfiles = useSampleProfiles,
+                    )
+                }
+            }
         }
     }
 
@@ -834,7 +1014,7 @@ private fun MainShell(
                 NavigationRail {
                     navigationItems.forEachIndexed { index, item ->
                         NavigationRailItem(
-                            selected = mainPagerState.selectedPage == index,
+                            selected = displayedSelectedPage == index,
                             onClick = { navigateTo(index) },
                             icon = item.icon,
                             label = item.label,
@@ -849,8 +1029,8 @@ private fun MainShell(
             }
         }
     } else {
-        val profilesLoading = state.isProfilesLoading && mainPagerState.selectedPage == AppTab.PROFILES.ordinal
-        val backdrop = rememberAppBackdrop(captureContent = !profilesLoading)
+        val profilesLoading = !useSampleProfiles && state.isProfilesLoading && displayedSelectedPage == AppTab.PROFILES.ordinal
+        val backdrop = rememberAppBackdrop()
         val showLabels = state.settings.navigationLabels == NavigationLabels.ICON_AND_TEXT
         val glassNavigationItems = remember(navigationItems, showLabels, arrivalDescription) {
             navigationItems.mapIndexed { index, item ->
@@ -870,15 +1050,13 @@ private fun MainShell(
                 GlassNavigationBar(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     items = glassNavigationItems,
-                    selectedIndex = mainPagerState.selectedPage,
+                    selectedIndex = displayedSelectedPage,
                     onSelect = navigateTo,
                     backdrop = backdrop,
                 )
             },
         ) { padding ->
-            // Keep the capture's coordinates and layer through the first Profiles result.
-            val viewport = Modifier.fillMaxSize()
-            pagerContent(if (backdrop == null) viewport else viewport.layerBackdrop(backdrop), padding)
+            BackdropViewport(backdrop, profilesLoading) { viewport -> pagerContent(viewport, padding) }
         }
     }
 }
@@ -890,6 +1068,7 @@ private fun SyncSelectedTabEffect(
     mainPagerState: MainPagerState,
     inboxKey: Any,
     arrivalCount: Int,
+    appearanceEditorVisible: Boolean,
 ) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val currentSelectedTab by rememberUpdatedState(selectedTab)
@@ -898,8 +1077,10 @@ private fun SyncSelectedTabEffect(
     LaunchedEffect(inboxOpen, inboxKey) {
         if (inboxOpen && arrivalCount > 0) viewModel.remoteDevices.acknowledgePhoneInboxArrivals()
     }
-    LaunchedEffect(selectedTab) {
-        mainPagerState.animateToPage(selectedTab.ordinal)
+    LaunchedEffect(selectedTab, appearanceEditorVisible) {
+        if (!appearanceEditorVisible) {
+            mainPagerState.animateToPage(selectedTab.ordinal)
+        }
     }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage to mainPagerState.navigating }
@@ -925,9 +1106,15 @@ private fun MainTabPage(
     outerPadding: PaddingValues,
     bluetoothReaderState: BluetoothReaderUiState,
     onResolveReaderAccess: () -> Unit,
+    useSampleProfiles: Boolean = false,
 ) {
-    val profilesLoading = tab == AppTab.PROFILES && state.isProfilesLoading
-    val backdrop = rememberAppBackdrop(captureContent = !profilesLoading)
+    val profilesState = if (tab == AppTab.PROFILES && useSampleProfiles) {
+        rememberAppearanceSampleState(state)
+    } else {
+        state
+    }
+    val profilesLoading = tab == AppTab.PROFILES && !useSampleProfiles && profilesState.isProfilesLoading
+    val backdrop = rememberAppBackdrop()
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val listViewport = rememberHeaderViewport(listState)
@@ -943,7 +1130,16 @@ private fun MainTabPage(
                     scrollBehavior = scrollBehavior,
                     actions = {
                         when (tab) {
-                            AppTab.PROFILES -> {
+                            AppTab.PROFILES -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                IconButton(
+                                    onClick = { viewModel.openAppearanceEditor() },
+                                    modifier = Modifier.testTag("profiles-appearance-editor-button"),
+                                ) {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Theme, defaultSize = 28.dp),
+                                        contentDescription = stringResource(app.hyperlpa.R.string.settings_appearance_theme),
+                                    )
+                                }
                                 IconButton(onClick = { viewModel.navigate(AppRoute.DownloadProfile, AppRoute.Shell) }) {
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Download, defaultSize = 28.dp),
@@ -982,13 +1178,12 @@ private fun MainTabPage(
             bottom = outerPadding.calculateBottomPadding(),
         )
         val modifier = Modifier.fillMaxSize()
-        val backdropModifier = if (backdrop == null) modifier else modifier.layerBackdrop(backdrop)
-        Box(backdropModifier) {
-            Box(modifier.horizontalCutoutPadding()) {
+        BackdropViewport(backdrop, profilesLoading) { viewportModifier ->
+            Box(viewportModifier.horizontalCutoutPadding()) {
             when (tab) {
                 AppTab.PROFILES -> ProfilesScreen(
                     listState = listState, gridState = gridState, onViewportChanged = { profilesViewport = it },
-                    state = state,
+                    state = profilesState,
                     modifier = modifier,
                     contentPadding = contentPadding,
                     scrollBehavior = scrollBehavior,
@@ -1051,6 +1246,7 @@ private fun MainTabPage(
                         contentPadding = contentPadding,
                         scrollBehavior = scrollBehavior,
                         onNavigate = { viewModel.navigate(it, AppRoute.Shell) },
+                        onOpenAppearanceEditor = viewModel::openAppearanceEditor,
                         active = active,
                     )
                 }
@@ -1070,10 +1266,41 @@ internal fun OnNavEntrySettled(key: Any?, onSettled: () -> Unit) {
     }
 }
 
-// Keep the page behind Download Profile composed through the camera round trip.
-// Rebuilding it at the end of Back otherwise stalls the last frame of the slide.
-private object ScannerTransition : NavTransition by NavTransitions.MiuixDefault {
-    override val opaqueDepth = 2f
+// Keep lower entries (including MainShell) composed through nested routes so closing
+// depth-2+ pages never stalls rebuilding the shell, while culling draw once covered
+// by two or more layers (keeping d == 1f warm so depth-1 closes avoid a frame-1 rebuild).
+private object HyperLpaNavTransition : NavTransition by NavTransitions.MiuixDefault {
+    override val opaqueDepth = 4f
+
+    override fun Modifier.transformContent(scope: NavTransitionScope): Modifier =
+        this then NavOcclusionCullElement(scope)
+}
+
+private data class NavOcclusionCullElement(
+    val scope: NavTransitionScope,
+) : ModifierNodeElement<NavOcclusionCullNode>() {
+    override fun create() = NavOcclusionCullNode(scope)
+
+    override fun update(node: NavOcclusionCullNode) {
+        node.update(scope)
+    }
+}
+
+private class NavOcclusionCullNode(
+    private var scope: NavTransitionScope,
+) : Modifier.Node(), DrawModifierNode {
+    private var visible = derivedStateOf { scope.relativeDepth <= 1f }
+
+    fun update(scope: NavTransitionScope) {
+        if (this.scope === scope) return
+        this.scope = scope
+        visible = derivedStateOf { scope.relativeDepth <= 1f }
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (visible.value) drawContent()
+    }
 }
 
 // No motion, no dim and a zero-length settle, so a stack correction never shows as a transition.
@@ -1212,6 +1439,26 @@ internal class MainPagerState(
             val currentJob = coroutineContext.job
             try {
                 pagerState.springAnimateToPage(target)
+            } finally {
+                if (navigationJob == currentJob) {
+                    navigating = false
+                    selectedPage = pagerState.currentPage
+                    rootTabBack.targetPage.value = selectedPage
+                }
+            }
+        }
+    }
+
+    fun snapToPage(target: Int) {
+        if (target !in 0 until pagerState.pageCount) return
+        navigationJob?.cancel()
+        selectedPage = target
+        rootTabBack.targetPage.value = target
+        navigating = true
+        navigationJob = scope.launch {
+            val currentJob = coroutineContext.job
+            try {
+                pagerState.scrollToPage(target)
             } finally {
                 if (navigationJob == currentJob) {
                     navigating = false

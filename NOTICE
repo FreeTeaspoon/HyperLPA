@@ -46,3 +46,9 @@ libphonenumber under Apache-2.0.
 The optional 9eSIM-compatible release variant uses the public 9eSIM Community
 Key distributed by 9eSIM under the MIT License. The key itself is not included
 in this source tree.
+
+The onboarding controls include NexioUI 0.1.8 and SoftGlass 0.1.7 by
+HaoZai000 and contributors under Apache-2.0. The HyperOS welcome glow engine,
+wordmark shader, title, globe and checkmark are adapted from Nexio Schedule
+under the GNU Affero General Public License version 3. See third_party/nexio
+for the source revisions, local changes, attribution and license texts.

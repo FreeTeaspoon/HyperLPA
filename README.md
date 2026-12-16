@@ -138,6 +138,10 @@ profile-size reference database. Carrier artwork comes from
 [operator-icons](https://operator-icons.pages.dev/).
 The interface uses [Miuix](https://github.com/compose-miuix-ui/miuix), with About
 screen and UI references from [Mishka](https://github.com/YuKongA/Mishka).
+Onboarding controls and welcome visuals use
+[Nexio Schedule](https://github.com/HaoZai000/NexioSchedule),
+[NexioUI](https://github.com/HaoZai000/NexioUI), and
+[SoftGlass](https://github.com/HaoZai000/SoftGlass).
 
 ## Contributing
 

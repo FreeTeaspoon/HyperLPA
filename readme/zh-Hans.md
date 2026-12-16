@@ -118,6 +118,7 @@ cd HyperLPA
 [OpenEUICC](https://github.com/estkme-group/openeuicc) 和 [lpac](https://github.com/estkme-group/lpac) 提供 LPA 引擎。
 读卡器支持、运营商图标查询和配置文件大小预测参考了 [NekokoLPA2](https://github.com/iebb/NekokoLPA2)，可选的配置文件大小参考数据库也来自该项目。运营商图标来自 [operator-icons](https://operator-icons.pages.dev/)。
 界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix)。“关于”页面及其他界面设计参考了 [Mishka](https://github.com/YuKongA/Mishka)。
+首次启动引导控件与欢迎视觉效果使用了 [Nexio Schedule](https://github.com/HaoZai000/NexioSchedule)、[NexioUI](https://github.com/HaoZai000/NexioUI) 和 [SoftGlass](https://github.com/HaoZai000/SoftGlass)。
 
 ## 参与贡献
 

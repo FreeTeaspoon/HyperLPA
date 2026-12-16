@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
@@ -175,11 +176,19 @@ private fun AboutContent(
         }
     }
 
+    val logoBlurColors = remember(logoBlendColors) { BlurColors(blendColors = logoBlendColors) }
+
     var logoHeight by remember { mutableStateOf(0.dp) }
     val scrollPadding = PaddingValues(
         top = innerPadding.calculateTopPadding(),
         start = innerPadding.calculateStartPadding(layoutDirection),
         end = innerPadding.calculateEndPadding(layoutDirection),
+    )
+    val scrollBarTrackPadding = PaddingValues(
+        top = scrollPadding.calculateTopPadding(),
+        bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
+        start = scrollPadding.calculateStartPadding(layoutDirection),
+        end = scrollPadding.calculateEndPadding(layoutDirection),
     )
     val logoPadding = PaddingValues(
         top = innerPadding.calculateTopPadding() + 40.dp,
@@ -238,7 +247,7 @@ private fun AboutContent(
                                 backdrop = checkNotNull(contentBackdrop),
                                 shape = RoundedCornerShape(16.dp),
                                 blurRadius = 100f,
-                                colors = BlurColors(blendColors = logoBlendColors),
+                                colors = logoBlurColors,
                                 contentBlendMode = BlendMode.DstIn,
                                 enabled = true,
                             )
@@ -340,6 +349,24 @@ private fun AboutContent(
                                 url = "https://github.com/compose-miuix-ui/miuix",
                                 onOpenUrl = uriHandler::openUri,
                             )
+                            ProjectPreference(
+                                title = "Nexio Schedule",
+                                summary = "github.com/HaoZai000/NexioSchedule",
+                                url = "https://github.com/HaoZai000/NexioSchedule",
+                                onOpenUrl = uriHandler::openUri,
+                            )
+                            ProjectPreference(
+                                title = "NexioUI",
+                                summary = "github.com/HaoZai000/NexioUI",
+                                url = "https://github.com/HaoZai000/NexioUI",
+                                onOpenUrl = uriHandler::openUri,
+                            )
+                            ProjectPreference(
+                                title = "SoftGlass",
+                                summary = "github.com/HaoZai000/SoftGlass",
+                                url = "https://github.com/HaoZai000/SoftGlass",
+                                onOpenUrl = uriHandler::openUri,
+                            )
                         }
 
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))
@@ -350,7 +377,7 @@ private fun AboutContent(
             VerticalScrollBar(
                 adapter = rememberMeasuredScrollBarAdapter(lazyListState),
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                trackPadding = scrollPadding,
+                trackPadding = scrollBarTrackPadding,
                 topAppBarScrollBehavior = scrollBehavior,
             )
         }

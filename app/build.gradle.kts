@@ -150,6 +150,7 @@ gradle.taskGraph.whenReady {
 }
 
 android {
+    sourceSets.getByName("main").kotlin.directories.add("../third_party/nexio/src")
     namespace = "app.hyperlpa"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -283,6 +284,7 @@ dependencies {
 
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.navigationevent)
 
