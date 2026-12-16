@@ -72,6 +72,9 @@ fun TextInputDialog(
     onDismissFinished: () -> Unit = {},
     confirmEnabled: Boolean = true,
 ) {
+    var mounted by remember { mutableStateOf(show) }
+    if (show) mounted = true
+    if (!mounted) return
     var retainedTitle by remember { mutableStateOf(title) }
     var retainedSummary by remember { mutableStateOf(summary) }
     if (show) { retainedTitle = title; retainedSummary = summary }
@@ -86,6 +89,16 @@ fun TextInputDialog(
         var value by remember { mutableStateOf(TextFieldValue(initialValue, TextRange(initialValue.length))) }
         // A failure reported by the caller describes the submitted text, so editing hides it.
         var editedSinceError by remember(error) { mutableStateOf(false) }
+        var submitted by remember { mutableStateOf(false) }
+        var wasOpen by remember { mutableStateOf(show) }
+        var wasConfirmEnabled by remember { mutableStateOf(confirmEnabled) }
+        var lastError by remember { mutableStateOf(error) }
+        if (show && (!wasOpen || (!wasConfirmEnabled && confirmEnabled) || (error != null && error != lastError))) {
+            submitted = false
+        }
+        wasOpen = show
+        wasConfirmEnabled = confirmEnabled
+        lastError = error
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(show) {
@@ -98,12 +111,24 @@ fun TextInputDialog(
         val shownError = validationError ?: error.takeUnless { editedSinceError }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         val canConfirm = confirmEnabled && validationError == null && (allowBlank || value.text.isNotBlank())
+        val submit: (Boolean) -> Unit = { performHaptic ->
+            if (show && canConfirm && !submitted) {
+                submitted = true
+                if (performHaptic) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                }
+                onConfirm(value.text)
+            }
+        }
         GlassTextField(
             value = value,
             onValueChange = { input ->
                 val filtered = inputFilter(input.text)
                 if (filtered.length <= maxLength) {
-                    if (filtered != value.text) editedSinceError = true
+                    if (filtered != value.text) {
+                        editedSinceError = true
+                        submitted = false
+                    }
                     value = if (filtered == input.text) input else TextFieldValue(filtered, TextRange(filtered.length))
                 }
             },
@@ -111,7 +136,7 @@ fun TextInputDialog(
             useLabelAsPlaceholder = true,
             singleLine = true,
             keyboardOptions = keyboardOptions.copy(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (canConfirm) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm); onConfirm(value.text) } }),
+            keyboardActions = KeyboardActions(onDone = { submit(true) }),
             visualTransformation = visualTransformation,
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,7 +150,7 @@ fun TextInputDialog(
             onCancel = onDismiss,
             confirmText = confirmText,
             confirmEnabled = canConfirm,
-            onConfirm = { onConfirm(value.text) },
+            onConfirm = { submit(false) },
         )
     }
 }

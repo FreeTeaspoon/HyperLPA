@@ -121,10 +121,15 @@ fun DetailLazyScaffold(
     LaunchedEffect(listState, scrollBehavior, hasBackground) {
         var previousSnapshot: ListViewportSnapshot? = null
         snapshotFlow {
+            val scrolling = listState.isScrollInProgress
             ListViewportSnapshot(
-                isScrollInProgress = listState.isScrollInProgress,
-                itemOffsets = listState.layoutInfo.visibleItemsInfo.associate { item ->
-                    item.key to item.offset
+                isScrollInProgress = scrolling,
+                itemOffsets = if (scrolling) {
+                    emptyMap()
+                } else {
+                    listState.layoutInfo.visibleItemsInfo.associate { item ->
+                        item.key to item.offset
+                    }
                 },
             )
         }.collect { snapshot ->

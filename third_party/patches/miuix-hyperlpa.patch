@@ -1,5 +1,5 @@
 diff --git a/build-logic/src/main/kotlin/BuildConfig.kt b/build-logic/src/main/kotlin/BuildConfig.kt
-index ac20933b..ec916ddf 100644
+index ac20933b..96c3795a 100644
 --- a/build-logic/src/main/kotlin/BuildConfig.kt
 +++ b/build-logic/src/main/kotlin/BuildConfig.kt
 @@ -17,12 +17,14 @@ object BuildConfig {
@@ -13,10 +13,30 @@ index ac20933b..ec916ddf 100644
  }
  
  fun org.gradle.api.Project.getGitHashShort(): String {
-+    if (!rootDir.resolve(".git").exists()) return "a5e9370f"
++    if (!rootDir.resolve(".git").exists()) return "5c732e11"
      return providers.exec {
          commandLine("git", "rev-parse", "--short", "HEAD")
      }.standardOutput.asText.get().trim()
+diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/Backdrop.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/Backdrop.kt
+index 4335101e..7f5925e2 100644
+--- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/Backdrop.kt
++++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/Backdrop.kt
+@@ -50,4 +50,15 @@ interface Backdrop {
+         layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+         downscaleFactor: Float = 1f,
+     )
++
++    /**
++     * Marks an active blur consumer so capture-backed backdrops can skip offscreen recording when
++     * no consumer is attached and enabled.
++     */
++    fun registerConsumer() {}
++
++    /**
++     * Balances [registerConsumer] when a consumer detaches, disables, or switches backdrops.
++     */
++    fun unregisterConsumer() {}
+ }
 diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt
 index fded85fe..3c2034b1 100644
 --- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt
@@ -62,30 +82,303 @@ index fded85fe..3c2034b1 100644
      )
      shader.setBlendLayerUniforms(scope, colors, needsExtended)
      shader.setFloatUniform("in_gradVec", gradVecX, gradVecY)
+diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt
+index afa64e71..a095c2dd 100644
+--- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt
++++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt
+@@ -272,6 +272,7 @@ private class BackdropPipelineElement(
+         node.contentBlendMode = contentBlendMode
+         node.progressiveGradient = pipeline.progressiveGradient
+         node.enabled = enabled
++        node.syncBackdropRegistration()
+         if (enabledChanged) {
+             if (!enabled) {
+                 node.releaseGraphicsLayers()
+@@ -357,6 +358,7 @@ private class DrawBackdropElement(
+         node.contentBlendMode = contentBlendMode
+         node.progressiveGradient = progressiveGradient
+         node.enabled = enabled
++        node.syncBackdropRegistration()
+         if (enabledChanged) {
+             if (!enabled) {
+                 node.releaseGraphicsLayers()
+@@ -433,6 +435,15 @@ private class DrawBackdropNode(
+ 
+     private var backdropAncestorsDirty = true
+     private var backdropAncestors: MutableList<GraphicsLayer>? = null
++    private var registeredBackdrop: Backdrop? = null
++
++    fun syncBackdropRegistration() {
++        val desired = if (isAttached && enabled) backdrop else null
++        if (registeredBackdrop === desired) return
++        registeredBackdrop?.unregisterConsumer()
++        registeredBackdrop = desired
++        desired?.registerConsumer()
++    }
+ 
+     override fun invalidateBackdropAncestors() {
+         backdropAncestorsDirty = true
+@@ -1674,6 +1685,7 @@ private class DrawBackdropNode(
+ 
+     override fun onAttach() {
+         backdropAncestorsDirty = true
++        syncBackdropRegistration()
+         if (enabled) observeEffects()
+     }
+ 
+@@ -1801,6 +1813,8 @@ private class DrawBackdropNode(
+     }
+ 
+     override fun onDetach() {
++        registeredBackdrop?.unregisterConsumer()
++        registeredBackdrop = null
+         backdropAncestors?.clear()
+         stopObservingLifecycle()
+         releaseGraphicsLayers()
+diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdrop.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdrop.kt
+index 5011bc4d..1b510361 100644
+--- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdrop.kt
++++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdrop.kt
+@@ -43,6 +43,7 @@ fun rememberLayerBackdrop(
+     graphicsLayer: GraphicsLayer = key(rememberGraphicsResourceGeneration()) { rememberGraphicsLayer() },
+     backgroundColor: Color = Color.Unspecified,
+     onDrawUnderlay: (DrawScope.() -> Unit)? = null,
++    underlayBackdrop: Backdrop? = null,
+ ): LayerBackdrop {
+     val currentBackgroundColor by rememberUpdatedState(backgroundColor)
+     val currentOnDrawUnderlay by rememberUpdatedState(onDrawUnderlay)
+@@ -52,7 +53,7 @@ fun rememberLayerBackdrop(
+             backgroundColor = { currentBackgroundColor },
+             onDrawUnderlay = { currentOnDrawUnderlay },
+         )
+-    }
++    }.also { it.underlayBackdrop = underlayBackdrop }
+ }
+ 
+ /**
+@@ -81,6 +82,38 @@ class LayerBackdrop internal constructor(
+ 
+     private var inverseLayerScope: InverseLayerScope? = null
+     private var reportedSelfSampling = false
++    private var activeConsumerCount: Int = 0
++    internal var captureNode: LayerBackdropNode? = null
++    internal var underlayBackdrop: Backdrop? = null
++        set(value) {
++            if (field === value) return
++            if (activeConsumerCount > 0) {
++                field?.unregisterConsumer()
++                value?.registerConsumer()
++            }
++            field = value
++        }
++
++    internal val hasActiveConsumers: Boolean
++        get() = activeConsumerCount > 0
++
++    override fun registerConsumer() {
++        val wasInactive = activeConsumerCount == 0
++        activeConsumerCount++
++        if (wasInactive) {
++            underlayBackdrop?.registerConsumer()
++            captureNode?.onConsumersActivated()
++        }
++    }
++
++    override fun unregisterConsumer() {
++        if (activeConsumerCount > 0) {
++            activeConsumerCount--
++            if (activeConsumerCount == 0) {
++                underlayBackdrop?.unregisterConsumer()
++            }
++        }
++    }
+ 
+     internal fun shouldSkipSampling(scope: BackdropEffectScopeImpl?): Boolean {
+         if (!isRecording() && scope?.isCapturedByAncestor(this) != true) return false
+diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdropModifier.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdropModifier.kt
+index b9855ff8..82abcc06 100644
+--- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdropModifier.kt
++++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdropModifier.kt
+@@ -92,13 +92,19 @@ internal class LayerBackdropNode(
+     fun updateBackdrop(backdrop: LayerBackdrop) {
+         if (this.backdrop === backdrop) return
+         val layerChanged = graphicsLayer !== backdrop.graphicsLayer
++        if (this.backdrop.captureNode === this) this.backdrop.captureNode = null
+         this.backdrop.layerCoordinates = null
+         this.backdrop = backdrop
++        backdrop.captureNode = this
+         backdrop.layerCoordinates = coordinates
+         if (layerChanged) invalidateBackdropDescendants()
+         invalidateDraw()
+     }
+ 
++    internal fun onConsumersActivated() {
++        if (isAttached) invalidateDraw()
++    }
++
+     private var contentLayer: GraphicsLayer? = null
+     private var activeUnderlay: (DrawScope.() -> Unit)? = null
+ 
+@@ -122,6 +128,7 @@ internal class LayerBackdropNode(
+     }
+ 
+     override fun onAttach() {
++        backdrop.captureNode = this
+         sideEffect { invalidateBackdropDescendants() }
+         val ownerLifecycle = graphicsResourceLifecycle() ?: return
+         stopObservingResets = observeGraphicsResourceResets(ownerLifecycle) { generation ->
+@@ -150,6 +157,16 @@ internal class LayerBackdropNode(
+ 
+     override fun ContentDrawScope.draw() {
+         val underlay = backdrop.onDrawUnderlay()
++        if (!backdrop.hasActiveConsumers) {
++            if (underlay == null) {
++                val bg = backdrop.backgroundColor()
++                if (bg.isSpecified) {
++                    drawRect(bg)
++                }
++            }
++            drawContent()
++            return
++        }
+         if (underlay == null) {
+             recordBackdropLayer(graphicsLayer, defaultRecordBlock)
+             drawLayer(graphicsLayer)
+@@ -180,6 +197,7 @@ internal class LayerBackdropNode(
+         stopObservingResets?.invoke()
+         stopObservingResets = null
+         coordinates = null
++        if (backdrop.captureNode === this) backdrop.captureNode = null
+         backdrop.layerCoordinates = null
+         releaseContentLayer()
+         activeUnderlay = null
 diff --git a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/Shaders.kt b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/Shaders.kt
-index 1db9efd7..b9eced0e 100644
+index 1db9efd7..85d6b858 100644
 --- a/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/Shaders.kt
 +++ b/miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/Shaders.kt
-@@ -500,6 +500,19 @@ internal fun buildBlendModeShader(
+@@ -500,6 +500,42 @@ internal fun buildBlendModeShader(
      )
  }
  
++private data class SpecializedBlendShaderKey(
++    val modes: Set<Int>,
++    val rampMix: Boolean,
++    val curveKind: Int,
++)
++
++private val SPECIALIZED_BLEND_SHADER_CACHE = HashMap<SpecializedBlendShaderKey, String>()
++
 +/** Keeps unused blend branches out of GPU programs on drivers with limited compiler memory. */
-+internal fun buildSpecializedBlendModeShader(modes: Set<Int>, rampMix: Boolean = false, curveKind: Int = 3): String = buildBlendModeShader(includeExtended = modes.any { it >= 100 }, rampMix = rampMix, curveKind = curveKind)
-+    .lineSequence()
-+    .mapNotNull { line ->
-+        val dispatch = BLEND_DISPATCH.find(line) ?: return@mapNotNull line
-+        if (dispatch.groupValues[1].toInt() !in modes) return@mapNotNull null
-+        // Independent equality checks preserve the result and do not need a leading else.
-+        line.replace("else if (mode ==", "if (mode ==")
++internal fun buildSpecializedBlendModeShader(modes: Set<Int>, rampMix: Boolean = false, curveKind: Int = 3): String {
++    val key = SpecializedBlendShaderKey(modes, rampMix, curveKind)
++    SPECIALIZED_BLEND_SHADER_CACHE[key]?.let { return it }
++    val includeExtended = modes.any { it >= 100 }
++    val base = when {
++        rampMix -> rampBlendModeShader(includeExtended = includeExtended, curveKind = curveKind)
++        includeExtended -> BLEND_MODE_SHADER_EXTENDED
++        else -> BLEND_MODE_SHADER_STANDARD
 +    }
-+    .joinToString("\n")
++    return base
++        .lineSequence()
++        .mapNotNull { line ->
++            val dispatch = BLEND_DISPATCH.find(line) ?: return@mapNotNull line
++            if (dispatch.groupValues[1].toInt() !in modes) return@mapNotNull null
++            // Independent equality checks preserve the result and do not need a leading else.
++            line.replace("else if (mode ==", "if (mode ==")
++        }
++        .joinToString("\n")
++        .also { specialized ->
++            if (SPECIALIZED_BLEND_SHADER_CACHE.size < 64) {
++                SPECIALIZED_BLEND_SHADER_CACHE[key] = specialized
++            }
++        }
++}
 +
 +private val BLEND_DISPATCH = Regex("(?:else )?if \\(mode == (\\d+)\\)")
 +
  internal val BLEND_MODE_SHADER_STANDARD: String = buildBlendModeShader(includeExtended = false)
  internal val BLEND_MODE_SHADER_EXTENDED: String = buildBlendModeShader(includeExtended = true)
  
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/Glass.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/Glass.kt
+index 91ae7946..18930124 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/Glass.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/Glass.kt
+@@ -624,7 +624,7 @@ internal fun Modifier.fallbackGlassShadow(
+ @Composable
+ internal fun dynamicGlassMaterial(
+     base: GlassMaterial,
+-    tint: Color = MiuixTheme.colorScheme.surfaceContainerHigh,
++    tint: Color = MiuixTheme.settledColorScheme.surfaceContainerHigh,
+     alpha: Float = 0.6f,
+ ): GlassMaterial = if (MiuixTheme.isDynamicColor) {
+     remember(base, tint, alpha) {
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheet.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheet.kt
+index 9d74da20..048ce1c2 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheet.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheet.kt
+@@ -172,6 +172,7 @@ fun GlassBottomSheet(
+     var bodyCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+     val sheetSceneBackdrop = if (sheetSurfaceBackdrop != null) {
+         rememberLayerBackdrop(
++            underlayBackdrop = sheetSurfaceBackdrop,
+             onDrawUnderlay = {
+                 val coords = bodyCoordinates?.takeIf { it.isAttached }
+                 with(sheetSurfaceBackdrop) {
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheetSurface.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheetSurface.kt
+index e6abe698..45867fbd 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheetSurface.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassBottomSheetSurface.kt
+@@ -52,9 +52,9 @@ object GlassBottomSheetDefaults {
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.dialogGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+-        tint = MiuixTheme.colorScheme.surfaceContainer,
++        tint = MiuixTheme.settledColorScheme.surfaceContainer,
+         alpha = 0.72f,
+     )
+ 
+@@ -62,7 +62,7 @@ object GlassBottomSheetDefaults {
+     @Composable
+     @ReadOnlyComposable
+     fun stroke(): EdgeStroke = GlassEdgeStrokes.forTheme(
+-        isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++        isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         light = GlassEdgeStrokes.MiddleLight,
+         dark = GlassEdgeStrokes.MiddleDark,
+     )
+@@ -80,14 +80,14 @@ object GlassBottomSheetDefaults {
+     /** Default material for bottom-sheet header buttons. */
+     @Composable
+     fun buttonMaterial(): GlassMaterial = dynamicGlassMaterial(
+-        GlassMaterials.puredThinGlass(MiuixTheme.colorScheme.background.luminance() < 0.5f),
++        GlassMaterials.puredThinGlass(MiuixTheme.settledColorScheme.background.luminance() < 0.5f),
+     )
+ 
+     /** The small bloom stroke paired with [buttonMaterial]. */
+     @Composable
+     @ReadOnlyComposable
+     fun buttonStroke(): EdgeStroke = GlassEdgeStrokes.forTheme(
+-        isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++        isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         light = GlassEdgeStrokes.SmallLight,
+         dark = GlassEdgeStrokes.SmallDark,
+     )
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDialogSurface.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDialogSurface.kt
+index 75dc696a..318be279 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDialogSurface.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDialogSurface.kt
+@@ -32,7 +32,7 @@ object GlassDialogDefaults {
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.dialogGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+         alpha = 0.72f,
+     )
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt
 index 4404487e..858f9185 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassDropdownPreference.kt
@@ -126,8 +419,21 @@ index 4404487e..858f9185 100644
                  backdrop = backdrop,
                  anchor = anchor,
                  sizing = sizing,
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassFloatingToolbar.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassFloatingToolbar.kt
+index 156d0b5e..4e08caa8 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassFloatingToolbar.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassFloatingToolbar.kt
+@@ -56,7 +56,7 @@ object GlassFloatingToolbarDefaults {
+ 
+     @Composable
+     @ReadOnlyComposable
+-    private fun isDarkTheme(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
++    private fun isDarkTheme(): Boolean = MiuixTheme.settledColorScheme.background.luminance() < 0.5f
+ }
+ 
+ /**
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconDropdownMenu.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconDropdownMenu.kt
-index 35226da2..8cceeee3 100644
+index 35226da2..576435c0 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconDropdownMenu.kt
 +++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconDropdownMenu.kt
 @@ -60,6 +60,7 @@ fun BoxScope.GlassIconDropdownMenu(
@@ -138,7 +444,24 @@ index 35226da2..8cceeee3 100644
  ) {
      var hasOpened by remember { mutableStateOf(show) }
      if (show) hasOpened = true
-@@ -136,6 +137,7 @@ fun BoxScope.GlassIconDropdownMenu(
+@@ -109,6 +110,16 @@ fun BoxScope.GlassIconDropdownMenu(
+                     with(scene) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+                     with(primaryBackdrop) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+                 }
++
++                override fun registerConsumer() {
++                    scene.registerConsumer()
++                    primaryBackdrop.registerConsumer()
++                }
++
++                override fun unregisterConsumer() {
++                    scene.unregisterConsumer()
++                    primaryBackdrop.unregisterConsumer()
++                }
+             }
+         }
+     }
+@@ -136,6 +147,7 @@ fun BoxScope.GlassIconDropdownMenu(
              horizontalAlignment = horizontalAlignment,
              visuals = visuals,
              onMeasured = { primaryWidth = with(density) { it.width.toDp() } },
@@ -193,6 +516,64 @@ index ebf71104..773d082b 100644
  
      /** Spring for the navigation indicator fill entering a press. */
      @Stable
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt
+index 78addda6..4132f680 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt
+@@ -162,14 +162,14 @@ object GlassNavigationBarDefaults {
+     @Composable
+     @ReadOnlyComposable
+     fun stroke(): EdgeStroke = GlassEdgeStrokes.forTheme(
+-        isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++        isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+     )
+ 
+     /** The bar's own body. */
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.puredThinGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+     )
+ 
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationRail.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationRail.kt
+index 3133530b..c6c7cbfb 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationRail.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationRail.kt
+@@ -157,14 +157,14 @@ object GlassNavigationRailDefaults {
+     @Composable
+     @ReadOnlyComposable
+     fun stroke(): EdgeStroke = GlassEdgeStrokes.forTheme(
+-        isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++        isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+     )
+ 
+     /** The panel's body. */
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.puredThinGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+     )
+ }
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopup.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopup.kt
+index 63c3ea4d..7641b899 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopup.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopup.kt
+@@ -157,9 +157,9 @@ object GlassPopupDefaults {
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.popupViewGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+-        tint = MiuixTheme.colorScheme.surfaceContainer,
++        tint = MiuixTheme.settledColorScheme.surfaceContainer,
+         alpha = 0.72f,
+     )
+ 
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt
 index 6fb93925..6de23c42 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt
@@ -254,6 +635,49 @@ index 6fb93925..6de23c42 100644
  
      val density = LocalDensity.current
      val shadowOutsets = remember(visuals.shadow, density) {
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTabRow.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTabRow.kt
+index bdbaf984..fd944598 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTabRow.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTabRow.kt
+@@ -155,7 +155,7 @@ object GlassTabRowDefaults {
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.puredThinGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+     )
+ 
+@@ -734,7 +734,7 @@ object GlassSegmentedTabRowDefaults {
+     @Composable
+     fun material(): GlassMaterial = dynamicGlassMaterial(
+         GlassMaterials.puredThinGlass(
+-            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
++            isDark = MiuixTheme.settledColorScheme.background.luminance() < 0.5f,
+         ),
+     )
+ 
+diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTopAppBar.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTopAppBar.kt
+index a064b356..a722987e 100644
+--- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTopAppBar.kt
++++ b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTopAppBar.kt
+@@ -169,7 +169,7 @@ object GlassTopAppBarDefaults {
+ 
+     @Composable
+     @ReadOnlyComposable
+-    private fun isDarkTheme(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
++    private fun isDarkTheme(): Boolean = MiuixTheme.settledColorScheme.background.luminance() < 0.5f
+ }
+ 
+ /** Starts fading inside the collapsed bar so the title area stays legible while avoiding an opaque shelf. */
+@@ -382,6 +382,7 @@ fun GlassTopAppBar(
+     }
+     val progressiveBackdrop = if (progressiveBlur && rawBackdrop != null) {
+         rememberLayerBackdrop(
++            underlayBackdrop = rawBackdrop,
+             onDrawUnderlay = {
+                 val coordinates = backgroundCoordinates?.takeIf { it.isAttached }
+                 with(rawBackdrop) { drawBackdrop(this@rememberLayerBackdrop, coordinates) }
 diff --git a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt b/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
 index 4e3be967..e06ca8ef 100644
 --- a/miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt
@@ -620,6 +1044,111 @@ index b9eaec83..d5553589 100644
              // commit settle animates the pop through the shared spring from wherever an
              // in-flight transition currently sits.
              currentOnCommit(null)
+diff --git a/miuix-ui/src/androidMain/kotlin/top/yukonga/miuix/kmp/theme/DynamicColors.android.kt b/miuix-ui/src/androidMain/kotlin/top/yukonga/miuix/kmp/theme/DynamicColors.android.kt
+index c9cecf0d..df0c3b94 100644
+--- a/miuix-ui/src/androidMain/kotlin/top/yukonga/miuix/kmp/theme/DynamicColors.android.kt
++++ b/miuix-ui/src/androidMain/kotlin/top/yukonga/miuix/kmp/theme/DynamicColors.android.kt
+@@ -22,9 +22,34 @@ import androidx.compose.ui.platform.LocalConfiguration
+ import androidx.compose.ui.platform.LocalContext
+ import com.materialkolor.palettes.TonalPalette
+ import org.json.JSONObject
++import java.util.concurrent.ConcurrentHashMap
+ 
+ private const val SYSTEM_PALETTE_SETTING = "theme_customization_overlay_packages"
+ 
++private data class SystemColorsCacheKey(
++    val setting: String?,
++    val accentArgb: Int,
++    val dark: Boolean,
++)
++
++private val systemColorsCache = ConcurrentHashMap<SystemColorsCacheKey, Colors>()
++@Volatile
++private var cachedSystemPaletteSetting: String? = null
++@Volatile
++private var hasCachedSystemPaletteSetting: Boolean = false
++
++/**
++ * Resolves and caches the Android system dynamic color palette off the UI thread so the first
++ * Monet toggle avoids main-thread Binder IPC and HCT solver stalls.
++ */
++fun prewarmPlatformDynamicColors(context: Context, dark: Boolean): Colors {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return monetSystemColors(dark)
++    val setting = readSystemPaletteSetting(context.contentResolver)
++    cachedSystemPaletteSetting = setting
++    hasCachedSystemPaletteSetting = true
++    return resolveSystemColors(context, setting, dark)
++}
++
+ private data class SystemPaletteInfo(
+     val seedColor: Color,
+     val paletteStyle: ThemePaletteStyle,
+@@ -38,15 +63,27 @@ actual fun platformDynamicColors(dark: Boolean): Colors {
+     val context = LocalContext.current
+     val configuration = LocalConfiguration.current
+     val resolver = context.contentResolver
+-    val setting = remember(resolver) { mutableStateOf(readSystemPaletteSetting(resolver)) }
++    val setting = remember(resolver) {
++        val initial = if (hasCachedSystemPaletteSetting) {
++            cachedSystemPaletteSetting
++        } else {
++            readSystemPaletteSetting(resolver).also {
++                cachedSystemPaletteSetting = it
++                hasCachedSystemPaletteSetting = true
++            }
++        }
++        mutableStateOf(initial)
++    }
+     DisposableEffect(resolver, setting) {
+         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+             override fun onChange(selfChange: Boolean) {
+-                setting.value = readSystemPaletteSetting(resolver)
++                val updated = readSystemPaletteSetting(resolver)
++                cachedSystemPaletteSetting = updated
++                hasCachedSystemPaletteSetting = true
++                setting.value = updated
+             }
+         }
+         resolver.registerContentObserver(Settings.Secure.getUriFor(SYSTEM_PALETTE_SETTING), false, observer)
+-        setting.value = readSystemPaletteSetting(resolver)
+         onDispose { resolver.unregisterContentObserver(observer) }
+     }
+ 
+@@ -57,18 +94,31 @@ actual fun platformDynamicColors(dark: Boolean): Colors {
+ }
+ 
+ private fun resolveSystemColors(context: Context, setting: String?, dark: Boolean): Colors {
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && setting != null) {
++    val accentArgb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++        systemColor(context, android.R.color.system_accent1_500).toArgb()
++    } else {
++        0
++    }
++    val key = SystemColorsCacheKey(setting = setting, accentArgb = accentArgb, dark = dark)
++    systemColorsCache[key]?.let { return it }
++    val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && setting != null) {
+         val paletteInfo = readSystemPaletteInfo(context, setting)
+         if (paletteInfo != null) {
+-            return colorsFromSeed(
++            colorsFromSeed(
+                 seed = paletteInfo.seedColor,
+                 colorSpec = paletteInfo.colorSpec,
+                 paletteStyle = paletteInfo.paletteStyle,
+                 dark = dark,
+             )
++        } else {
++            colorsFromSystemPalettes(context, dark)
+         }
++    } else {
++        colorsFromSystemPalettes(context, dark)
+     }
+-    return colorsFromSystemPalettes(context, dark)
++    if (systemColorsCache.size > 32) systemColorsCache.clear()
++    systemColorsCache[key] = resolved
++    return resolved
+ }
+ 
+ private fun readSystemPaletteSetting(resolver: ContentResolver): String? = try {
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt
 index b99ef2bf..79fa5c2f 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt
@@ -1077,6 +1606,401 @@ index 2b6de63e..3bf061d1 100644
              }
          },
          modifier = modifier,
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/Colors.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/Colors.kt
+index c8beff0a..b7050096 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/Colors.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/Colors.kt
+@@ -3,13 +3,16 @@
+ 
+ package top.yukonga.miuix.kmp.theme
+ 
++import androidx.compose.runtime.ProvidableCompositionLocal
+ import androidx.compose.runtime.Stable
++import androidx.compose.runtime.compositionLocalOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
+ import androidx.compose.runtime.staticCompositionLocalOf
+ import androidx.compose.runtime.structuralEqualityPolicy
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.lerp
+ 
+ /**
+  * The default color scheme for the Miuix components.
+@@ -615,4 +618,70 @@ internal fun Colors.updateColorsFrom(other: Colors) {
+     sliderBackground = other.sliderBackground
+ }
+ 
++/**
++ * Interpolates all color tokens in-place from [from] to [to] without allocating a temporary
++ * [Colors] instance. Unchanged tokens are skipped so snapshot observers only fire for real diffs.
++ */
++@Stable
++fun Colors.interpolateFrom(from: Colors, to: Colors, fraction: Float) {
++    fun step(start: Color, end: Color, assign: (Color) -> Unit) {
++        if (start != end) assign(lerp(start, end, fraction))
++    }
++    step(from.primary, to.primary) { primary = it }
++    step(from.onPrimary, to.onPrimary) { onPrimary = it }
++    step(from.primaryVariant, to.primaryVariant) { primaryVariant = it }
++    step(from.onPrimaryVariant, to.onPrimaryVariant) { onPrimaryVariant = it }
++    step(from.error, to.error) { error = it }
++    step(from.onError, to.onError) { onError = it }
++    step(from.errorContainer, to.errorContainer) { errorContainer = it }
++    step(from.onErrorContainer, to.onErrorContainer) { onErrorContainer = it }
++    step(from.disabledPrimary, to.disabledPrimary) { disabledPrimary = it }
++    step(from.disabledOnPrimary, to.disabledOnPrimary) { disabledOnPrimary = it }
++    step(from.disabledPrimaryButton, to.disabledPrimaryButton) { disabledPrimaryButton = it }
++    step(from.disabledOnPrimaryButton, to.disabledOnPrimaryButton) { disabledOnPrimaryButton = it }
++    step(from.disabledPrimarySlider, to.disabledPrimarySlider) { disabledPrimarySlider = it }
++    step(from.primaryContainer, to.primaryContainer) { primaryContainer = it }
++    step(from.onPrimaryContainer, to.onPrimaryContainer) { onPrimaryContainer = it }
++    step(from.secondary, to.secondary) { secondary = it }
++    step(from.onSecondary, to.onSecondary) { onSecondary = it }
++    step(from.secondaryVariant, to.secondaryVariant) { secondaryVariant = it }
++    step(from.onSecondaryVariant, to.onSecondaryVariant) { onSecondaryVariant = it }
++    step(from.disabledSecondary, to.disabledSecondary) { disabledSecondary = it }
++    step(from.disabledOnSecondary, to.disabledOnSecondary) { disabledOnSecondary = it }
++    step(from.disabledSecondaryVariant, to.disabledSecondaryVariant) { disabledSecondaryVariant = it }
++    step(from.disabledOnSecondaryVariant, to.disabledOnSecondaryVariant) { disabledOnSecondaryVariant = it }
++    step(from.secondaryContainer, to.secondaryContainer) { secondaryContainer = it }
++    step(from.onSecondaryContainer, to.onSecondaryContainer) { onSecondaryContainer = it }
++    step(from.secondaryContainerVariant, to.secondaryContainerVariant) { secondaryContainerVariant = it }
++    step(from.onSecondaryContainerVariant, to.onSecondaryContainerVariant) { onSecondaryContainerVariant = it }
++    step(from.tertiaryContainer, to.tertiaryContainer) { tertiaryContainer = it }
++    step(from.onTertiaryContainer, to.onTertiaryContainer) { onTertiaryContainer = it }
++    step(from.tertiaryContainerVariant, to.tertiaryContainerVariant) { tertiaryContainerVariant = it }
++    step(from.background, to.background) { background = it }
++    step(from.onBackground, to.onBackground) { onBackground = it }
++    step(from.onBackgroundVariant, to.onBackgroundVariant) { onBackgroundVariant = it }
++    step(from.surface, to.surface) { surface = it }
++    step(from.onSurface, to.onSurface) { onSurface = it }
++    step(from.surfaceVariant, to.surfaceVariant) { surfaceVariant = it }
++    step(from.onSurfaceSecondary, to.onSurfaceSecondary) { onSurfaceSecondary = it }
++    step(from.onSurfaceVariantSummary, to.onSurfaceVariantSummary) { onSurfaceVariantSummary = it }
++    step(from.onSurfaceVariantActions, to.onSurfaceVariantActions) { onSurfaceVariantActions = it }
++    step(from.disabledOnSurface, to.disabledOnSurface) { disabledOnSurface = it }
++    step(from.surfaceContainer, to.surfaceContainer) { surfaceContainer = it }
++    step(from.onSurfaceContainer, to.onSurfaceContainer) { onSurfaceContainer = it }
++    step(from.onSurfaceContainerVariant, to.onSurfaceContainerVariant) { onSurfaceContainerVariant = it }
++    step(from.surfaceContainerHigh, to.surfaceContainerHigh) { surfaceContainerHigh = it }
++    step(from.onSurfaceContainerHigh, to.onSurfaceContainerHigh) { onSurfaceContainerHigh = it }
++    step(from.surfaceContainerHighest, to.surfaceContainerHighest) { surfaceContainerHighest = it }
++    step(from.onSurfaceContainerHighest, to.onSurfaceContainerHighest) { onSurfaceContainerHighest = it }
++    step(from.outline, to.outline) { outline = it }
++    step(from.dividerLine, to.dividerLine) { dividerLine = it }
++    step(from.windowDimming, to.windowDimming) { windowDimming = it }
++    step(from.sliderKeyPoint, to.sliderKeyPoint) { sliderKeyPoint = it }
++    step(from.sliderKeyPointForeground, to.sliderKeyPointForeground) { sliderKeyPointForeground = it }
++    step(from.sliderBackground, to.sliderBackground) { sliderBackground = it }
++}
++
+ internal val LocalColors = staticCompositionLocalOf { lightColorScheme() }
++
++internal val LocalTargetColors: ProvidableCompositionLocal<Colors?> = compositionLocalOf { null }
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/MiuixTheme.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/MiuixTheme.kt
+index 8bb388db..a4ab0ee3 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/MiuixTheme.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/MiuixTheme.kt
+@@ -3,12 +3,18 @@
+ 
+ package top.yukonga.miuix.kmp.theme
+ 
++import androidx.compose.animation.core.animate
++import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.LocalIndication
+ import androidx.compose.foundation.LocalOverscrollFactory
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.ReadOnlyComposable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import top.yukonga.miuix.kmp.utils.MiuixOverscrollFactory
+ import top.yukonga.miuix.kmp.utils.rememberMiuixIndication
+ 
+@@ -30,9 +36,10 @@ fun MiuixTheme(
+     val rawColors = controller.currentColors()
+     val miuixColors = remember { rawColors.copy() }.apply { updateColorsFrom(rawColors) }
+     val miuixTextStyles = remember { textStyles.copy() }.apply { updateTextStylesFrom(textStyles) }
+-    val miuixIndication = rememberMiuixIndication(miuixColors.onBackground, miuixColors.background)
++    val miuixIndication = rememberMiuixIndication(miuixColors)
+     CompositionLocalProvider(
+         LocalColors provides miuixColors,
++        LocalTargetColors provides rawColors,
+         LocalTextStyles provides miuixTextStyles,
+         LocalIndication provides miuixIndication,
+         LocalContentColor provides miuixColors.onBackground,
+@@ -47,24 +54,56 @@ fun MiuixTheme(
+  * The Miuix theme that provides color and text styles for the Miuix components.
+  * This theme uses the provided [colors] and [textStyles].
+  *
++ * When [animateColors] is `true`, [colors] is treated as the settled target palette and
++ * interpolated in place into a single remembered [Colors] instance over [colorAnimationMillis]
++ * without recomposing [MiuixTheme] or rebuilding glass pipelines each frame.
++ *
+  * @param colors The color scheme for the Miuix components.
+  * @param textStyles The text styles for the Miuix components.
++ * @param targetColors Optional settled target color scheme used by heavy glass shaders while
++ *   [colors] is animating, avoiding per-frame shader pipeline rebuilds.
++ * @param colorSchemeMode Optional color scheme mode override. Defaults to the enclosing mode.
++ * @param animateColors Whether to interpolate palette changes in place over [colorAnimationMillis].
++ * @param colorAnimationMillis Duration in milliseconds when [animateColors] is `true`.
+  * @param content The content of the Miuix theme.
+  */
+ @Composable
+ fun MiuixTheme(
+     colors: Colors = MiuixTheme.colorScheme,
+     textStyles: TextStyles = MiuixTheme.textStyles,
++    targetColors: Colors? = null,
++    colorSchemeMode: ColorSchemeMode? = LocalColorSchemeMode.current,
++    animateColors: Boolean = false,
++    colorAnimationMillis: Int = 180,
+     content: @Composable () -> Unit,
+ ) {
+     ProvideDisplayCutoutFix()
+-    val miuixColors = remember { colors.copy() }.apply { updateColorsFrom(colors) }
++    val miuixColors = remember { colors.copy() }
++    if (animateColors) {
++        var initialized by remember { mutableStateOf(false) }
++        LaunchedEffect(colors) {
++            if (!initialized) {
++                initialized = true
++                miuixColors.updateColorsFrom(colors)
++            } else {
++                val from = miuixColors.copy()
++                animate(0f, 1f, animationSpec = tween(colorAnimationMillis)) { fraction, _ ->
++                    miuixColors.interpolateFrom(from, colors, fraction)
++                }
++                miuixColors.updateColorsFrom(colors)
++            }
++        }
++    } else {
++        miuixColors.updateColorsFrom(colors)
++    }
+     val miuixTextStyles = remember { textStyles.copy() }.apply { updateTextStylesFrom(textStyles) }
+-    val miuixIndication = rememberMiuixIndication(miuixColors.onBackground, miuixColors.background)
++    val miuixIndication = rememberMiuixIndication(miuixColors)
+     CompositionLocalProvider(
+         LocalColors provides miuixColors,
++        LocalTargetColors provides (targetColors ?: colors),
+         LocalTextStyles provides miuixTextStyles,
+         LocalIndication provides miuixIndication,
++        LocalColorSchemeMode provides colorSchemeMode,
+         LocalOverscrollFactory provides MiuixOverscrollFactory,
+     ) {
+         content()
+@@ -76,6 +115,15 @@ object MiuixTheme {
+         @Composable @ReadOnlyComposable
+         get() = LocalColors.current
+ 
++    /**
++     * Settled target color scheme when the theme is animating between palettes, or [colorScheme]
++     * otherwise. Heavy backdrop/glass consumers should read this to avoid per-frame pipeline
++     * rebuilds during color crossfades.
++     */
++    val settledColorScheme: Colors
++        @Composable @ReadOnlyComposable
++        get() = LocalTargetColors.current ?: LocalColors.current
++
+     val textStyles: TextStyles
+         @Composable @ReadOnlyComposable
+         get() = LocalTextStyles.current
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/ThemeController.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/ThemeController.kt
+index 3272dda2..9aef5f97 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/ThemeController.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/theme/ThemeController.kt
+@@ -7,10 +7,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.ProvidableCompositionLocal
+ import androidx.compose.runtime.Stable
++import androidx.compose.runtime.compositionLocalOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+-import androidx.compose.runtime.staticCompositionLocalOf
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.toArgb
+ import com.materialkolor.dynamiccolor.ColorSpec
+@@ -57,6 +57,19 @@ enum class ColorSchemeMode {
+     MonetDark,
+ }
+ 
++@Stable
++fun resolveDynamicColors(
++    seed: Color,
++    colorSpec: ThemeColorSpec = ThemeColorSpec.Spec2025,
++    paletteStyle: ThemePaletteStyle = ThemePaletteStyle.TonalSpot,
++    dark: Boolean,
++): Colors = colorsFromSeed(
++    seed = seed,
++    colorSpec = colorSpec,
++    paletteStyle = paletteStyle,
++    dark = dark,
++)
++
+ @Stable
+ internal fun colorsFromSeed(
+     seed: Color,
+@@ -248,4 +261,4 @@ class ThemeController(
+     }
+ }
+ 
+-internal val LocalColorSchemeMode: ProvidableCompositionLocal<ColorSchemeMode?> = staticCompositionLocalOf { null }
++internal val LocalColorSchemeMode: ProvidableCompositionLocal<ColorSchemeMode?> = compositionLocalOf { null }
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixIndication.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixIndication.kt
+index 6eb1416d..49fd7f6a 100644
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixIndication.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixIndication.kt
+@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+ import top.yukonga.miuix.kmp.anim.folmeSpring
+ import top.yukonga.miuix.kmp.interfaces.HoldDownInteraction
++import top.yukonga.miuix.kmp.theme.Colors
+ import kotlin.time.Duration.Companion.milliseconds
+ 
+ private const val LIGHT_PRESS_ALPHA_DELTA = 20f / 255f
+@@ -42,6 +43,138 @@ private val PressExitSpring: SpringSpec<Float> = folmeSpring(damping = 0.99f, re
+ private val HoverEnterSpring: SpringSpec<Float> = folmeSpring(damping = 1.0f, response = 0.6f)
+ private val HoverExitSpring: SpringSpec<Float> = folmeSpring(damping = 0.96f, response = 0.2f)
+ 
++@Composable
++internal fun rememberMiuixIndication(
++    colors: Colors,
++): IndicationNodeFactory = remember(colors) {
++    DynamicMiuixIndication(colors)
++}
++
++@Immutable
++private class DynamicMiuixIndication(
++    private val colors: Colors,
++) : IndicationNodeFactory {
++    override fun create(interactionSource: InteractionSource): DelegatableNode = DynamicMiuixIndicationInstance(interactionSource, colors)
++
++    override fun equals(other: Any?): Boolean {
++        if (this === other) return true
++        if (other !is DynamicMiuixIndication) return false
++        return colors === other.colors
++    }
++
++    override fun hashCode(): Int = colors.hashCode()
++
++    private class DynamicMiuixIndicationInstance(
++        private val interactionSource: InteractionSource,
++        private val colors: Colors,
++    ) : Modifier.Node(),
++        DrawModifierNode {
++        private var isPressed = false
++        private var isHovered = false
++        private var isFocused = false
++        private var isHoldDown = false
++        private var animationJob: Job? = null
++        private var releaseHoldJob: Job? = null
++        private var pressToken: Long = 0L
++        private val animatedAlpha = Animatable(0f)
++
++        private fun targetAlpha(): Float {
++            val isDark = colors.background.luminance() < 0.5f
++            val pressAlpha = if (isDark) DARK_PRESS_ALPHA_DELTA else LIGHT_PRESS_ALPHA_DELTA
++            val hoverAlpha = if (isDark) DARK_HOVER_ALPHA_DELTA else LIGHT_HOVER_ALPHA_DELTA
++            val focusAlpha = if (isDark) DARK_FOCUS_ALPHA_DELTA else LIGHT_FOCUS_ALPHA_DELTA
++            var targetAlpha = 0.0f
++            if (isHovered) targetAlpha += hoverAlpha
++            if (isFocused) targetAlpha += focusAlpha
++            if (isPressed && !isHoldDown) targetAlpha += pressAlpha
++            if (isHoldDown) targetAlpha += HOLD_DOWN_ALPHA_DELTA
++            return targetAlpha.fastCoerceIn(0f, 1f)
++        }
++
++        private fun animateOverlay(spring: SpringSpec<Float>) {
++            val target = targetAlpha()
++            animationJob?.cancel()
++            animationJob =
++                coroutineScope.launch {
++                    animatedAlpha.animateTo(targetValue = target, animationSpec = spring)
++                }
++        }
++
++        override fun onAttach() {
++            coroutineScope.launch {
++                interactionSource.interactions.collect { interaction ->
++                    val previousPressed = isPressed
++                    val previousHovered = isHovered
++                    val previousFocused = isFocused
++                    val previousHoldDown = isHoldDown
++
++                    when (interaction) {
++                        is PressInteraction.Press -> {
++                            pressToken++
++                            releaseHoldJob?.cancel()
++                            isPressed = true
++                        }
++
++                        is PressInteraction.Release -> {
++                            if (isPressed) {
++                                val token = pressToken
++                                releaseHoldJob?.cancel()
++                                releaseHoldJob =
++                                    coroutineScope.launch {
++                                        delay(PRESS_RELEASE_HOLD_MS.milliseconds)
++                                        if (pressToken == token && isPressed) {
++                                            isPressed = false
++                                            animateOverlay(PressExitSpring)
++                                        }
++                                    }
++                            }
++                            return@collect
++                        }
++
++                        is PressInteraction.Cancel -> {
++                            pressToken++
++                            releaseHoldJob?.cancel()
++                            isPressed = false
++                        }
++
++                        is HoverInteraction.Enter -> isHovered = true
++
++                        is HoverInteraction.Exit -> isHovered = false
++
++                        is FocusInteraction.Focus -> isFocused = true
++
++                        is FocusInteraction.Unfocus -> isFocused = false
++
++                        is HoldDownInteraction.HoldDown -> isHoldDown = true
++
++                        is HoldDownInteraction.Release -> isHoldDown = false
++
++                        else -> return@collect
++                    }
++
++                    val spring =
++                        when {
++                            previousPressed != isPressed -> if (isPressed) PressEnterSpring else PressExitSpring
++                            previousHoldDown != isHoldDown -> if (isHoldDown) PressEnterSpring else PressExitSpring
++                            previousHovered != isHovered -> if (isHovered) HoverEnterSpring else HoverExitSpring
++                            previousFocused != isFocused -> if (isFocused) HoverEnterSpring else HoverExitSpring
++                            else -> return@collect
++                        }
++                    animateOverlay(spring)
++                }
++            }
++        }
++
++        override fun ContentDrawScope.draw() {
++            val alpha = animatedAlpha.value
++            if (alpha > 0f) {
++                drawRect(color = colors.onBackground, alpha = alpha, size = size)
++            }
++            drawContent()
++        }
++    }
++}
++
+ @Composable
+ internal fun rememberMiuixIndication(
+     color: Color,
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixPopupUtils.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixPopupUtils.kt
 index 091c02c3..e4bf17d6 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixPopupUtils.kt

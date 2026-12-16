@@ -23,13 +23,16 @@ include(":libs:lpac-jni")
 val miuixSource = file("third_party/miuix")
 val miuixPatch = file("third_party/patches/miuix-hyperlpa.patch")
 fun miuixGit(vararg args: String): Pair<Int, String> {
-    val process = ProcessBuilder(listOf("git", "-C", miuixSource.absolutePath) + args)
-        .redirectErrorStream(true).start()
-    val output = process.inputStream.bufferedReader().use { it.readText() }
-    return process.waitFor() to output.trim()
+    val exec = providers.exec {
+        commandLine(listOf("git", "-C", miuixSource.absolutePath) + args)
+        isIgnoreExitValue = true
+    }
+    val exitCode = exec.result.get().exitValue
+    val output = exec.standardOutput.asText.get() + exec.standardError.asText.get()
+    return exitCode to output.trim()
 }
 if (miuixSource.resolve(".git").exists()) {
-    check(miuixGit("rev-parse", "HEAD").second == "a5e9370f2d553ff5c5c2c559df088a4312b0eced") {
+    check(miuixGit("rev-parse", "HEAD").second == "5c732e1181e5d7d1d19b36fcd1c93fdc6cc5014e") {
         "Initialize the pinned Miuix submodule before building: git submodule update --init --recursive"
     }
     if (miuixGit("apply", "--reverse", "--check", miuixPatch.absolutePath).first != 0) {

@@ -1,18 +1,22 @@
 package app.hyperlpa.ui
 
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import app.hyperlpa.HyperLpaApplication
 import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.settings.AppSettings
+import app.hyperlpa.ui.navigation.AppRoute
 import app.hyperlpa.ui.theme.HyperLpaTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,13 +30,46 @@ class StartupContentTest {
 
     @After fun clearViewModel() = compose.runOnUiThread { store.clear() }
 
-    @Test fun shellDrawsWhileCombinedDataIsPending() = checkStartupContent(firstRun = false)
+    @Test fun shellDrawsWhileCombinedDataIsPending() { checkStartupContent(firstRun = false) }
 
-    @Test fun firstRunDrawsWhileCombinedDataIsPending() = checkStartupContent(firstRun = true)
+    @Test fun firstRunDrawsWhileCombinedDataIsPending() { checkStartupContent(firstRun = true) }
 
-    private fun checkStartupContent(firstRun: Boolean) {
+    @Test fun finishingSetupRevealsTheShellAndRemovesTheSetupRoute() {
+        val app = ApplicationProvider.getApplicationContext<HyperLpaApplication>()
+        val completed = runBlocking { app.settingsStore.settings.first().compatibilityWizardCompleted }
+        try {
+            val viewModel = checkStartupContent(firstRun = true, blur = true)
+            val next = compose.onNodeWithTag("onboarding-next")
+            compose.onNodeWithTag("onboarding-start").performClick()
+            next.performClick()
+            compose.onNodeWithTag("onboarding-skip").performClick()
+            next.performClick()
+            next.performClick()
+            next.performClick()
+            try {
+                compose.waitUntil(timeoutMillis = 10_000) {
+                    viewModel.navigationBackStack.toList() == listOf(AppRoute.Shell) &&
+                        !viewModel.firstRunHandoffPending && !viewModel.instantNavigation
+                }
+            } catch (e: Throwable) {
+                throw AssertionError(
+                    "Handoff timed out: backStack=${viewModel.navigationBackStack.toList()} " +
+                        "handoff=${viewModel.firstRunHandoffPending} instant=${viewModel.instantNavigation} " +
+                        "finishing=${viewModel.finishingFirstRun}",
+                    e,
+                )
+            }
+            next.assertDoesNotExist()
+            val settings = compose.onAllNodesWithText("Settings")
+            assertTrue(settings.fetchSemanticsNodes().indices.any { settings[it].isDisplayed() })
+        } finally {
+            runBlocking { app.settingsStore.setCompatibilityWizardCompleted(completed) }
+        }
+    }
+
+    private fun checkStartupContent(firstRun: Boolean, blur: Boolean = false): HyperLpaViewModel {
         val application = ApplicationProvider.getApplicationContext<HyperLpaApplication>()
-        val settings = AppSettings(blurEnabled = false, compatibilityWizardCompleted = !firstRun)
+        val settings = AppSettings(blurEnabled = blur, compatibilityWizardCompleted = !firstRun)
         lateinit var viewModel: HyperLpaViewModel
         compose.runOnUiThread {
             viewModel = ViewModelProvider(
@@ -74,10 +111,10 @@ class StartupContentTest {
                 )
             }
         }
-        val label = compose.onAllNodesWithText(
-            if (firstRun) "Welcome to HyperLPA" else "Settings",
-        ).onFirst()
-        label.assertIsDisplayed()
+        val labels = compose.onAllNodesWithText(
+            if (firstRun) "HyperLPA" else "Settings",
+        )
+        val label = labels.fetchSemanticsNodes().indices.map { labels[it] }.first { it.isDisplayed() }
         // Semantics can still exist inside an alpha=0 layer. Inspect the pixels
         // too, so a page that only draws its background cannot pass this test.
         val pixels = label.captureToImage().toPixelMap()
@@ -89,5 +126,6 @@ class StartupContentTest {
             }
         }
         assertTrue("Startup content must be visible before combined data arrives", foregroundPixels > 100)
+        return viewModel
     }
 }

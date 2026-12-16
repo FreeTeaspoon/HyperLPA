@@ -14,13 +14,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
 import app.hyperlpa.ui.components.animation.rememberSystemAnimationsEnabled
 import app.hyperlpa.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.Job
@@ -286,6 +293,13 @@ private class AboutBackgroundNode(
     private var animationJob: Job? = null
     private var animationTime = 0f
     private var startOffset = 0f
+    private var offscreenLayer: GraphicsLayer? = null
+    private var lastLayerWidth = 0
+    private var lastLayerHeight = 0
+    private var lastDarkMode: Boolean? = null
+    private var lastPreset: AboutBackgroundConfig.Config? = null
+    private var lastStage = Float.NaN
+    private var lastAnimTime = Float.NaN
 
     override fun onAttach() {
         if (playing) startAnimation()
@@ -294,6 +308,14 @@ private class AboutBackgroundNode(
     override fun onDetach() {
         animationJob?.cancel()
         animationJob = null
+        offscreenLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
+        offscreenLayer = null
+        lastLayerWidth = 0
+        lastLayerHeight = 0
+        lastDarkMode = null
+        lastPreset = null
+        lastStage = Float.NaN
+        lastAnimTime = Float.NaN
     }
 
     fun update(
@@ -325,7 +347,9 @@ private class AboutBackgroundNode(
         animationJob?.cancel()
         startOffset = animationTime
         animationJob = coroutineScope.launch {
-            val minimumFrameNanos = 1_000_000_000L / 60L
+            // Leave headroom under 16.67 ms so 120 Hz panels (~8.31 ms VSync; 2 frames = 16.62 ms)
+            // hit every 2nd VSync (60 FPS) instead of beating down to every 3rd VSync (40 FPS).
+            val minimumFrameNanos = 14_000_000L
             val origin = withFrameNanos { it }
             var lastFrame = origin
             while (isActive) {
@@ -341,17 +365,53 @@ private class AboutBackgroundNode(
     override fun ContentDrawScope.draw() {
         drawRect(surface)
         val currentAlpha = alpha()
-        if (currentAlpha > 0f) {
-            val drawHeight = size.height * 0.8f
-            painter.updateResolution(size.width, size.height)
-            painter.updateBounds(drawHeight, size.height, size.width)
-            painter.updatePreset(isDark, preset)
-            painter.updateColors(preset, colorStage())
-            painter.updateAnimationTime(animationTime)
-            painter.updateAnimatedPoints(animationTime, preset)
-            drawRect(painter.brush, alpha = currentAlpha)
+        if (currentAlpha > 0f && size.width > 0f && size.height > 0f) {
+            val layerWidth = ceil(size.width / ShaderDownscaleFactor).toInt().coerceAtLeast(1)
+            val layerHeight = ceil(size.height / ShaderDownscaleFactor).toInt().coerceAtLeast(1)
+            val stage = colorStage()
+            val layer = offscreenLayer ?: requireGraphicsContext().createGraphicsLayer().also {
+                offscreenLayer = it
+            }
+            val needsRecord = lastLayerWidth != layerWidth ||
+                lastLayerHeight != layerHeight ||
+                lastDarkMode != isDark ||
+                lastPreset !== preset ||
+                lastStage != stage ||
+                lastAnimTime != animationTime
+            if (needsRecord) {
+                val targetWidth = layerWidth.toFloat()
+                val targetHeight = layerHeight.toFloat()
+                val drawHeight = targetHeight * 0.8f
+                painter.updateResolution(targetWidth, targetHeight)
+                painter.updateBounds(drawHeight, targetHeight, targetWidth)
+                painter.updatePreset(isDark, preset)
+                painter.updateColors(preset, stage)
+                painter.updateAnimationTime(animationTime)
+                painter.updateAnimatedPoints(animationTime, preset)
+                layer.record(IntSize(layerWidth, layerHeight)) {
+                    drawRect(painter.brush)
+                }
+                lastLayerWidth = layerWidth
+                lastLayerHeight = layerHeight
+                lastDarkMode = isDark
+                lastPreset = preset
+                lastStage = stage
+                lastAnimTime = animationTime
+            }
+            layer.alpha = currentAlpha
+            scale(
+                scaleX = size.width / layerWidth.toFloat(),
+                scaleY = size.height / layerHeight.toFloat(),
+                pivot = Offset.Zero,
+            ) {
+                drawLayer(layer)
+            }
         }
         drawContent()
+    }
+
+    private companion object {
+        const val ShaderDownscaleFactor = 2f
     }
 }
 

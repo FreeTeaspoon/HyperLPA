@@ -36,6 +36,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** Retains display data and input ownership through the native overlay's exit. */
 @Composable
 fun CompactProgressDialog(message: String?, onLockChange: (Boolean) -> Unit = {}) {
+    var mounted by remember { mutableStateOf(message != null) }
+    if (message != null) mounted = true
+    if (!mounted) return
     val lockChange by rememberUpdatedState(onLockChange)
     DisposableEffect(Unit) { onDispose { lockChange(false) } }
     var retained by remember { mutableStateOf(message) }

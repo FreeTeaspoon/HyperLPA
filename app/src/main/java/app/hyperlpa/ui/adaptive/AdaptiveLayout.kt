@@ -51,12 +51,14 @@ fun CenteredContent(
     content: @Composable (sidePadding: Dp) -> Unit,
 ) {
     val wide = rememberIsWideWindow()
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val sidePadding = if (wide && maxWidth != null) {
-            ((this.maxWidth - maxWidth) / 2).coerceAtLeast(0.dp)
-        } else {
-            0.dp
+    if (!wide || maxWidth == null) {
+        Box(modifier = modifier.fillMaxSize()) {
+            content(0.dp)
         }
+        return
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val sidePadding = ((this.maxWidth - maxWidth) / 2).coerceAtLeast(0.dp)
         content(sidePadding)
     }
 }

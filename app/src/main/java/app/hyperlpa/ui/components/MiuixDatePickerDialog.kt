@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +37,9 @@ fun MiuixDatePickerDialog(
     onDateSelected: (LocalDate) -> Unit,
 ) {
     require(!maximumDate.isBefore(minimumDate))
+    var mounted by remember { mutableStateOf(show) }
+    if (show) mounted = true
+    if (!mounted) return
     val initial = initialDate.coerceIn(minimumDate, maximumDate)
     var year by rememberSaveable { mutableIntStateOf(initial.year) }
     var month by rememberSaveable { mutableIntStateOf(initial.monthValue) }
@@ -55,14 +60,15 @@ fun MiuixDatePickerDialog(
     val actualDay = day.coerceIn(dayRange)
     val selectedDate = LocalDate.of(year, actualMonth, actualDay)
     val locale = LocalLocale.current.platformLocale
+    val summaryFormatter = remember(locale) {
+        DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu", locale)
+    }
 
     WithoutTextMotion {
         OverlayDialog(
             show = show,
             title = title,
-            summary = selectedDate.format(
-                DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu", locale),
-            ),
+            summary = selectedDate.format(summaryFormatter),
             onDismissRequest = onDismissRequest,
         ) {
             Row(
@@ -123,7 +129,12 @@ fun MiuixDatePickerDialog(
                 onCancel = onDismissRequest,
                 cancelText = cancelText,
                 confirmText = confirmText,
-                onConfirm = { onDateSelected(selectedDate); onDismissRequest() },
+                onConfirm = {
+                    if (show) {
+                        onDateSelected(selectedDate)
+                        onDismissRequest()
+                    }
+                },
             )
         }
     }

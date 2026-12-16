@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,6 +36,11 @@ import androidx.core.net.toUri
 import app.hyperlpa.R
 import app.hyperlpa.domain.model.ProfileInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
@@ -153,26 +159,46 @@ internal fun rememberProfileArtworkBitmaps(
             }.toMap()
         }
         val resolved by produceState(initialValue = initial) {
-            for (profile in profiles) {
-                if (profile.iccid in value) continue
-                val input = inputs.getValue(profile.iccid)
-                val artwork = withContext(Dispatchers.IO) {
-                    val useSnapshot = cloudIconLookupEnabled || profile.customIconUri != null || profile.iconBase64 != null
-                    ProfileArtworkCache.get(input) ?: run {
-                        val snapshot = if (useSnapshot) ProfileArtworkSnapshots.load(context, readerId, profile) else null
-                        val loaded = snapshot?.takeIf { it.isCustom || cloudIcons[profile.iccid] == null }
-                            ?.let { CachedProfileArtwork(it.bitmap, isCustom = it.isCustom, isSnapshot = true) } ?: loadProfileArtwork(
-                            context, profile, cloudIcons[profile.iccid], ProfileThumbnailDimension,
-                        ).also { artwork ->
-                            artwork.bitmap?.let {
-                                ProfileArtworkSnapshots.put(context, readerId, profile, it, isCustom = artwork.isCustom)
+            val missing = profiles.filter { it.iccid !in value }
+            if (missing.isEmpty()) return@produceState
+            val decodeSemaphore = Semaphore(4)
+            var current = value
+            var lastPublish = 0L
+            var pendingUpdates = false
+            coroutineScope {
+                missing.map { profile ->
+                    async {
+                        val input = inputs.getValue(profile.iccid)
+                        val artwork = decodeSemaphore.withPermit {
+                            withContext(Dispatchers.IO) {
+                                val useSnapshot = cloudIconLookupEnabled || profile.customIconUri != null || profile.iconBase64 != null
+                                ProfileArtworkCache.get(input) ?: run {
+                                    val snapshot = if (useSnapshot) ProfileArtworkSnapshots.load(context, readerId, profile) else null
+                                    val loaded = snapshot?.takeIf { it.isCustom || cloudIcons[profile.iccid] == null }
+                                        ?.let { CachedProfileArtwork(it.bitmap, isCustom = it.isCustom, isSnapshot = true) } ?: loadProfileArtwork(
+                                        context, profile, cloudIcons[profile.iccid], ProfileThumbnailDimension,
+                                    ).also { artwork ->
+                                        artwork.bitmap?.let {
+                                            ProfileArtworkSnapshots.put(context, readerId, profile, it, isCustom = artwork.isCustom)
+                                        }
+                                    }
+                                    loaded.also { ProfileArtworkCache.put(input, it) }
+                                }
                             }
                         }
-                        loaded.also { ProfileArtworkCache.put(input, it) }
+                        current = current + (profile.iccid to artwork)
+                        pendingUpdates = true
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastPublish >= 48L) {
+                            lastPublish = now
+                            pendingUpdates = false
+                            value = current
+                        }
                     }
-                }
-                // Publish each result instead of waiting for every icon on the card.
-                value = value + (profile.iccid to artwork)
+                }.awaitAll()
+            }
+            if (pendingUpdates) {
+                value = current
             }
         }
         val bitmaps = inputs.keys.mapNotNull { iccid ->
@@ -223,12 +249,20 @@ internal fun ResolvedProfileArtwork(
             AnimatedContent(
                 targetState = artwork,
                 transitionSpec = {
-                    val exit = if (initialState.bitmap != null && targetState.bitmap != null) {
-                        ExitTransition.KeepUntilTransitionsFinished
-                    } else {
-                        androidx.compose.animation.fadeOut(tween(PageStateFadeOutMillis))
+                    when {
+                        initialState.bitmap == null && targetState.bitmap != null ->
+                            ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                        targetState.bitmap != null -> ContentTransform(
+                            fadeIn(tween(PageStateFadeInMillis)),
+                            ExitTransition.KeepUntilTransitionsFinished,
+                            sizeTransform = null,
+                        )
+                        else -> ContentTransform(
+                            fadeIn(tween(PageStateFadeInMillis)),
+                            androidx.compose.animation.fadeOut(tween(PageStateFadeOutMillis)),
+                            sizeTransform = null,
+                        )
                     }
-                    ContentTransform(fadeIn(tween(PageStateFadeInMillis)), exit, sizeTransform = null)
                 },
                 contentAlignment = Alignment.Center,
                 label = "Profile artwork",

@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -51,10 +52,17 @@ fun Os4SearchField(value: String, onValueChange: (String) -> Unit, label: String
                 }
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     MutationVisibility(value.isNotEmpty(), resize = false) {
-                        IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(40.dp)) {
+                        val hasQuery = value.isNotEmpty()
+                        IconButton(
+                            onClick = { if (hasQuery) onValueChange("") },
+                            enabled = hasQuery,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .then(if (hasQuery) Modifier else Modifier.clearAndSetSemantics {}),
+                        ) {
                             Icon(
                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                                contentDescription = stringResource(R.string.common_clear),
+                                contentDescription = if (hasQuery) stringResource(R.string.common_clear) else null,
                                 modifier = Modifier.size(20.dp).scale(1.07f),
                                 tint = colors.onSurfaceContainerHigh,
                             )

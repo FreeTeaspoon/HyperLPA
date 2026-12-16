@@ -21,7 +21,18 @@ internal object ProfileArtworkSnapshots {
     private const val WarmupReadyFiles = 32
     private const val MaxThumbnailDimension = 128
     private val filename = Regex("[a-f0-9]{64}\\.png")
+    private val hexChars = "0123456789abcdef".toCharArray()
     private val diskWriteLock = Any()
+    private var trackedFileCount = -1
+    private var writesSincePrune = 0
+    private data class SnapshotKeyInput(
+        val readerId: String,
+        val iccid: String,
+        val customIconUri: String?,
+        val iconBase64: String?,
+        val isCustom: Boolean,
+    )
+    private val keyCache = LruCache<SnapshotKeyInput, String>(512)
     private val warmed = object : LruCache<String, Bitmap>(MaxSnapshotMemoryBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount.coerceAtLeast(1)
     }
@@ -78,7 +89,14 @@ internal object ProfileArtworkSnapshots {
             temporary.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
             if (temporary.length() == 0L) return
             synchronized(diskWriteLock) {
-                if (temporary.renameTo(destination)) prune(directory)
+                val existed = destination.isFile
+                if (temporary.renameTo(destination)) {
+                    if (trackedFileCount >= 0 && !existed) trackedFileCount += 1
+                    writesSincePrune += 1
+                    if (trackedFileCount < 0 || trackedFileCount > MaxSnapshotFiles || writesSincePrune >= 32) {
+                        prune(directory)
+                    }
+                }
             }
         } finally {
             temporary.delete()
@@ -103,32 +121,58 @@ internal object ProfileArtworkSnapshots {
     private fun prune(directory: File) {
         val files = recentFiles(directory)
         var bytes = 0L
+        var retained = 0
         files.forEachIndexed { index, file ->
             bytes += file.length()
-            if (index >= MaxSnapshotFiles || bytes > MaxSnapshotDiskBytes) file.delete()
+            if (index >= MaxSnapshotFiles || bytes > MaxSnapshotDiskBytes) {
+                file.delete()
+            } else {
+                retained += 1
+            }
         }
+        trackedFileCount = retained
+        writesSincePrune = 0
     }
 
     private fun directory(context: Context) = File(context.cacheDir, "profile-artwork-snapshots")
 
     private fun key(readerId: String, profile: ProfileInfo, isCustom: Boolean = false): String {
+        val cacheInput = SnapshotKeyInput(
+            readerId = readerId,
+            iccid = profile.iccid,
+            customIconUri = profile.customIconUri,
+            iconBase64 = if (isCustom) null else profile.iconBase64,
+            isCustom = isCustom,
+        )
+        keyCache.get(cacheInput)?.let { return it }
         val digest = MessageDigest.getInstance("SHA-256")
         // Keep legacy filenames readable. A separate key records verified custom artwork so
         // unrelated cloud updates can reuse it without decoding the original image again.
-        val parts = listOf(
-            readerId, profile.iccid, profile.customIconUri.orEmpty(),
-            if (isCustom) "" else profile.iconBase64.orEmpty(),
-        )
-        (if (isCustom) parts + "custom-artwork-v1" else parts)
-            .forEach { value ->
-                val bytes = value.toByteArray(Charsets.UTF_8)
-                digest.update(byteArrayOf(
-                    (bytes.size ushr 24).toByte(), (bytes.size ushr 16).toByte(),
-                    (bytes.size ushr 8).toByte(), bytes.size.toByte(),
-                ))
-                digest.update(bytes)
-            }
-        return digest.digest().joinToString("") { "%02x".format(it) } + ".png"
+        fun updateField(value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            digest.update((bytes.size ushr 24).toByte())
+            digest.update((bytes.size ushr 16).toByte())
+            digest.update((bytes.size ushr 8).toByte())
+            digest.update(bytes.size.toByte())
+            digest.update(bytes)
+        }
+        updateField(readerId)
+        updateField(profile.iccid)
+        updateField(profile.customIconUri.orEmpty())
+        updateField(if (isCustom) "" else profile.iconBase64.orEmpty())
+        if (isCustom) updateField("custom-artwork-v1")
+        val hash = digest.digest()
+        val chars = CharArray(hash.size * 2 + 4)
+        for (i in hash.indices) {
+            val b = hash[i].toInt() and 0xFF
+            chars[i * 2] = hexChars[b ushr 4]
+            chars[i * 2 + 1] = hexChars[b and 0x0F]
+        }
+        chars[hash.size * 2] = '.'
+        chars[hash.size * 2 + 1] = 'p'
+        chars[hash.size * 2 + 2] = 'n'
+        chars[hash.size * 2 + 3] = 'g'
+        return String(chars).also { keyCache.put(cacheInput, it) }
     }
 }
 

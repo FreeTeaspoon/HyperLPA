@@ -66,6 +66,9 @@ internal class MeasuredListScrollMetrics {
     private val sizeByKey = HashMap<Any, Int>()
     private val keyByIndex = HashMap<Int, Any>()
     private var lastTotalItemsCount = -1
+    private var cachedFallback = 0
+    private var fallbackDirty = true
+    private var cachedVisibleFallback = false
 
     fun viewportSize(snapshot: MeasuredListSnapshot): Double =
         snapshot.viewportSize.toDouble().coerceAtLeast(0.0)
@@ -124,6 +127,7 @@ internal class MeasuredListScrollMetrics {
         if (snapshot.totalItemsCount != lastTotalItemsCount) {
             keyByIndex.clear()
             lastTotalItemsCount = snapshot.totalItemsCount
+            fallbackDirty = true
         } else {
             var shifted = false
             for (item in snapshot.visibleItems) {
@@ -133,17 +137,28 @@ internal class MeasuredListScrollMetrics {
                     break
                 }
             }
-            if (shifted) keyByIndex.clear()
+            if (shifted) {
+                keyByIndex.clear()
+                fallbackDirty = true
+            }
         }
 
         for (item in snapshot.visibleItems) {
-            keyByIndex[item.index] = item.key
-            sizeByKey[item.key] = item.size
+            val prevKey = keyByIndex.put(item.index, item.key)
+            val prevSize = sizeByKey.put(item.key, item.size)
+            if (prevKey != item.key || prevSize != item.size) {
+                fallbackDirty = true
+            }
         }
 
         if (sizeByKey.size > MAX_CACHED_KEYS) {
             val activeKeys = keyByIndex.values.toHashSet()
             sizeByKey.keys.retainAll(activeKeys)
+            fallbackDirty = true
+        }
+
+        if (!fallbackDirty && !cachedVisibleFallback) {
+            return cachedFallback
         }
 
         val knownSizes = ArrayList<Int>(keyByIndex.size.coerceAtLeast(snapshot.visibleItems.size))
@@ -153,17 +168,25 @@ internal class MeasuredListScrollMetrics {
                 if (size != null && size > 0) knownSizes.add(size)
             }
         }
+        var usedVisibleFallback = false
         if (knownSizes.isEmpty()) {
+            usedVisibleFallback = true
             for (item in snapshot.visibleItems) {
                 if (item.size > 0) knownSizes.add(item.size)
             }
         }
-        if (knownSizes.isEmpty()) return 0
-        if (knownSizes.size < 3) {
-            return (knownSizes.sum().toDouble() / knownSizes.size).toInt().coerceAtLeast(1)
+        val fallback = when {
+            knownSizes.isEmpty() -> 0
+            knownSizes.size < 3 -> (knownSizes.sum().toDouble() / knownSizes.size).toInt().coerceAtLeast(1)
+            else -> {
+                knownSizes.sort()
+                knownSizes[knownSizes.size / 2]
+            }
         }
-        knownSizes.sort()
-        return knownSizes[knownSizes.size / 2]
+        cachedFallback = fallback
+        cachedVisibleFallback = usedVisibleFallback
+        fallbackDirty = false
+        return fallback
     }
 
     private fun estimatedSizeAt(index: Int, fallback: Int): Int {
@@ -210,6 +233,9 @@ internal class MeasuredGridScrollMetrics {
     private val firstIndexByLine = HashMap<Int, Int>()
     private var lastTotalItemsCount = -1
     private var knownSlotsPerLine = 1
+    private var cachedFallbackLineHeight = 0
+    private var cachedFallbackTotalLines = -1
+    private var fallbackDirty = true
 
     fun viewportSize(snapshot: MeasuredGridSnapshot): Double =
         snapshot.viewportSize.toDouble().coerceAtLeast(0.0)
@@ -274,6 +300,7 @@ internal class MeasuredGridScrollMetrics {
             firstIndexByLine.clear()
             lastTotalItemsCount = snapshot.totalItemsCount
             knownSlotsPerLine = 1
+            fallbackDirty = true
         }
 
         val visibleMaxByLine = HashMap<Int, Int>()
@@ -304,7 +331,9 @@ internal class MeasuredGridScrollMetrics {
         val anchor = lastVisible ?: return null
         knownSlotsPerLine = (maxLane + 1).coerceAtLeast(1)
         for ((line, height) in visibleMaxByLine) {
-            lineHeightByLine[line] = height
+            if (lineHeightByLine.put(line, height) != height) {
+                fallbackDirty = true
+            }
         }
         for ((line, index) in visibleFirstIndexByLine) {
             firstIndexByLine[line] = index
@@ -321,17 +350,25 @@ internal class MeasuredGridScrollMetrics {
         }
         val totalLines = (anchor.line + 1 + remainingLines).coerceAtLeast(1)
 
-        val knownHeights = ArrayList<Int>(lineHeightByLine.size)
-        for ((line, height) in lineHeightByLine) {
-            if (line in 0 until totalLines && height > 0) knownHeights.add(height)
-        }
-        val fallback = when {
-            knownHeights.isEmpty() -> 0
-            knownHeights.size < 3 -> (knownHeights.sum().toDouble() / knownHeights.size).toInt().coerceAtLeast(1)
-            else -> {
-                knownHeights.sort()
-                knownHeights[knownHeights.size / 2]
+        val fallback = if (!fallbackDirty && cachedFallbackTotalLines == totalLines) {
+            cachedFallbackLineHeight
+        } else {
+            val knownHeights = ArrayList<Int>(lineHeightByLine.size)
+            for ((line, height) in lineHeightByLine) {
+                if (line in 0 until totalLines && height > 0) knownHeights.add(height)
             }
+            val computed = when {
+                knownHeights.isEmpty() -> 0
+                knownHeights.size < 3 -> (knownHeights.sum().toDouble() / knownHeights.size).toInt().coerceAtLeast(1)
+                else -> {
+                    knownHeights.sort()
+                    knownHeights[knownHeights.size / 2]
+                }
+            }
+            cachedFallbackLineHeight = computed
+            cachedFallbackTotalLines = totalLines
+            fallbackDirty = false
+            computed
         }
         return ResolvedGrid(
             totalLines = totalLines,
@@ -375,42 +412,80 @@ private class MeasuredLazyListScrollBarAdapter(
     private val reverseLayout: Boolean,
 ) : ScrollBarAdapter {
     private val metrics = MeasuredListScrollMetrics()
+    private var cachedLayoutInfo: LazyListLayoutInfo? = null
+    private var cachedFirstIndex = -1
+    private var cachedFirstOffset = -1
+    private var cachedSnapshot: MeasuredListSnapshot? = null
+    private var cachedViewportSize = 0.0
+    private var cachedContentSize = 0.0
+    private var cachedScrollOffset = 0.0
 
-    private fun snapshot(): MeasuredListSnapshot {
+    private fun ensureFrameCache(): MeasuredListSnapshot {
         val info: LazyListLayoutInfo = listState.layoutInfo
-        return MeasuredListSnapshot(
+        val firstIndex = listState.firstVisibleItemIndex
+        val firstOffset = listState.firstVisibleItemScrollOffset
+        val existing = cachedSnapshot
+        if (existing != null &&
+            cachedLayoutInfo === info &&
+            cachedFirstIndex == firstIndex &&
+            cachedFirstOffset == firstOffset
+        ) {
+            return existing
+        }
+        val visible = info.visibleItemsInfo
+        val items = ArrayList<MeasuredItemSnapshot>(visible.size)
+        for (i in visible.indices) {
+            val item = visible[i]
+            items.add(MeasuredItemSnapshot(index = item.index, key = item.key, size = item.size))
+        }
+        val current = MeasuredListSnapshot(
             totalItemsCount = info.totalItemsCount,
-            firstVisibleItemIndex = listState.firstVisibleItemIndex,
-            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+            firstVisibleItemIndex = firstIndex,
+            firstVisibleItemScrollOffset = firstOffset,
             viewportSize = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(0),
             beforeContentPadding = info.beforeContentPadding,
             afterContentPadding = info.afterContentPadding,
             mainAxisItemSpacing = info.mainAxisItemSpacing,
             reverseLayout = info.reverseLayout || reverseLayout,
-            visibleItems = info.visibleItemsInfo.map { item ->
-                MeasuredItemSnapshot(index = item.index, key = item.key, size = item.size)
-            },
+            visibleItems = items,
         )
+        cachedLayoutInfo = info
+        cachedFirstIndex = firstIndex
+        cachedFirstOffset = firstOffset
+        cachedSnapshot = current
+        cachedViewportSize = metrics.viewportSize(current)
+        cachedContentSize = metrics.contentSize(current)
+        cachedScrollOffset = metrics.scrollOffset(current)
+        return current
     }
 
     override val viewportSize: Double
-        get() = metrics.viewportSize(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedViewportSize
+        }
 
     override val contentSize: Double
-        get() = metrics.contentSize(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedContentSize
+        }
 
     override val scrollOffset: Double
-        get() = metrics.scrollOffset(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedScrollOffset
+        }
 
     override suspend fun scrollTo(scrollOffset: Double) {
-        val current = snapshot()
-        val viewport = metrics.viewportSize(current)
-        val total = metrics.contentSize(current)
+        val current = ensureFrameCache()
+        val viewport = cachedViewportSize
+        val total = cachedContentSize
         val max = (total - viewport).coerceAtLeast(0.0)
         if (max <= 0.0) return
 
         val clampedTarget = scrollOffset.coerceIn(0.0, max)
-        val visualDelta = clampedTarget - metrics.scrollOffset(current)
+        val visualDelta = clampedTarget - cachedScrollOffset
         val logicalDelta = if (current.reverseLayout) -visualDelta else visualDelta
         if (abs(logicalDelta) <= viewport) {
             listState.scrollBy(logicalDelta.toFloat())
@@ -426,52 +501,92 @@ private class MeasuredLazyGridScrollBarAdapter(
     private val reverseLayout: Boolean,
 ) : ScrollBarAdapter {
     private val metrics = MeasuredGridScrollMetrics()
+    private var cachedLayoutInfo: LazyGridLayoutInfo? = null
+    private var cachedFirstIndex = -1
+    private var cachedFirstOffset = -1
+    private var cachedSnapshot: MeasuredGridSnapshot? = null
+    private var cachedViewportSize = 0.0
+    private var cachedContentSize = 0.0
+    private var cachedScrollOffset = 0.0
 
-    private fun snapshot(): MeasuredGridSnapshot {
+    private fun ensureFrameCache(): MeasuredGridSnapshot {
         val info: LazyGridLayoutInfo = gridState.layoutInfo
+        val firstIndex = gridState.firstVisibleItemIndex
+        val firstOffset = gridState.firstVisibleItemScrollOffset
+        val existing = cachedSnapshot
+        if (existing != null &&
+            cachedLayoutInfo === info &&
+            cachedFirstIndex == firstIndex &&
+            cachedFirstOffset == firstOffset
+        ) {
+            return existing
+        }
         val isVertical = info.orientation == Orientation.Vertical
         val unknownLine = if (isVertical) LazyGridItemInfo.UnknownRow else LazyGridItemInfo.UnknownColumn
         val unknownLane = if (isVertical) LazyGridItemInfo.UnknownColumn else LazyGridItemInfo.UnknownRow
-        return MeasuredGridSnapshot(
-            totalItemsCount = info.totalItemsCount,
-            firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-            firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
-            viewportSize = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(0),
-            beforeContentPadding = info.beforeContentPadding,
-            afterContentPadding = info.afterContentPadding,
-            mainAxisItemSpacing = info.mainAxisItemSpacing,
-            reverseLayout = info.reverseLayout || reverseLayout,
-            visibleItems = info.visibleItemsInfo.map { item ->
-                val rawLine = if (isVertical) item.row else item.column
-                val rawLane = if (isVertical) item.column else item.row
+        val visible = info.visibleItemsInfo
+        val items = ArrayList<MeasuredGridItemSnapshot>(visible.size)
+        for (i in visible.indices) {
+            val item = visible[i]
+            val rawLine = if (isVertical) item.row else item.column
+            val rawLane = if (isVertical) item.column else item.row
+            items.add(
                 MeasuredGridItemSnapshot(
                     index = item.index,
                     line = if (rawLine == unknownLine) -1 else rawLine,
                     lane = if (rawLane == unknownLane) -1 else rawLane,
                     mainAxisSize = if (isVertical) item.size.height else item.size.width,
-                )
-            },
+                ),
+            )
+        }
+        val current = MeasuredGridSnapshot(
+            totalItemsCount = info.totalItemsCount,
+            firstVisibleItemIndex = firstIndex,
+            firstVisibleItemScrollOffset = firstOffset,
+            viewportSize = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(0),
+            beforeContentPadding = info.beforeContentPadding,
+            afterContentPadding = info.afterContentPadding,
+            mainAxisItemSpacing = info.mainAxisItemSpacing,
+            reverseLayout = info.reverseLayout || reverseLayout,
+            visibleItems = items,
         )
+        cachedLayoutInfo = info
+        cachedFirstIndex = firstIndex
+        cachedFirstOffset = firstOffset
+        cachedSnapshot = current
+        cachedViewportSize = metrics.viewportSize(current)
+        cachedContentSize = metrics.contentSize(current)
+        cachedScrollOffset = metrics.scrollOffset(current)
+        return current
     }
 
     override val viewportSize: Double
-        get() = metrics.viewportSize(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedViewportSize
+        }
 
     override val contentSize: Double
-        get() = metrics.contentSize(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedContentSize
+        }
 
     override val scrollOffset: Double
-        get() = metrics.scrollOffset(snapshot())
+        get() {
+            ensureFrameCache()
+            return cachedScrollOffset
+        }
 
     override suspend fun scrollTo(scrollOffset: Double) {
-        val current = snapshot()
-        val viewport = metrics.viewportSize(current)
-        val total = metrics.contentSize(current)
+        val current = ensureFrameCache()
+        val viewport = cachedViewportSize
+        val total = cachedContentSize
         val max = (total - viewport).coerceAtLeast(0.0)
         if (max <= 0.0) return
 
         val clampedTarget = scrollOffset.coerceIn(0.0, max)
-        val visualDelta = clampedTarget - metrics.scrollOffset(current)
+        val visualDelta = clampedTarget - cachedScrollOffset
         val logicalDelta = if (current.reverseLayout) -visualDelta else visualDelta
         if (abs(logicalDelta) <= viewport) {
             gridState.scrollBy(logicalDelta.toFloat())

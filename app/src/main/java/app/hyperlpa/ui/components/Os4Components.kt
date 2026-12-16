@@ -138,6 +138,9 @@ fun Os4Dialog(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    var mounted by remember { mutableStateOf(show) }
+    if (show) mounted = true
+    if (!mounted) return
     GlassDialog(show = show, onDismissRequest = onDismissRequest,
         backdrop = LocalDialogBackdrop.current, modifier = modifier,
         title = title, summary = summary,
@@ -257,6 +260,9 @@ fun Os4BottomSheet(
     scrollOffset: (() -> Float)? = null,
     onDismissFinished: (() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit,
 ) {
+    var mounted by remember { mutableStateOf(show) }
+    if (show) mounted = true
+    if (!mounted) return
     GlassBottomSheet(show = show, onDismissRequest = onDismissRequest, backdrop = LocalDialogBackdrop.current,
         modifier = modifier, title = title, startAction = startAction, endAction = endAction,
         scrollOffset = scrollOffset, progressiveBlur = scrollOffset != null,

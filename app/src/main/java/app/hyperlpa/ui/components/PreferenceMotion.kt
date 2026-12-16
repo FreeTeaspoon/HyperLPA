@@ -3,6 +3,7 @@ package app.hyperlpa.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.ExperimentalTransitionApi
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -10,12 +11,13 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandIn
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -68,10 +70,10 @@ private const val TextBlurReattackMinimumMillis = 40
 private const val TextBlurReleaseMillis = 180
 private const val MaxTextTransitions = 48
 private val TextBlurRadius = 8.dp
-private val ExpansionBlurRadius = 12.dp
-private val ExpansionHeightSpring = spring(
-    dampingRatio = 0.9f,
-    stiffness = Spring.StiffnessMediumLow,
+private val ExpansionBlurRadius = 8.dp
+internal val ExpansionHeightSpring = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 420f,
     visibilityThreshold = IntSize.VisibilityThreshold,
 )
 private val IncomingLabelHeight = HorizontalAlignmentLine(::maxOf)
@@ -82,11 +84,20 @@ internal fun WithoutTextMotion(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPlainTextMotion provides null, content = content)
 }
 
-private class TextMotionTracks {
-    val crossfade by lazy { Animatable(1f) }
-    val blur by lazy { Animatable(0f) }
+private class TextMotionState(initialText: String) {
+    var settled: String = initialText
     var restingHeight: Int? = null
     val measureRestingLabel = Modifier.onSizeChanged { restingHeight = it.height }
+    var active: ActiveTextMotion? = null
+}
+
+private class ActiveTextMotion(initialText: String) {
+    var current by mutableStateOf(initialText)
+    var settled by mutableStateOf(initialText)
+    var layers by mutableStateOf(emptyMap<String, Float>())
+    var hasBlurTrack by mutableStateOf(false)
+    val crossfade by lazy { Animatable(1f) }
+    val blur by lazy { Animatable(0f) }
 }
 
 @Composable
@@ -96,39 +107,44 @@ internal fun PreferenceTextMotion(
     textAlign: TextAlign,
     content: @Composable (String, Modifier) -> Unit,
 ) {
+    // Most labels never change while mounted. Keep them on a single plain state holder
+    // with zero snapshot state allocations until a text update actually happens.
+    val state = remember { TextMotionState(text) }
+    val existing = state.active
+    if (existing == null) {
+        if (text == state.settled) {
+            content(text, modifier.then(state.measureRestingLabel))
+            return
+        }
+        state.active = ActiveTextMotion(state.settled)
+    }
+    val motion = checkNotNull(state.active)
     val blurEnabled = LocalMotionBlurEnabled.current
-    var current by remember { mutableStateOf(text) }
-    var settled by remember { mutableStateOf(text) }
-    var layers by remember { mutableStateOf(emptyMap<String, Float>()) }
-    var hasBlurTrack by remember { mutableStateOf(false) }
-    val tracks = remember { TextMotionTracks() }
-
-    // Most labels never change while mounted. Keep them on the normal text layout path.
-    if (text == settled && current == settled && layers.isEmpty() && !hasBlurTrack) {
-        content(text, modifier.then(tracks.measureRestingLabel))
+    if (text == motion.settled && motion.current == motion.settled && motion.layers.isEmpty() && !motion.hasBlurTrack) {
+        content(text, modifier.then(state.measureRestingLabel))
         return
     }
 
     LaunchedEffect(text) {
-        if (text != current) {
-            val crossfade = tracks.crossfade
-            val progress = if (layers.isEmpty()) 1f else crossfade.value
-            val weights = layers.mapValues { (_, alpha) -> alpha * (1f - progress) }.toMutableMap()
-            weights[current] = weights.getOrDefault(current, 0f) + progress
+        if (text != motion.current) {
+            val crossfade = motion.crossfade
+            val progress = if (motion.layers.isEmpty()) 1f else crossfade.value
+            val weights = motion.layers.mapValues { (_, alpha) -> alpha * (1f - progress) }.toMutableMap()
+            weights[motion.current] = weights.getOrDefault(motion.current, 0f) + progress
             val animateBlur = blurEnabled && activeTextTransitions < MaxTextTransitions
             if (animateBlur) activeTextTransitions++
             try {
                 crossfade.snapTo(0f)
-                layers = weights.filterValues { it > 0.01f }
-                current = text
+                motion.layers = weights.filterValues { it > 0.01f }
+                motion.current = text
                 coroutineScope {
                     launch {
                         crossfade.animateTo(1f, tween(TextCrossfadeMillis, easing = FastOutSlowInEasing))
-                        layers = emptyMap()
+                        motion.layers = emptyMap()
                     }
                     if (animateBlur) {
-                        val blur = tracks.blur
-                        hasBlurTrack = true
+                        val blur = motion.blur
+                        motion.hasBlurTrack = true
                         val initialBlur = blur.value
                         if (initialBlur < 1f) {
                             val attack = ((1f - initialBlur) * TextBlurAttackMillis).roundToInt()
@@ -137,41 +153,42 @@ internal fun PreferenceTextMotion(
                             blur.animateTo(1f, tween(attack, easing = easing))
                         }
                         blur.animateTo(0f, tween(TextBlurReleaseMillis, easing = FastOutSlowInEasing))
-                    } else if (hasBlurTrack) {
-                        tracks.blur.snapTo(0f)
+                    } else if (motion.hasBlurTrack) {
+                        motion.blur.snapTo(0f)
                     }
-                    hasBlurTrack = false
+                    motion.hasBlurTrack = false
                 }
             } finally {
                 if (animateBlur) activeTextTransitions--
             }
         } else {
             // A rapid retarget can cancel a transition before its replacement label is set.
-            layers = emptyMap()
-            hasBlurTrack = false
+            motion.layers = emptyMap()
+            motion.hasBlurTrack = false
         }
-        settled = text
+        motion.settled = text
+        state.settled = text
     }
 
-    val outgoing = layers
+    val outgoing = motion.layers
     Layout(
-        modifier = modifier.then(TextMotionSizeElement(tracks)).then(
-            if (blurEnabled && hasBlurTrack) Modifier.graphicsLayer {
-                applyMotionBlur(TextBlurRadius, tracks.blur.value)
+        modifier = modifier.then(TextMotionSizeElement(state)).then(
+            if (blurEnabled && motion.hasBlurTrack) Modifier.graphicsLayer {
+                applyMotionBlur(TextBlurRadius, motion.blur.value)
             } else Modifier,
         ),
         content = {
             outgoing.forEach { (value, weight) ->
-                if (value != current) {
+                if (value != motion.current) {
                     content(
                         value,
-                        Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = weight * (1f - tracks.crossfade.value) },
+                        Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = weight * (1f - motion.crossfade.value) },
                     )
                 }
             }
-            content(current, if (outgoing.isEmpty()) Modifier else Modifier.graphicsLayer {
-                val progress = tracks.crossfade.value
-                alpha = outgoing.getOrDefault(current, 0f) * (1f - progress) + progress
+            content(motion.current, if (outgoing.isEmpty()) Modifier else Modifier.graphicsLayer {
+                val progress = motion.crossfade.value
+                alpha = outgoing.getOrDefault(motion.current, 0f) * (1f - progress) + progress
             })
         },
     ) { measurables, constraints ->
@@ -194,15 +211,15 @@ internal fun PreferenceTextMotion(
     }
 }
 
-private data class TextMotionSizeElement(val tracks: TextMotionTracks) : ModifierNodeElement<TextMotionSizeNode>() {
-    override fun create() = TextMotionSizeNode(tracks)
+private data class TextMotionSizeElement(val state: TextMotionState) : ModifierNodeElement<TextMotionSizeNode>() {
+    override fun create() = TextMotionSizeNode(state)
 
     override fun update(node: TextMotionSizeNode) {
-        node.tracks = tracks
+        node.state = state
     }
 }
 
-private class TextMotionSizeNode(var tracks: TextMotionTracks) : Modifier.Node(), LayoutModifierNode {
+private class TextMotionSizeNode(var state: TextMotionState) : Modifier.Node(), LayoutModifierNode {
     private var heightAnimation: Animatable<Float, *>? = null
     private var targetHeight: Int? = null
     private var animationJob: Job? = null
@@ -211,7 +228,7 @@ private class TextMotionSizeNode(var tracks: TextMotionTracks) : Modifier.Node()
         val child = measurable.measure(constraints)
         val incomingHeight = child[IncomingLabelHeight]
         val measuredHeight = if (incomingHeight >= 0) incomingHeight else child.height
-        val previousHeight = targetHeight ?: tracks.restingHeight
+        val previousHeight = targetHeight ?: state.restingHeight
         targetHeight = measuredHeight
         if (previousHeight != null && previousHeight != measuredHeight) {
             val animation = heightAnimation ?: Animatable(previousHeight.toFloat()).also { heightAnimation = it }
@@ -237,13 +254,19 @@ internal fun <T : Any> InlineMetadata(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit,
 ) {
-    val visibility = updateTransition(value != null, label = "Inline metadata")
+    val hasValue = value != null
+    var mounted by remember { mutableStateOf(hasValue) }
+    val transitionState = remember { MutableTransitionState(hasValue) }
+    if (hasValue) mounted = true
+    if (!mounted) return
+    transitionState.targetState = hasValue
+    val visibility = rememberTransition(transitionState, label = "Inline metadata")
     val layer = visibility.preferenceExpansionLayer(blur = true)
     visibility.AnimatedVisibility(
         visible = { it },
         modifier = modifier,
-        enter = expandIn(ExpansionHeightSpring, expandFrom = Alignment.TopStart),
-        exit = shrinkOut(ExpansionHeightSpring, shrinkTowards = Alignment.TopStart),
+        enter = expandHorizontally(ExpansionHeightSpring, expandFrom = Alignment.Start, clip = false),
+        exit = shrinkHorizontally(ExpansionHeightSpring, shrinkTowards = Alignment.Start, clip = false),
     ) {
         // Keep the last displayed value only for this slot's exit.
         var previous by remember { mutableStateOf(value) }
@@ -267,28 +290,37 @@ internal fun <T : Any> PreferenceValueExpansion(value: T?, content: @Composable 
 internal class RevealList<T, K>(
     val entries: List<T>,
     private val membership: Transition<Set<K>>,
+    private val animated: Boolean,
 ) {
     @OptIn(ExperimentalTransitionApi::class)
     @Composable
     fun Row(key: K, inline: Boolean = false, content: @Composable () -> Unit) {
+        if (!animated) {
+            content()
+            return
+        }
         val visible = membership.createChildTransition(label = "Row membership") { key in it }
         val layer = visible.preferenceExpansionLayer(blur = true)
         if (inline) {
             visible.AnimatedVisibility(
                 visible = { it },
-                enter = expandIn(ExpansionHeightSpring, expandFrom = Alignment.TopStart),
-                exit = shrinkOut(ExpansionHeightSpring, shrinkTowards = Alignment.TopStart),
+                enter = expandHorizontally(ExpansionHeightSpring, expandFrom = Alignment.Start, clip = false),
+                exit = shrinkHorizontally(ExpansionHeightSpring, shrinkTowards = Alignment.Start, clip = false),
             ) { Box(layer) { content() } }
         } else {
-            PreferenceExpansion(visible, layer) { content() }
+            PreferenceExpansion(visible, layer, clip = false) { content() }
         }
     }
 
     @OptIn(ExperimentalTransitionApi::class)
     @Composable
     fun Heading(content: @Composable () -> Unit) {
+        if (!animated) {
+            content()
+            return
+        }
         val visible = membership.createChildTransition(label = "Group membership") { it.isNotEmpty() }
-        PreferenceExpansion(visible, visible.preferenceExpansionLayer(blur = true)) { content() }
+        PreferenceExpansion(visible, visible.preferenceExpansionLayer(blur = true), clip = false) { content() }
     }
 }
 
@@ -298,6 +330,9 @@ internal fun <T, K> rememberRevealList(
     keyOf: (T) -> K,
 ): RevealList<T, K> {
     val keys: Set<K> = remember(entries) { entries.mapTo(linkedSetOf(), keyOf) }
+    val initialKeys = remember { keys }
+    var animated by remember { mutableStateOf(false) }
+    if (!animated && keys != initialKeys) animated = true
     val membership = updateTransition(keys, label = "Visible rows")
     var previous by remember { mutableStateOf(entries) }
     val displayed = if (membership.currentState == keys && !membership.isRunning) entries else {
@@ -311,7 +346,7 @@ internal fun <T, K> rememberRevealList(
         }
     }
     SideEffect { previous = displayed }
-    return remember(displayed, membership) { RevealList(displayed, membership) }
+    return remember(displayed, membership, animated) { RevealList(displayed, membership, animated) }
 }
 
 @Composable
@@ -344,8 +379,19 @@ internal fun PreferenceExpansion(
     blur: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val visibility = updateTransition(visible, label = "Preference expansion")
-    PreferenceExpansion(visibility, visibility.preferenceExpansionLayer(blur), alignment, content)
+    var mounted by remember { mutableStateOf(visible) }
+    val transitionState = remember { MutableTransitionState(visible) }
+    if (visible) mounted = true
+    if (!mounted) return
+    transitionState.targetState = visible
+    val visibility = rememberTransition(transitionState, label = "Preference expansion")
+    PreferenceExpansion(
+        visibility = visibility,
+        contentModifier = visibility.preferenceExpansionLayer(blur),
+        alignment = alignment,
+        clip = !blur,
+        content = content,
+    )
 }
 
 @Composable
@@ -353,12 +399,13 @@ internal fun PreferenceExpansion(
     visibility: Transition<Boolean>,
     contentModifier: Modifier,
     alignment: Alignment.Vertical = Alignment.Top,
+    clip: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     visibility.AnimatedVisibility(
         visible = { it },
-        enter = expandVertically(ExpansionHeightSpring, expandFrom = alignment),
-        exit = shrinkVertically(ExpansionHeightSpring, shrinkTowards = alignment),
+        enter = expandVertically(ExpansionHeightSpring, expandFrom = alignment, clip = clip),
+        exit = shrinkVertically(ExpansionHeightSpring, shrinkTowards = alignment, clip = clip),
     ) {
         Column(modifier = contentModifier, content = content)
     }
@@ -368,11 +415,11 @@ internal fun PreferenceExpansion(
 internal fun Transition<Boolean>.preferenceExpansionLayer(blur: Boolean): Modifier {
     val blurEnabled = blur && LocalMotionBlurEnabled.current
     val opacity = animateFloat(
-        transitionSpec = { tween(180) },
+        transitionSpec = { tween(if (targetState) 180 else 140) },
         label = "Preference expansion opacity",
     ) { if (it) 1f else 0f }
     val clarity = if (blurEnabled) animateFloat(
-        transitionSpec = { tween(if (targetState) 420 else 160, easing = FastOutSlowInEasing) },
+        transitionSpec = { tween(if (targetState) 300 else 140, easing = FastOutSlowInEasing) },
         label = "Preference expansion blur",
     ) { if (it) 1f else 0f } else null
     val effectVisible by remember(opacity, clarity) {
@@ -380,8 +427,7 @@ internal fun Transition<Boolean>.preferenceExpansionLayer(blur: Boolean): Modifi
     }
     return if (effectVisible) Modifier.graphicsLayer {
         alpha = opacity.value
-        val radius = ExpansionBlurRadius.toPx() * (1f - (clarity?.value ?: 1f))
-        renderEffect = if (alpha > 0f && radius > 0.01f) BlurEffect(radius, radius, TileMode.Decal) else null
+        applyMotionBlur(ExpansionBlurRadius, if (alpha > 0f) 1f - (clarity?.value ?: 1f) else 0f)
     } else Modifier
 }
 

@@ -1,7 +1,6 @@
 package app.hyperlpa.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -22,7 +21,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Badge
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -67,10 +65,10 @@ class Os4NavigationBarStartupTest {
         var recorded = false
         compose.setContent {
             HyperLpaTheme(AppSettings(blurEnabled = blur)) {
-                val backdrop = rememberAppBackdrop(captureContent = false)
+                val backdrop = rememberAppBackdrop()
                 firstFrame = rememberGraphicsLayer()
                 Box {
-                    Box(Modifier.fillMaxSize().then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier))
+                    BackdropViewport(backdrop, loading = true) { Box(it) }
                     GlassNavigationBar(
                         items = List(4) { GlassNavigationItem(bankCardsIcon, "Tab $it") },
                         selectedIndex = 2,

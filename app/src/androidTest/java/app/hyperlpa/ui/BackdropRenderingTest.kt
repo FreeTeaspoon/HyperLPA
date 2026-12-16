@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.data.settings.AppSettings
+import app.hyperlpa.ui.components.BackdropViewport
 import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
 import app.hyperlpa.ui.theme.HyperLpaTheme
 import org.junit.Assert.assertEquals
@@ -27,7 +28,6 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -67,17 +67,18 @@ class BackdropRenderingTest {
     }
 
     @Test fun standardAndExtendedBlendsRenderCapturedPixelsWithAndWithoutMask() {
+        val loading = mutableStateOf(true)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             HyperLpaTheme(AppSettings()) {
-                val backdrop = rememberLayerBackdrop { drawRect(Color.Green) }
+                val backdrop = rememberLayerBackdrop(backgroundColor = Color.Green)
                 val blends = listOf(
                     BlendColorEntry(Color(0xCC4A4A4A), BlurBlendMode.ColorBurn),
                     BlendColorEntry(Color(0xFF4F4F4F), BlurBlendMode.LinearLight),
                     BlendColorEntry(Color(0xFF1AF200), BlurBlendMode.Lab),
                 )
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Red))
+                    BackdropViewport(backdrop, loading = loading.value) { Box(it.background(Color.Red)) }
                     Column {
                         repeat(4) { i ->
                             Box(Modifier.size(80.dp).testTag("capture$i").textureBlur(
@@ -97,5 +98,9 @@ class BackdropRenderingTest {
             assertEquals(1f, color.alpha, .01f)
             assertTrue("Capture $i must render green instead of transparent red: $color", color.green > .5f && color.red < .15f)
         }
+        compose.runOnIdle { loading.value = false }
+        compose.mainClock.advanceTimeByFrame()
+        val loaded = compose.onNodeWithTag("capture0").captureToImage().toPixelMap()
+        assertEquals(Color.Red, loaded[loaded.width / 2, loaded.height / 2])
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +75,11 @@ private suspend fun appIcon(context: Context, packageName: String, pixels: Int):
     return try { load.await() } finally { synchronized(iconLoads) { if (load.isCompleted && iconLoads[key] === load) iconLoads.remove(key) } }
 }
 
+internal suspend fun prefetchAppIcon(context: Context, packageName: String, pixels: Int) {
+    if (pixels <= 0) return
+    appIcon(context, packageName, pixels)
+}
+
 @Composable
 fun AppIcon(
     packageName: String,
@@ -83,10 +89,17 @@ fun AppIcon(
 ) {
     val context = LocalContext.current
     val pixels = with(LocalDensity.current) { size.roundToPx() }
-    val bitmap by produceState(appIconCache.get("$packageName@$pixels")?.bitmap, packageName, pixels) {
-        value = appIcon(context, packageName, pixels)
+    val cacheKey = "$packageName@$pixels"
+    val cached = appIconCache.get(cacheKey)
+    val isFresh = cached != null && android.os.SystemClock.elapsedRealtime() - cached.loadedAt < MetadataCacheMillis
+    val bitmap = if (isFresh) {
+        cached.bitmap
+    } else {
+        produceState(cached?.bitmap, packageName, pixels) {
+            value = appIcon(context, packageName, pixels)
+        }.value
     }
-    val shape = RoundedCornerShape(size * 0.25f)
+    val shape = remember(size) { RoundedCornerShape(size * 0.25f) }
     val frame = modifier
         .size(size)
         .clip(shape)

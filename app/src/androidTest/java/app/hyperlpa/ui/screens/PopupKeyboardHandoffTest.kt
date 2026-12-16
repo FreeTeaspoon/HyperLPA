@@ -132,8 +132,8 @@ class PopupKeyboardHandoffTest {
         }
         awaitKeyboard(visible = true)
         compose.onNodeWithText("Save").performClick()
-        compose.onNodeWithText("Remove credentials?").assertIsDisplayed()
         awaitKeyboard(visible = false)
+        compose.onNodeWithText("Remove credentials?").assertIsDisplayed()
 
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Remove credentials?").assertDoesNotExist()

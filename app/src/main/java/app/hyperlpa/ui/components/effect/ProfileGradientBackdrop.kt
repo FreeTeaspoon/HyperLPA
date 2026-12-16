@@ -3,13 +3,14 @@ package app.hyperlpa.ui.components.effect
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -91,77 +92,87 @@ private fun GradientBackdrop(
 ) {
     val fadeHeight = with(LocalDensity.current) { 480.dp.toPx() }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawRect(surface)
-        val radius = max(size.width * 0.8f, fadeHeight * 0.72f)
-        val primaryAlpha = if (isDark) 0.34f else 0.23f
-        val secondaryAlpha = if (isDark) 0.24f else 0.17f
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(palette.primary.copy(alpha = primaryAlpha), Color.Transparent),
-                center = Offset(size.width * 0.42f, fadeHeight * 0.12f),
-                radius = radius,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(palette.secondary.copy(alpha = secondaryAlpha), Color.Transparent),
-                center = Offset(size.width * 0.82f, fadeHeight * 0.28f),
-                radius = radius * 0.75f,
-            ),
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0f to Color.Transparent,
-                    0.38f to surface.copy(alpha = 0.08f),
-                    0.72f to surface.copy(alpha = 0.76f),
-                    1f to surface,
-                ),
-                startY = 0f,
-                endY = fadeHeight,
-            ),
-        )
-    }
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val radius = max(size.width * 0.8f, fadeHeight * 0.72f)
+                val primaryAlpha = if (isDark) 0.34f else 0.23f
+                val secondaryAlpha = if (isDark) 0.24f else 0.17f
+                val primaryBrush = Brush.radialGradient(
+                    colors = listOf(palette.primary.copy(alpha = primaryAlpha), Color.Transparent),
+                    center = Offset(size.width * 0.42f, fadeHeight * 0.12f),
+                    radius = radius,
+                )
+                val secondaryBrush = Brush.radialGradient(
+                    colors = listOf(palette.secondary.copy(alpha = secondaryAlpha), Color.Transparent),
+                    center = Offset(size.width * 0.82f, fadeHeight * 0.28f),
+                    radius = radius * 0.75f,
+                )
+                val fadeBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.Transparent,
+                        0.38f to surface.copy(alpha = 0.08f),
+                        0.72f to surface.copy(alpha = 0.76f),
+                        1f to surface,
+                    ),
+                    startY = 0f,
+                    endY = fadeHeight,
+                )
+                onDrawBehind {
+                    drawRect(surface)
+                    drawRect(brush = primaryBrush)
+                    drawRect(brush = secondaryBrush)
+                    drawRect(brush = fadeBrush)
+                }
+            },
+    )
 }
 
 private fun Bitmap.extractArtworkPalette(): ProfileArtworkPalette? {
-    if (width <= 0 || height <= 0) return null
-    val pixels = IntArray(width * height)
-    if (runCatching { getPixels(pixels, 0, width, 0, 0, width, height) }.isFailure) return null
+    val bmpWidth = width
+    val bmpHeight = height
+    if (bmpWidth <= 0 || bmpHeight <= 0) return null
+    val totalPixels = bmpWidth.toLong() * bmpHeight.toLong()
+    val sampleStep = sqrt((totalPixels / MaxSamples.toFloat()).coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+    val rowBuffer = IntArray(bmpWidth)
 
     val red = FloatArray(BucketCount)
     val green = FloatArray(BucketCount)
     val blue = FloatArray(BucketCount)
     val weight = FloatArray(BucketCount)
-    val sampleStep = sqrt((pixels.size / MaxSamples.toFloat()).coerceAtLeast(1f)).toInt().coerceAtLeast(1)
 
-    var index = 0
-    while (index < pixels.size) {
-        val pixel = pixels[index]
-        val alpha = pixel ushr 24 and 0xff
-        if (alpha >= 64) {
-            val r = pixel ushr 16 and 0xff
-            val g = pixel ushr 8 and 0xff
-            val b = pixel and 0xff
-            val high = max(r, max(g, b)) / 255f
-            val low = min(r, min(g, b)) / 255f
-            val saturation = if (high == 0f) 0f else (high - low) / high
-            val lightness = (high + low) / 2f
-            val toneWeight = when {
-                lightness > 0.94f -> 0.08f
-                lightness < 0.035f -> 0.08f
-                lightness > 0.88f || lightness < 0.07f -> 0.35f
-                else -> 1f
+    var y = 0
+    while (y < bmpHeight) {
+        if (runCatching { getPixels(rowBuffer, 0, bmpWidth, 0, y, bmpWidth, 1) }.isFailure) return null
+        var x = 0
+        while (x < bmpWidth) {
+            val pixel = rowBuffer[x]
+            val alpha = pixel ushr 24 and 0xff
+            if (alpha >= 64) {
+                val r = pixel ushr 16 and 0xff
+                val g = pixel ushr 8 and 0xff
+                val b = pixel and 0xff
+                val high = max(r, max(g, b)) / 255f
+                val low = min(r, min(g, b)) / 255f
+                val saturation = if (high == 0f) 0f else (high - low) / high
+                val lightness = (high + low) / 2f
+                val toneWeight = when {
+                    lightness > 0.94f -> 0.08f
+                    lightness < 0.035f -> 0.08f
+                    lightness > 0.88f || lightness < 0.07f -> 0.35f
+                    else -> 1f
+                }
+                val colorWeight = (0.16f + saturation * 1.35f) * toneWeight * (alpha / 255f)
+                val bucket = (r shr BucketShift shl 8) or (g shr BucketShift shl 4) or (b shr BucketShift)
+                red[bucket] += r * colorWeight
+                green[bucket] += g * colorWeight
+                blue[bucket] += b * colorWeight
+                weight[bucket] += colorWeight
             }
-            val colorWeight = (0.16f + saturation * 1.35f) * toneWeight * (alpha / 255f)
-            val bucket = (r shr BucketShift shl 8) or (g shr BucketShift shl 4) or (b shr BucketShift)
-            red[bucket] += r * colorWeight
-            green[bucket] += g * colorWeight
-            blue[bucket] += b * colorWeight
-            weight[bucket] += colorWeight
+            x += sampleStep
         }
-        index += sampleStep
+        y += sampleStep
     }
 
     val primaryBucket = weight.indices.maxByOrNull(weight::get)?.takeIf { weight[it] > 0f } ?: return null
