@@ -53,8 +53,10 @@ import app.hyperlpa.domain.model.ProfileInfo
 import app.hyperlpa.domain.model.ProfileState
 import app.hyperlpa.provisioning.ProvisioningCoordinator
 import app.hyperlpa.reminders.withProfileReminderIsolation
+import app.hyperlpa.ui.components.prefetchAppIcon
 import app.hyperlpa.ui.navigation.AppRoute
 import app.hyperlpa.ui.navigation.AppTab
+import app.hyperlpa.ui.screens.NotificationListenerAccessCache
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
@@ -68,6 +70,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CancellationException
@@ -90,6 +93,25 @@ import java.io.InputStream
 import java.time.Instant
 import java.util.Locale
 
+enum class AppearanceEditorSheet {
+    THEME,
+    EFFECTS,
+    CARDS,
+    PAGE,
+}
+
+@androidx.compose.runtime.Immutable
+data class AppearanceEditorState(
+    val visible: Boolean = false,
+    val exiting: Boolean = false,
+    val applying: Boolean = false,
+    val initialSheet: AppearanceEditorSheet? = null,
+    val returnTab: AppTab = AppTab.SETTINGS,
+    val previewTab: AppTab = AppTab.SETTINGS,
+    val useSampleProfiles: Boolean = false,
+    val sessionId: Int = 0,
+)
+
 data class HyperLpaUiState(
     val settingsLoaded: Boolean = false,
     val initialDataLoaded: Boolean = false,
@@ -111,60 +133,96 @@ data class HyperLpaUiState(
     val notificationHistory: List<NotificationHistoryEntry> = emptyList(),
     val requestedProfileSwitchIccid: String? = null,
     val requestedProfileSwitchEnabled: Boolean = false,
+    private val precomputedAllProfiles: List<ProfileInfo>? = null,
 ) {
     val currentEuiccName: String?
         get() = normalizeEuiccEid(lpa.euiccInfo?.eid)?.let { eid -> euiccNames[eid] }
 
-    val allProfiles: List<ProfileInfo> by lazy {
-        val operationPreview = profilesWithOptimisticSwitch(lpa.profiles, lpa.operation)
-        val switchPreview = requestedProfileSwitchIccid?.let { iccid ->
-            profilesWithOptimisticSwitch(
-                profiles = operationPreview,
-                targetIccid = iccid,
-                enabled = requestedProfileSwitchEnabled,
-            )
-        } ?: operationPreview
-        switchPreview
-            .map { profile ->
-                val extra = metadata[profile.iccid]
-                val measuredBytes = extra
-                    ?.installedBytes
-                    ?.takeIf { extra.installedEid == null || extra.installedEid == lpa.euiccInfo?.eid }
-                profile.copy(
-                    tags = extra?.tags.orEmpty(),
-                    reminderAt = extra?.reminderAt,
-                    customIconUri = resolveProfileIconUri(
-                        metadata = extra,
-                        providerName = profile.providerName,
-                        providerIcons = providerIcons,
-                    ),
-                    smdpAddress = extra?.smdpAddress ?: profile.smdpAddress,
-                    isPinned = extra?.isPinned == true,
-                    estimatedBytes = measuredBytes ?: profileSizePredictions[profile.iccid],
-                    sizeIsEstimated = measuredBytes == null &&
-                        profileSizePredictions[profile.iccid] != null,
-                )
-            }
-            .let { profiles ->
-                val comparator = when (settings.profileSort) {
-                    ProfileSort.SLOT_ORDER -> compareBy<ProfileInfo> { lpa.profiles.indexOfFirst { source -> source.iccid == it.iccid } }
-                    ProfileSort.NAME -> compareBy { it.nickname.ifBlank { it.name }.lowercase() }
-                    ProfileSort.PROVIDER -> compareBy { it.providerName.lowercase() }
-                    ProfileSort.ICCID -> compareBy { it.iccid }
-                    ProfileSort.STATE -> compareBy { it.state.ordinal }
-                }
-                profiles
-                    .sortedWith(if (settings.sortAscending) comparator else comparator.reversed())
-                    .sortedWith(compareByDescending<ProfileInfo> { it.isPinned })
-            }
+    val allProfiles: List<ProfileInfo> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        precomputedAllProfiles ?: computeAllProfiles(
+            profiles = lpa.profiles,
+            operation = lpa.operation,
+            eid = lpa.euiccInfo?.eid,
+            metadata = metadata,
+            providerIcons = providerIcons,
+            profileSizePredictions = profileSizePredictions,
+            profileSort = settings.profileSort,
+            sortAscending = settings.sortAscending,
+            requestedProfileSwitchIccid = requestedProfileSwitchIccid,
+            requestedProfileSwitchEnabled = requestedProfileSwitchEnabled,
+        )
     }
 
-    val profiles: List<ProfileInfo> by lazy {
+    val profiles: List<ProfileInfo> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         if (searchQuery.isBlank()) allProfiles else allProfiles.filter { profile ->
-            listOf(profile.nickname, profile.name, profile.providerName, profile.iccid, profile.tags.joinToString(" "))
-                .any { value -> value.contains(searchQuery, ignoreCase = true) }
+            profile.nickname.contains(searchQuery, ignoreCase = true) ||
+                profile.name.contains(searchQuery, ignoreCase = true) ||
+                profile.providerName.contains(searchQuery, ignoreCase = true) ||
+                profile.iccid.contains(searchQuery, ignoreCase = true) ||
+                profile.tags.any { tag -> tag.contains(searchQuery, ignoreCase = true) }
         }
     }
+}
+
+private fun computeAllProfiles(
+    profiles: List<ProfileInfo>,
+    operation: LpaOperation,
+    eid: String?,
+    metadata: Map<String, ProfileMetadata>,
+    providerIcons: Map<String, String>,
+    profileSizePredictions: Map<String, Long>,
+    profileSort: ProfileSort,
+    sortAscending: Boolean,
+    requestedProfileSwitchIccid: String?,
+    requestedProfileSwitchEnabled: Boolean,
+): List<ProfileInfo> {
+    if (profiles.isEmpty()) return emptyList()
+    val operationPreview = profilesWithOptimisticSwitch(profiles, operation)
+    val switchPreview = requestedProfileSwitchIccid?.let { iccid ->
+        profilesWithOptimisticSwitch(
+            profiles = operationPreview,
+            targetIccid = iccid,
+            enabled = requestedProfileSwitchEnabled,
+        )
+    } ?: operationPreview
+    val enriched = switchPreview.map { profile ->
+        val extra = metadata[profile.iccid]
+        val measuredBytes = extra
+            ?.installedBytes
+            ?.takeIf { extra.installedEid == null || extra.installedEid == eid }
+        val predictedBytes = if (measuredBytes == null) profileSizePredictions[profile.iccid] else null
+        profile.copy(
+            tags = extra?.tags.orEmpty(),
+            reminderAt = extra?.reminderAt,
+            customIconUri = resolveProfileIconUri(
+                metadata = extra,
+                providerName = profile.providerName,
+                providerIcons = providerIcons,
+            ),
+            smdpAddress = extra?.smdpAddress ?: profile.smdpAddress,
+            isPinned = extra?.isPinned == true,
+            estimatedBytes = measuredBytes ?: predictedBytes,
+            sizeIsEstimated = measuredBytes == null && predictedBytes != null,
+        )
+    }
+    if (profileSort == ProfileSort.SLOT_ORDER) {
+        val ordered = if (sortAscending) enriched else enriched.asReversed()
+        val pinned = ArrayList<ProfileInfo>()
+        val unpinned = ArrayList<ProfileInfo>(ordered.size)
+        for (profile in ordered) {
+            if (profile.isPinned) pinned.add(profile) else unpinned.add(profile)
+        }
+        return if (pinned.isEmpty()) ordered else pinned + unpinned
+    }
+    val baseComparator = when (profileSort) {
+        ProfileSort.NAME -> compareBy<ProfileInfo> { it.nickname.ifBlank { it.name }.lowercase() }
+        ProfileSort.PROVIDER -> compareBy { it.providerName.lowercase() }
+        ProfileSort.ICCID -> compareBy { it.iccid }
+        ProfileSort.STATE -> compareBy { it.state.ordinal }
+        ProfileSort.SLOT_ORDER -> error("Handled above")
+    }
+    val directed = if (sortAscending) baseComparator else baseComparator.reversed()
+    return enriched.sortedWith(compareByDescending<ProfileInfo> { it.isPinned }.then(directed))
 }
 
 internal fun resolveProfileIconUri(
@@ -343,9 +401,20 @@ class HyperLpaViewModel(
     var finishingFirstRun by mutableStateOf(false)
         private set
 
+    private val _appearanceDraft = MutableStateFlow<AppSettings?>(null)
+    private val _appearanceEditor = MutableStateFlow(AppearanceEditorState())
+    val appearanceEditor = _appearanceEditor.asStateFlow()
+    private val effectiveSettings = combine(
+        settingsStore.settings,
+        _appearanceDraft,
+    ) { persisted, draft -> draft ?: persisted }
+
+    private var cachedAllProfilesKey: AllProfilesCacheKey? = null
+    private var cachedAllProfilesValue: List<ProfileInfo> = emptyList()
+
     @Suppress("UNCHECKED_CAST")
     val state = combine(
-        settingsStore.settings,
+        effectiveSettings,
         repository.state,
         searchQuery,
         activationCodeDraft,
@@ -367,6 +436,7 @@ class HyperLpaViewModel(
             lpa.selectedReader?.deviceId != null && it?.lpa?.selectedReaderId == lpa.selectedReaderId
         }
         val metadata = remote?.metadata ?: values[4] as Map<String, ProfileMetadata>
+        val providerIcons = remote?.providerIcons ?: values[5] as Map<String, String>
         val refreshToken = values[6] as Int
         val previewCloudData = values[8] as DownloadPreviewCloudData
         val requestedSwitch = values[13] as ProfileSwitchRequest?
@@ -389,6 +459,37 @@ class HyperLpaViewModel(
                     ?.copy(input = expectedCloudInput)
                 ?: current
         }
+        val allProfilesKey = AllProfilesCacheKey(
+            profiles = lpa.profiles,
+            switchingOperation = lpa.operation as? LpaOperation.Switching,
+            eid = lpa.euiccInfo?.eid,
+            metadata = metadata,
+            providerIcons = providerIcons,
+            profileSizePredictions = cloudData.profileSizePredictions,
+            profileSort = settings.profileSort,
+            sortAscending = settings.sortAscending,
+            requestedProfileSwitchIccid = requestedSwitch?.iccid,
+            requestedProfileSwitchEnabled = requestedSwitch?.enabled ?: false,
+        )
+        val precomputedProfiles = if (cachedAllProfilesKey == allProfilesKey) {
+            cachedAllProfilesValue
+        } else {
+            computeAllProfiles(
+                profiles = lpa.profiles,
+                operation = lpa.operation,
+                eid = lpa.euiccInfo?.eid,
+                metadata = metadata,
+                providerIcons = providerIcons,
+                profileSizePredictions = cloudData.profileSizePredictions,
+                profileSort = settings.profileSort,
+                sortAscending = settings.sortAscending,
+                requestedProfileSwitchIccid = requestedSwitch?.iccid,
+                requestedProfileSwitchEnabled = requestedSwitch?.enabled ?: false,
+            ).also { computed ->
+                cachedAllProfilesKey = allProfilesKey
+                cachedAllProfilesValue = computed
+            }
+        }
         HyperLpaUiState(
             settingsLoaded = true,
             initialDataLoaded = true,
@@ -397,7 +498,7 @@ class HyperLpaViewModel(
             searchQuery = values[2] as String,
             activationCodeDraft = values[3] as String,
             metadata = metadata,
-            providerIcons = remote?.providerIcons ?: values[5] as Map<String, String>,
+            providerIcons = providerIcons,
             operatorIcons = cloudData.operatorIcons,
             profileSizePredictions = cloudData.profileSizePredictions,
             downloadPreviewIcon = previewCloudData.operatorIcon,
@@ -412,6 +513,7 @@ class HyperLpaViewModel(
             profileEnrichmentReady = lpa.profiles.isEmpty() ||
                 (!settings.loadOperatorIcons && !settings.estimateProfileSize) ||
                 (cloudData.complete && cloudData.input?.enrichmentKey == expectedEnrichmentKey),
+            precomputedAllProfiles = precomputedProfiles,
         )
     }.stateIn(
         viewModelScope,
@@ -425,6 +527,20 @@ class HyperLpaViewModel(
 
     init {
         refreshAppLanguage(getApplication<Application>().resources.configuration.locales)
+        viewModelScope.launch(Dispatchers.IO) {
+            // Defer launcher icon prefetching until onboarding finishes so first-launch animation stays free of PM/GC stalls.
+            if (!initialSettings.compatibilityWizardCompleted) {
+                settingsStore.settings.first { it.compatibilityWizardCompleted }
+            }
+            val application = getApplication<Application>()
+            runCatching { NotificationListenerAccessCache.refresh(application) }
+            val iconPx = kotlin.math.round(40f * application.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            runCatching { prefetchAppIcon(application, application.packageName, iconPx) }
+            val apps = phoneNotificationApps.first { it != null }.orEmpty()
+            for ((pkg, _) in apps.take(16)) {
+                runCatching { prefetchAppIcon(application, pkg, iconPx) }
+            }
+        }
         viewModelScope.launch {
             settingsStore.settings.collect { settings ->
                 repository.updateSettings(settings)
@@ -481,6 +597,8 @@ class HyperLpaViewModel(
                         val icons = async {
                             if (!input.loadOperatorIcons) return@async emptyMap()
                             var accumulated = cachedCloudProfileData(sourceKey)?.operatorIcons.orEmpty()
+                            var lastPublishedAt = 0L
+                            var dirty = false
                             input.profiles.take(MaxUiOperatorIconEntries).map { profile ->
                                 async<Unit> {
                                     val icon = cloudEnrichmentSemaphore.withPermit {
@@ -491,59 +609,71 @@ class HyperLpaViewModel(
                                             null
                                         }
                                     }
-                                    // These children resume on the ViewModel dispatcher. Keep
-                                    // cached icons while publishing each newly available result.
+                                    // These children resume on the ViewModel dispatcher. Batch
+                                    // incremental emissions so large cards don't trigger N rebuilds.
                                     if (icon != null) {
                                         accumulated = boundedOperatorIconMap(
                                             (accumulated + (profile.iccid to icon)).toList(),
                                         )
-                                        val partial = CloudProfileData(
-                                            input = input,
-                                            operatorIcons = accumulated,
-                                            profileSizePredictions = cachedCloudProfileData(sourceKey)
-                                                ?.profileSizePredictions.orEmpty(),
-                                            complete = false,
-                                        )
-                                        cacheCloudProfileData(sourceKey, partial)
-                                        cloudProfileData.value = partial
+                                        dirty = true
+                                        val now = android.os.SystemClock.elapsedRealtime()
+                                        if (now - lastPublishedAt >= 120L) {
+                                            lastPublishedAt = now
+                                            dirty = false
+                                            val partial = CloudProfileData(
+                                                input = input,
+                                                operatorIcons = accumulated,
+                                                profileSizePredictions = cachedCloudProfileData(sourceKey)
+                                                    ?.profileSizePredictions.orEmpty(),
+                                                complete = false,
+                                            )
+                                            cacheCloudProfileData(sourceKey, partial)
+                                            cloudProfileData.value = partial
+                                        }
                                     }
                                 }
                             }.awaitAll()
+                            if (dirty) {
+                                val partial = CloudProfileData(
+                                    input = input,
+                                    operatorIcons = accumulated,
+                                    profileSizePredictions = cachedCloudProfileData(sourceKey)
+                                        ?.profileSizePredictions.orEmpty(),
+                                    complete = false,
+                                )
+                                cacheCloudProfileData(sourceKey, partial)
+                                cloudProfileData.value = partial
+                            }
                             accumulated
                         }
 
                         val sizes = async {
                             if (!input.estimateProfileSize) return@async emptyMap()
-                            input.profiles
-                                .filter { profile ->
-                                    input.metadata[profile.iccid]?.let { metadata ->
-                                        metadata.installedBytes != null &&
-                                            (metadata.installedEid == null || metadata.installedEid == input.eid)
-                                    } != true
+                            val candidates = input.profiles.filter { profile ->
+                                input.metadata[profile.iccid]?.let { metadata ->
+                                    metadata.installedBytes != null &&
+                                        (metadata.installedEid == null || metadata.installedEid == input.eid)
+                                } != true
+                            }
+                            if (candidates.isEmpty()) return@async emptyMap()
+                            val results = LinkedHashMap<String, Long>(candidates.size)
+                            for (profile in candidates) {
+                                val enriched = profile.copy(
+                                    smdpAddress = input.metadata[profile.iccid]?.smdpAddress
+                                        ?: profile.smdpAddress,
+                                )
+                                val size = try {
+                                    cloudService.predictProfileSize(
+                                        profile = enriched,
+                                        eid = input.eid,
+                                    )
+                                } catch (error: Throwable) {
+                                    if (error is CancellationException) throw error
+                                    null
                                 }
-                                .map { profile ->
-                                    async {
-                                        val enriched = profile.copy(
-                                            smdpAddress = input.metadata[profile.iccid]?.smdpAddress
-                                                ?: profile.smdpAddress,
-                                        )
-                                        val size = cloudEnrichmentSemaphore.withPermit {
-                                            try {
-                                                cloudService.predictProfileSize(
-                                                    profile = enriched,
-                                                    eid = input.eid,
-                                                )
-                                            } catch (error: Throwable) {
-                                                if (error is CancellationException) throw error
-                                                null
-                                            }
-                                        }
-                                        profile.iccid to size
-                                    }
-                                }
-                                .awaitAll()
-                                .mapNotNull { (iccid, bytes) -> bytes?.let { iccid to it } }
-                                .toMap()
+                                if (size != null) results[profile.iccid] = size
+                            }
+                            results
                         }
 
                         CloudProfileData(
@@ -1160,7 +1290,9 @@ class HyperLpaViewModel(
                     providerName = providerName,
                 )
                 if (hidden) {
-                    runCatching { metadataStore.cleanupOrphanedIconFiles() }
+                    viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { metadataStore.cleanupOrphanedIconFiles() }
+                    }
                 }
             }
         }
@@ -1224,7 +1356,11 @@ class HyperLpaViewModel(
             profileIccids = matchingIccids,
         )
             .also { onCommitted() }
-            .also { runCatching { metadataStore.cleanupOrphanedIconFiles() } }
+            .also {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { metadataStore.cleanupOrphanedIconFiles() }
+                }
+            }
     }
 
     private suspend fun importProfileIcon(
@@ -1529,6 +1665,94 @@ class HyperLpaViewModel(
     fun setShowProfileSwitchOnHome(value: Boolean) = launch { settingsStore.setShowProfileSwitchOnHome(value) }
     fun setShowReaderSelectorOnHome(value: Boolean) = launch { settingsStore.setShowReaderSelectorOnHome(value) }
     fun setShowEidOnHome(value: Boolean) = launch { settingsStore.setShowEidOnHome(value) }
+
+    fun openAppearanceEditor(initialSheet: AppearanceEditorSheet? = null) {
+        val current = _appearanceEditor.value
+        if (current.visible && !current.exiting) {
+            if (initialSheet != null) {
+                val targetTab = if (initialSheet == AppearanceEditorSheet.CARDS || initialSheet == AppearanceEditorSheet.PAGE) {
+                    AppTab.PROFILES
+                } else {
+                    current.previewTab
+                }
+                _appearanceEditor.value = current.copy(initialSheet = initialSheet, previewTab = targetTab)
+            }
+            return
+        }
+        val currentState = state.value
+        val startTab = if (selectedTabSnapshot() == AppTab.PROFILES) AppTab.PROFILES else AppTab.SETTINGS
+        _appearanceDraft.value = currentState.settings
+        _appearanceEditor.value = AppearanceEditorState(
+            visible = true,
+            exiting = false,
+            applying = false,
+            initialSheet = initialSheet,
+            returnTab = startTab,
+            previewTab = startTab,
+            useSampleProfiles = currentState.lpa.profiles.isEmpty(),
+            sessionId = current.sessionId + 1,
+        )
+    }
+
+    fun updateAppearanceDraft(transform: (AppSettings) -> AppSettings) {
+        val base = _appearanceDraft.value ?: state.value.settings
+        _appearanceDraft.value = transform(base)
+    }
+
+    fun setAppearanceEditorPreviewTab(tab: AppTab) {
+        if (tab != AppTab.PROFILES && tab != AppTab.SETTINGS) return
+        _appearanceEditor.update { it.copy(previewTab = tab) }
+    }
+
+    fun setAppearanceEditorSampleProfiles(useSample: Boolean) {
+        _appearanceEditor.update { it.copy(useSampleProfiles = useSample) }
+    }
+
+    fun consumeAppearanceEditorInitialSheet() {
+        _appearanceEditor.update { it.copy(initialSheet = null) }
+    }
+
+    fun cancelAppearanceEditor() {
+        val current = _appearanceEditor.value
+        if (!current.visible || current.exiting) return
+        _appearanceDraft.value = null
+        _appearanceEditor.value = current.copy(
+            exiting = true,
+            applying = false,
+            initialSheet = null,
+            previewTab = current.returnTab,
+        )
+    }
+
+    fun applyAppearanceEditor() {
+        val current = _appearanceEditor.value
+        if (!current.visible || current.exiting || current.applying) return
+        val draft = _appearanceDraft.value
+        _appearanceEditor.value = current.copy(applying = true, initialSheet = null)
+        viewModelScope.launch {
+            if (draft != null) {
+                dataMutationMutex.withLock {
+                    settingsStore.updateAppearanceAndDisplay(draft)
+                }
+            }
+            val latest = _appearanceEditor.value
+            if (latest.visible && !latest.exiting) {
+                if (latest.previewTab != latest.returnTab) {
+                    selectTab(latest.previewTab)
+                }
+                _appearanceEditor.update { editor ->
+                    if (editor.visible && !editor.exiting) editor.copy(exiting = true) else editor
+                }
+            }
+        }
+    }
+
+    fun finishAppearanceEditorExit() {
+        _appearanceDraft.value = null
+        _appearanceEditor.update {
+            it.copy(visible = false, exiting = false, applying = false, initialSheet = null)
+        }
+    }
     fun setAutoLoadProfiles(value: Boolean) = launch { settingsStore.setAutoLoadProfiles(value) }
     fun setEnableNBridge(value: Boolean) = launch { settingsStore.setEnableNBridge(value) }
     fun setEnableOmapi(value: Boolean) = launch { settingsStore.setEnableOmapi(value) }
@@ -1888,6 +2112,19 @@ private fun String?.toAppRoute(): AppRoute? = when {
     }
 }
 
+private data class AllProfilesCacheKey(
+    val profiles: List<ProfileInfo>,
+    val switchingOperation: LpaOperation.Switching?,
+    val eid: String?,
+    val metadata: Map<String, ProfileMetadata>,
+    val providerIcons: Map<String, String>,
+    val profileSizePredictions: Map<String, Long>,
+    val profileSort: ProfileSort,
+    val sortAscending: Boolean,
+    val requestedProfileSwitchIccid: String?,
+    val requestedProfileSwitchEnabled: Boolean,
+)
+
 private data class ProfileSwitchRequest(
     val sequence: Long,
     val iccid: String,
@@ -1903,8 +2140,8 @@ private data class CloudInputs(
     val refreshToken: Int,
 ) {
     // Enabled state and reader-provided ordering do not affect either cloud lookup.
-    val enrichmentKey: CloudEnrichmentKey
-        get() = CloudEnrichmentKey(
+    val enrichmentKey: CloudEnrichmentKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        CloudEnrichmentKey(
             loadOperatorIcons = loadOperatorIcons,
             estimateProfileSize = estimateProfileSize,
             profiles = profiles
@@ -1929,6 +2166,7 @@ private data class CloudInputs(
             eid = eid,
             refreshToken = refreshToken,
         )
+    }
 }
 
 private data class CloudEnrichmentKey(

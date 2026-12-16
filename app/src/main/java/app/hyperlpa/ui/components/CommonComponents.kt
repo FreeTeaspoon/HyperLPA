@@ -11,11 +11,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,11 +28,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -47,13 +55,14 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hyperlpa.R
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -62,13 +71,19 @@ import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Backup
+import top.yukonga.miuix.kmp.icon.symbol.Bluetooth
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ECard
+import top.yukonga.miuix.kmp.icon.symbol.Error1
+import top.yukonga.miuix.kmp.icon.symbol.NoCardSelected
+import top.yukonga.miuix.kmp.icon.symbol.NoContent
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -88,6 +103,7 @@ fun SectionHeading(
 @Composable
 fun GroupedCard(
     modifier: Modifier = Modifier,
+    bottomSpacing: Dp = 6.dp,
     onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -96,7 +112,7 @@ fun GroupedCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .padding(bottom = 6.dp),
+            .padding(bottom = bottomSpacing),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(0.dp),
         pressFeedbackType = if (onClick != null || onLongPress != null) {
@@ -231,10 +247,28 @@ enum class PageStateKind {
 // A bias scales the lift with the free space, which keeps short windows balanced.
 val PageStateAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.12f)
 
-// Miuix calls its stacked-layers glyph Backup; the one named Layers draws a list.
-val ProfilesStateIcon: VariableSymbol get() = MiuixIcons.Symbol.Backup
+val ProfilesStateIcon: VariableSymbol get() = MiuixIcons.Symbol.ECard
 
-val ReaderStateIcon: VariableSymbol get() = MiuixIcons.Symbol.Link
+val ReaderStateIcon: VariableSymbol get() = MiuixIcons.Symbol.NoCardSelected
+
+object EmptyStateSpec {
+    val IconSize = 56.dp
+    val IconSpacing = 14.dp
+    val TextSize = 17.sp
+    val TextWeight = FontWeight.Normal
+    const val TextAlpha = 0.7f
+    val SubtitleSpacing = 6.dp
+    val SubtitleSize = 13.sp
+    const val SubtitleAlpha = 0.5f
+    val ActionSpacing = 16.dp
+}
+
+private fun emptyStateIconWeight(icon: VariableSymbol): Float = when (icon) {
+    MiuixIcons.Symbol.Search,
+    MiuixIcons.Symbol.Bluetooth,
+    -> SymbolWeights.Medium
+    else -> icon.defaultWeight
+}
 
 const val PageStateFadeInMillis = 150
 const val PageStateFadeOutMillis = 120
@@ -352,14 +386,13 @@ fun LoadingState(
 @Composable
 fun EmptyState(
     title: String,
-    message: String,
+    message: String = "",
     modifier: Modifier = Modifier,
-    icon: VariableSymbol = MiuixIcons.Symbol.Notes,
+    icon: VariableSymbol = MiuixIcons.Symbol.NoContent,
     showMessage: Boolean = false,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val visibleMessage = message.takeIf { showMessage && it.isNotBlank() }
     val stateDescription = if (visibleMessage == null) title else stringResource(
         app.hyperlpa.R.string.common_state_description,
@@ -369,58 +402,104 @@ fun EmptyState(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp)
-            .semantics(mergeDescendants = true) { contentDescription = stateDescription },
+            .padding(horizontal = 28.dp),
         contentAlignment = PageStateAlignment,
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 320.dp),
+            modifier = Modifier.widthIn(max = 280.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                painter = rememberSymbolPainter(icon),
-                contentDescription = null,
-                modifier = Modifier.size(36.dp).matchLegacyExtendedIconSize(icon),
-                tint = muted.copy(alpha = 0.7f),
-            )
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (visibleMessage != null) {
-                Spacer(Modifier.height(7.dp))
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = stateDescription
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(
+                        symbol = icon,
+                        weight = emptyStateIconWeight(icon),
+                        defaultSize = EmptyStateSpec.IconSize,
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(EmptyStateSpec.IconSize),
+                    tint = MiuixTheme.colorScheme.disabledOnSecondaryVariant,
+                )
+                Spacer(Modifier.height(EmptyStateSpec.IconSpacing))
                 Text(
-                    text = visibleMessage,
-                    fontSize = 13.sp,
-                    color = muted,
+                    text = title,
+                    fontSize = EmptyStateSpec.TextSize,
+                    fontWeight = EmptyStateSpec.TextWeight,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = EmptyStateSpec.TextAlpha),
                     textAlign = TextAlign.Center,
                 )
+                if (visibleMessage != null) {
+                    Spacer(Modifier.height(EmptyStateSpec.SubtitleSpacing))
+                    Text(
+                        text = visibleMessage,
+                        fontSize = EmptyStateSpec.SubtitleSize,
+                        fontWeight = FontWeight.Normal,
+                        color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = EmptyStateSpec.SubtitleAlpha),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (actionText != null && onAction != null) {
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        color = Color.Transparent,
-                        contentColor = MiuixTheme.colorScheme.primary,
-                    ),
-                ) {
-                    Text(actionText, textAlign = TextAlign.Center, style = MiuixTheme.textStyles.button)
-                }
+                Spacer(Modifier.height(EmptyStateSpec.ActionSpacing))
+                EmptyStateActionButton(text = actionText, onClick = onAction)
             }
         }
     }
 }
 
 @Composable
+private fun EmptyStateActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressedAlpha by animateFloatAsState(
+        targetValue = if (pressed) 0.72f else 1f,
+        animationSpec = tween(90),
+        label = "empty-state-action-alpha",
+    )
+    val containerColor = GlassDialogButtonDefaults.buttonColors(GlassDialogButtonRole.Normal).color
+    Box(
+        modifier = modifier
+            .glassPress(interactionSource)
+            .graphicsLayer { alpha = pressedAlpha }
+            .clip(CircleShape)
+            .background(containerColor, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .defaultMinSize(minWidth = 72.dp, minHeight = 36.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
 fun ErrorState(
     title: String,
-    message: String,
+    message: String = "",
     modifier: Modifier = Modifier,
-    icon: VariableSymbol = MiuixIcons.Symbol.Refresh,
+    icon: VariableSymbol = MiuixIcons.Symbol.Error1,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -429,7 +508,7 @@ fun ErrorState(
         message = message,
         modifier = modifier,
         icon = icon,
-        showMessage = true,
+        showMessage = message.isNotBlank(),
         actionText = actionText,
         onAction = onAction,
     )
@@ -485,6 +564,7 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
         val rowKey = itemKey(entry)
         val fill = MiuixTheme.colorScheme.surfaceContainer
         val bottomGap = 6.dp
+        val rowClipPath = remember { Path() }
         Box(
             Modifier.fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -499,13 +579,12 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
                     val top = first?.let { (it.offset - offset).toFloat() } ?: -radius
                     val bottom = last?.let { (it.offset + it.size - bottomGap.roundToPx() - offset).toFloat() }
                         ?: (size.height + radius)
-                    val path = Path().apply {
-                        addRoundRect(RoundRect(0f, top, size.width, bottom, CornerRadius(radius)))
-                    }
+                    rowClipPath.rewind()
+                    rowClipPath.addRoundRect(RoundRect(0f, top, size.width, bottom, CornerRadius(radius)))
                     onDrawWithContent {
                         clipRect {
-                            drawPath(path, fill)
-                            clipPath(path) { this@onDrawWithContent.drawContent() }
+                            drawPath(rowClipPath, fill)
+                            clipPath(rowClipPath) { this@onDrawWithContent.drawContent() }
                         }
                     }
                 },

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -38,11 +39,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import app.hyperlpa.ui.components.FieldError
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -285,17 +289,28 @@ fun AppearanceSettingsScreen(
         summary = stringResource(R.string.appearance_interface_scale_summary),
         onDismissRequest = { showDensityDialog = false },
     ) {
-        val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        var submitted by remember { mutableStateOf(false) }
+        var wasOpen by remember { mutableStateOf(showDensityDialog) }
+        if (showDensityDialog && !wasOpen) submitted = false
+        wasOpen = showDensityDialog
         val percent = densityTextState.text.toString().toIntOrNull()
         val valid = percent != null && percent in 80..110
-        val save = {
-            if (valid) {
+        val save: (Boolean) -> Unit = { performHaptic ->
+            if (showDensityDialog && valid && !submitted) {
+                submitted = true
+                if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 viewModel.setDensityScale(requireNotNull(percent) / 100f)
                 showDensityDialog = false
             }
         }
-        LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
+        LaunchedEffect(showDensityDialog) {
+            if (showDensityDialog) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
         GlassTextField(
             state = densityTextState,
             inputTransformation = DensityDigitsOnlyTransformation.maxLength(3),
@@ -304,12 +319,7 @@ fun AppearanceSettingsScreen(
                 keyboardType = KeyboardType.Number,
                 imeAction = ImeAction.Done,
             ),
-            onKeyboardAction = {
-                if (valid) {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                    save()
-                }
-            },
+            onKeyboardAction = { save(true) },
             trailingIcon = {
                 Text(
                     text = "%",
@@ -325,9 +335,7 @@ fun AppearanceSettingsScreen(
             onCancel = { showDensityDialog = false },
             confirmText = stringResource(R.string.common_save),
             confirmEnabled = valid,
-            onConfirm = {
-                save()
-            },
+            onConfirm = { save(false) },
         )
     }
 }
@@ -1199,8 +1207,10 @@ fun PrivacySettingsScreen(
             confirmText = stringResource(R.string.privacy_clear_cloud_caches),
             destructive = true,
             onConfirm = {
-                showClearCloudCachesConfirmation = false
-                viewModel.clearCloudCaches()
+                if (showClearCloudCachesConfirmation) {
+                    showClearCloudCachesConfirmation = false
+                    viewModel.clearCloudCaches()
+                }
             },
         )
     }
@@ -1384,6 +1394,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             }
         }
     }
+    val haptic = LocalHapticFeedback.current
     OverlayDialog(show = showCreate, title = stringResource(R.string.backup_protect_title),
         onDismissRequest = { showCreate = false },
         onDismissFinished = {
@@ -1393,8 +1404,39 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             }
         },
     ) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        var submitted by remember { mutableStateOf(false) }
+        var wasOpen by remember { mutableStateOf(showCreate) }
+        if (showCreate && !wasOpen) submitted = false
+        wasOpen = showCreate
+        LaunchedEffect(showCreate) {
+            if (showCreate) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
         val mismatch = confirmation.isNotEmpty() && (!backupPassword.startsWith(confirmation) ||
             confirmation.length >= backupPassword.length) && backupPassword != confirmation
+        val canSave = (backupPassword.isEmpty() && confirmation.isEmpty()) ||
+            (backupPassword.length >= 10 && backupPassword == confirmation)
+        val submitCreate: (Boolean) -> Unit = { performHaptic ->
+            if (showCreate && canSave && !submitted) {
+                submitted = true
+                if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                if (viewModel.prepareBackup(backupPassword)) {
+                    showCreate = false
+                    runCatching { createPicker.launch("hyperlpa-backup-${LocalDate.now()}.json") }
+                        .onFailure {
+                            viewModel.cancelPreparedBackup()
+                            snackbar(pickerUnavailable, SnackbarDuration.Long)
+                        }
+                } else {
+                    submitted = false
+                    snackbar(createFailed, SnackbarDuration.Short)
+                }
+            }
+        }
         BackupDialogContent(
             summary = stringResource(R.string.backup_protect_summary),
             fields = {
@@ -1402,31 +1444,20 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
                     label = stringResource(R.string.backup_password), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
                 Spacer(Modifier.height(12.dp))
                 GlassTextField(value = confirmation, onValueChange = { confirmation = it.take(128) },
                     label = stringResource(R.string.backup_confirm_password), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitCreate(true) }),
                     modifier = Modifier.fillMaxWidth())
                 MutationVisibility(mismatch) { FieldError(stringResource(R.string.backup_passwords_differ)) }
             },
         ) {
             DialogActionRow(onCancel = { showCreate = false }, confirmText = stringResource(R.string.common_save),
-                confirmEnabled = (backupPassword.isEmpty() && confirmation.isEmpty()) ||
-                    (backupPassword.length >= 10 && backupPassword == confirmation),
-                onConfirm = {
-                    if (showCreate) {
-                        if (viewModel.prepareBackup(backupPassword)) {
-                            showCreate = false
-                            runCatching { createPicker.launch("hyperlpa-backup-${LocalDate.now()}.json") }
-                                .onFailure {
-                                    viewModel.cancelPreparedBackup()
-                                    snackbar(pickerUnavailable, SnackbarDuration.Long)
-                                }
-                        } else snackbar(createFailed, SnackbarDuration.Short)
-                    }
-                })
+                confirmEnabled = canSave,
+                onConfirm = { submitCreate(false) })
         }
     }
     OverlayDialog(show = showRestore, title = stringResource(R.string.backup_restore_dialog_title),
@@ -1436,6 +1467,33 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             if (!showRestore && !restoring) clearRestoreDraft()
         },
     ) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(showRestore) {
+            if (showRestore) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
+        val submitRestore: (Boolean) -> Unit = { performHaptic ->
+            val uri = restoreUri
+            if (showRestore && !restoring && uri != null) {
+                if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                showRestore = false
+                restoreDialogExiting = true
+                restoring = true
+                viewModel.restoreBackup(uri, restorePassword) { success ->
+                    restoring = false
+                    if (success) {
+                        if (!restoreDialogExiting) clearRestoreDraft()
+                    } else {
+                        restoreError = true
+                        showRestore = true
+                    }
+                    snackbar(if (success) restored else restoreFailed, SnackbarDuration.Short)
+                }
+            }
+        }
         BackupDialogContent(
             summary = stringResource(R.string.backup_restore_dialog_summary),
             fields = {
@@ -1443,29 +1501,14 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
                     label = stringResource(R.string.backup_password), useLabelAsPlaceholder = true, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth())
+                    keyboardActions = KeyboardActions(onDone = { submitRestore(true) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
                 MutationVisibility(restoreError) { FieldError(restoreFailed) }
             },
         ) {
             DialogActionRow(onCancel = { showRestore = false }, confirmText = stringResource(R.string.common_restore),
-                onConfirm = {
-                    val uri = restoreUri
-                    if (showRestore && !restoring && uri != null) {
-                        showRestore = false
-                        restoreDialogExiting = true
-                        restoring = true
-                        viewModel.restoreBackup(uri, restorePassword) { success ->
-                            restoring = false
-                            if (success) {
-                                if (!restoreDialogExiting) clearRestoreDraft()
-                            } else {
-                                restoreError = true
-                                showRestore = true
-                            }
-                            snackbar(if (success) restored else restoreFailed, SnackbarDuration.Short)
-                        }
-                    }
-                })
+                confirmEnabled = !restoring && restoreUri != null,
+                onConfirm = { submitRestore(false) })
         }
     }
     OverlayDialog(show = showReset, title = stringResource(R.string.backup_reset_dialog_title),
@@ -1638,13 +1681,13 @@ private fun TextEditorDialog(
     }
 }
 
-private fun ThemeMode.labelResource(): Int = when (this) {
+internal fun ThemeMode.labelResource(): Int = when (this) {
     ThemeMode.SYSTEM -> R.string.appearance_theme_system
     ThemeMode.LIGHT -> R.string.appearance_theme_light
     ThemeMode.DARK -> R.string.appearance_theme_dark
 }
 
-private fun ThemePalette.labelResource(): Int = when (this) {
+internal fun ThemePalette.labelResource(): Int = when (this) {
     ThemePalette.TONAL_SPOT -> R.string.appearance_palette_tonal_spot
     ThemePalette.NEUTRAL -> R.string.appearance_palette_neutral
     ThemePalette.VIBRANT -> R.string.appearance_palette_vibrant
@@ -1656,7 +1699,7 @@ private fun ThemePalette.labelResource(): Int = when (this) {
     ThemePalette.CONTENT -> R.string.appearance_palette_content
 }
 
-private fun ThemeAccent.labelResource(): Int = when (this) {
+internal fun ThemeAccent.labelResource(): Int = when (this) {
     ThemeAccent.SYSTEM -> R.string.appearance_accent_system
     ThemeAccent.BLUE -> R.string.appearance_accent_blue
     ThemeAccent.PURPLE -> R.string.appearance_accent_purple
@@ -1668,17 +1711,17 @@ private fun ThemeAccent.labelResource(): Int = when (this) {
     ThemeAccent.TEAL -> R.string.appearance_accent_teal
 }
 
-private fun NavigationLabels.labelResource(): Int = when (this) {
+internal fun NavigationLabels.labelResource(): Int = when (this) {
     NavigationLabels.ICON_AND_TEXT -> R.string.appearance_bar_icons_text
     NavigationLabels.ICON_ONLY -> R.string.appearance_bar_icons_only
 }
 
-private fun ProfileLayout.labelResource(): Int = when (this) {
+internal fun ProfileLayout.labelResource(): Int = when (this) {
     ProfileLayout.LIST -> R.string.profile_layout_list
     ProfileLayout.WATERFALL -> R.string.profile_layout_waterfall
 }
 
-private fun ProfileSort.labelResource(): Int = when (this) {
+internal fun ProfileSort.labelResource(): Int = when (this) {
     ProfileSort.SLOT_ORDER -> R.string.profile_sort_slot_order
     ProfileSort.NAME -> R.string.profile_sort_name
     ProfileSort.PROVIDER -> R.string.profile_sort_provider
@@ -1686,7 +1729,7 @@ private fun ProfileSort.labelResource(): Int = when (this) {
     ProfileSort.STATE -> R.string.profile_sort_state
 }
 
-private fun PhoneFormatStrategy.labelResource(): Int = when (this) {
+internal fun PhoneFormatStrategy.labelResource(): Int = when (this) {
     PhoneFormatStrategy.INTERNATIONAL_ONLY -> R.string.phone_format_e164_only
     PhoneFormatStrategy.INTERNATIONAL_AND_MOBILE -> R.string.phone_format_international_mobile
     PhoneFormatStrategy.INTERNATIONAL_AND_ALL -> R.string.phone_format_international_all
@@ -1705,7 +1748,7 @@ private fun RedactionMode.labelResource(): Int = when (this) {
     RedactionMode.FULL -> R.string.redaction_full
 }
 
-private fun ReaderKind.labelResource(): Int = when (this) {
+internal fun ReaderKind.labelResource(): Int = when (this) {
     ReaderKind.NBRIDGE -> R.string.reader_kind_nbridge
     ReaderKind.OMAPI -> R.string.reader_kind_omapi
     ReaderKind.TELEPHONY -> R.string.reader_kind_telephony

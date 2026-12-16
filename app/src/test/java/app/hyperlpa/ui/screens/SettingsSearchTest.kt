@@ -130,4 +130,16 @@ class SettingsSearchTest {
         }
         assertTrue(index.any { it.id == "monet" && it.title == "res_${R.string.appearance_monet_colors}" })
     }
+
+    @Test
+    fun appearanceAndProfileDisplayEntriesMapToLiveEditorSheets() {
+        val index = buildSettingsSearchIndex { resId -> "res_$resId" }.associateBy { it.id }
+        assertNull(index.getValue("appearance").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.THEME, index.getValue("monet").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.EFFECTS, index.getValue("interface-scale").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.CARDS, index.getValue("profile-iccid").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.CARDS, index.getValue("profile-phone-format").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.PAGE, index.getValue("profile-layout").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.PAGE, index.getValue("profile-reader-selector").editorSheet)
+    }
 }

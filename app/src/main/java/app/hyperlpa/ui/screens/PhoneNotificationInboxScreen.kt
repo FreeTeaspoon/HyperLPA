@@ -24,7 +24,8 @@ import app.hyperlpa.ui.components.*
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.FolderFill
+import top.yukonga.miuix.kmp.icon.symbol.Messages
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -54,9 +55,10 @@ internal fun PhoneNotificationInboxScreen(
 ) {
     var selectedDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
-    val peers = devices.peers.filter { it.approved && it.notificationSource }
-    val sourceIds = peers.map { it.id }.toSet()
-    val selected = selectedDevice.takeIf { id -> peers.any { it.id == id } }
+    val peers = remember(devices.peers) { devices.peers.filter { it.approved && it.notificationSource } }
+    val peersById = remember(peers) { peers.associateBy { it.id } }
+    val sourceIds = peersById.keys
+    val selected = selectedDevice.takeIf { it in sourceIds }
     val entries = remember(inbox, sourceIds, selected, showArchived) {
         inbox.filterKeys { it in sourceIds && (selected == null || selected == it) }.flatMap { (id, history) ->
             history.entries.filter { history.isArchived(it) == showArchived }.map { id to it }
@@ -79,12 +81,14 @@ internal fun PhoneNotificationInboxScreen(
             onTargetConsumed()
         }
     }
-    val visibleViews = views.filterKeys { id -> peers.any { it.id == id } && (selected == null || selected == id) }
+    val visibleViews = remember(views, sourceIds, selected) {
+        views.filterKeys { id -> id in sourceIds && (selected == null || selected == id) }
+    }
     val firstLoad = !devices.loaded || (entries.isEmpty() && visibleViews.values.any { it.loading && !it.loaded })
     val failedDevice = visibleViews.entries.firstOrNull { it.value.refreshError != null }
     val failure = refreshFailure?.takeIf { it.deviceId == null || selected == null || selected == it.deviceId }?.message
         ?: failedDevice?.let { (id, view) ->
-            stringResource(R.string.phone_inbox_source_failure, peers.first { it.id == id }.name, view.refreshError.orEmpty())
+            stringResource(R.string.phone_inbox_source_failure, peersById[id]?.name.orEmpty(), view.refreshError.orEmpty())
         }
     val context = LocalContext.current
     val snackbar = LocalMiuixSnackbar.current
@@ -162,10 +166,18 @@ internal fun PhoneNotificationInboxScreen(
                                 WithoutTextMotion {
                                     EmptyState(
                                         title = stringResource(if (archived) R.string.phone_inbox_archive_empty else R.string.phone_notifications_empty),
-                                        message = stringResource(if (archived) R.string.phone_inbox_archive_empty_summary else R.string.phone_inbox_empty_summary),
-                                        icon = MiuixIcons.Symbol.Community, modifier = stateModifier,
-                                        actionText = stringResource(if (archived) R.string.phone_inbox_show_inbox else R.string.remote_title),
-                                        onAction = if (archived) ({ showArchived = false }) else onOpenDevices,
+                                        icon = if (archived) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Messages,
+                                        modifier = stateModifier,
+                                        actionText = when {
+                                            archived -> stringResource(R.string.phone_inbox_show_inbox)
+                                            peers.isEmpty() -> stringResource(R.string.remote_title)
+                                            else -> null
+                                        },
+                                        onAction = when {
+                                            archived -> ({ showArchived = false })
+                                            peers.isEmpty() -> onOpenDevices
+                                            else -> null
+                                        },
                                     )
                                 }
                             }
@@ -173,7 +185,7 @@ internal fun PhoneNotificationInboxScreen(
                     }
                 }
                 items(entries, key = { (id, entry) -> "$id/${entry.id}" }, contentType = { "phone-notification" }) { (id, entry) ->
-                    val peer = peers.firstOrNull { it.id == id }
+                    val peer = peersById[id]
                     val source = peer?.name.orEmpty()
                     PhoneNotificationRow(entry, rowMutation(Modifier.testTag("phone-notification/$id/${entry.id}")),
                         sourceName = source, offline = peer?.online != true, archived = showArchived,

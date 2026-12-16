@@ -56,7 +56,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Camera2
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -166,10 +166,9 @@ fun ScanQrCodeScreen(
             MutationContent(showError) { errorVisible ->
             if (errorVisible) {
                 ErrorState(
-                    title = stringResource(if (cameraFailed) R.string.activation_scanner_camera_unavailable else R.string.activation_scanner_camera_permission),
-                    message = stringResource(if (cameraFailed) R.string.activation_scanner_camera_error else R.string.activation_error_camera_permission),
+                    title = stringResource(if (cameraFailed) R.string.activation_scanner_camera_unavailable else R.string.activation_scanner_camera_permission_title),
                     modifier = Modifier.fillMaxSize(),
-                    icon = MiuixIcons.Symbol.Scan,
+                    icon = MiuixIcons.Symbol.Camera2,
                     actionText = stringResource(when {
                         cameraFailed -> R.string.common_retry
                         openSettings -> R.string.activation_scanner_open_settings

@@ -93,7 +93,6 @@ import app.hyperlpa.domain.model.ProfileDownloadResult
 import app.hyperlpa.domain.model.ProfileInfo
 import app.hyperlpa.domain.model.ProfileState
 import app.hyperlpa.domain.model.ReaderInfo
-import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.domain.model.analyzeIccid
 import app.hyperlpa.domain.model.buildActivationCode
 import app.hyperlpa.domain.model.normalizeRspServerAddress
@@ -164,6 +163,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -181,12 +182,11 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Log1
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
-import top.yukonga.miuix.kmp.icon.symbol.Years
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
@@ -358,7 +358,6 @@ fun ProfileDetailsScreen(
             } else {
                 EmptyState(
                     title = stringResource(R.string.profile_unavailable_title),
-                    message = stringResource(R.string.profile_unavailable_message),
                     icon = ProfilesStateIcon,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -684,7 +683,12 @@ fun ProfileDetailsScreen(
     OverlayDialog(show = showClearReminder, title = stringResource(R.string.reminder_clear),
         summary = stringResource(R.string.reminder_clear_confirmation), onDismissRequest = { showClearReminder = false }) {
         DialogActionRow(onCancel = { showClearReminder = false }, confirmText = stringResource(R.string.common_clear),
-            destructive = true, onConfirm = { onSetReminder(reminderLabel, null); showClearReminder = false })
+            destructive = true, onConfirm = {
+                if (showClearReminder) {
+                    showClearReminder = false
+                    onSetReminder(reminderLabel, null)
+                }
+            })
     }
 
     MiuixDatePickerDialog(
@@ -804,8 +808,10 @@ fun ProfileDetailsScreen(
             confirmText = stringResource(R.string.common_remove),
             destructive = true,
             onConfirm = {
-                showRemoveSharedProviderIconForProfileConfirmation = false
-                onSetProviderIconHidden(true, reportIconUpdateResult)
+                if (showRemoveSharedProviderIconForProfileConfirmation) {
+                    showRemoveSharedProviderIconForProfileConfirmation = false
+                    onSetProviderIconHidden(true, reportIconUpdateResult)
+                }
             },
         )
     }
@@ -821,8 +827,10 @@ fun ProfileDetailsScreen(
             confirmText = stringResource(R.string.common_remove),
             destructive = true,
             onConfirm = {
-                showRemoveProfileIconConfirmation = false
-                onSetIcon(null, false, reportIconUpdateResult)
+                if (showRemoveProfileIconConfirmation) {
+                    showRemoveProfileIconConfirmation = false
+                    onSetIcon(null, false, reportIconUpdateResult)
+                }
             },
         )
     }
@@ -838,8 +846,10 @@ fun ProfileDetailsScreen(
             confirmText = stringResource(R.string.common_remove),
             destructive = true,
             onConfirm = {
-                showRemoveProviderIconConfirmation = false
-                onSetIcon(null, true, reportIconUpdateResult)
+                if (showRemoveProviderIconConfirmation) {
+                    showRemoveProviderIconConfirmation = false
+                    onSetIcon(null, true, reportIconUpdateResult)
+                }
             },
         )
     }
@@ -1687,27 +1697,49 @@ fun BatchDownloadScreen(
 ) {
     var values by remember { mutableStateOf("") }
     var showClearConfirmation by remember { mutableStateOf(false) }
-    val lines = values.lineSequence()
-        .map(String::trim)
-        .filter(String::isNotEmpty)
-        .take(MaxProvisioningQueueItems + 1)
-        .toList()
-    val parsed = lines.map { line ->
-        runCatching { parseBatchDownloadLine(line, imei.takeIf(String::isNotBlank)) }
+    val batchSummary = remember(values, imei) {
+        val lines = values.lineSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .take(MaxProvisioningQueueItems + 1)
+            .toList()
+        val effectiveImei = imei.takeIf(String::isNotBlank)
+        val parsed = lines.map { line ->
+            runCatching { parseBatchDownloadLine(line, effectiveImei) }
+        }
+        val parsedRequests = parsed.mapNotNull(Result<DownloadRequest>::getOrNull)
+        val validCount = parsedRequests.size
+        val seenRequests = HashMap<Triple<String, String?, String?>, Int>(parsedRequests.size)
+        var firstDuplicate: Pair<Int, Int>? = null
+        var uniqueCount = 0
+        parsed.forEachIndexed { line, result ->
+            val request = result.getOrNull() ?: return@forEachIndexed
+            val key = Triple(request.smdpAddress, request.matchingId, request.smdpOid)
+            val original = seenRequests.putIfAbsent(key, line)
+            if (original == null) {
+                uniqueCount++
+            } else if (firstDuplicate == null) {
+                firstDuplicate = original to line
+            }
+        }
+        BatchInputSummary(
+            lines = lines,
+            parsed = parsed,
+            parsedRequests = parsedRequests,
+            validCount = validCount,
+            duplicateCount = validCount - uniqueCount,
+            firstInvalidLine = parsed.indexOfFirst(Result<DownloadRequest>::isFailure),
+            firstDuplicate = firstDuplicate,
+        )
     }
-    val parsedRequests = parsed.mapNotNull(Result<DownloadRequest>::getOrNull)
-    val validCount = parsedRequests.size
-    val duplicateCount = parsedRequests.size - parsedRequests.distinctBy { request ->
-        Triple(request.smdpAddress, request.matchingId, request.smdpOid)
-    }.size
+    val lines = batchSummary.lines
+    val parsed = batchSummary.parsed
+    val parsedRequests = batchSummary.parsedRequests
+    val validCount = batchSummary.validCount
+    val duplicateCount = batchSummary.duplicateCount
     val withinQueueLimit = lines.size <= MaxProvisioningQueueItems
-    val firstInvalidLine = parsed.indexOfFirst(Result<DownloadRequest>::isFailure)
-    val seenRequests = mutableMapOf<Triple<String, String?, String?>, Int>()
-    val firstDuplicate = parsed.withIndex().firstNotNullOfOrNull { (line, result) ->
-        val request = result.getOrNull() ?: return@firstNotNullOfOrNull null
-        seenRequests.putIfAbsent(Triple(request.smdpAddress, request.matchingId, request.smdpOid), line)
-            ?.let { original -> original to line }
-    }
+    val firstInvalidLine = batchSummary.firstInvalidLine
+    val firstDuplicate = batchSummary.firstDuplicate
     val lineError = when {
         firstInvalidLine >= 0 -> stringResource(
             R.string.batch_line_error,
@@ -1910,8 +1942,10 @@ fun BatchDownloadScreen(
             confirmText = stringResource(R.string.common_clear),
             destructive = true,
             onConfirm = {
-                showClearConfirmation = false
-                onClear()
+                if (showClearConfirmation) {
+                    showClearConfirmation = false
+                    onClear()
+                }
             },
         )
     }
@@ -1956,7 +1990,6 @@ fun EuiccDetailsScreen(
             if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
             else EmptyState(
                 title = stringResource(R.string.euicc_not_connected),
-                message = stringResource(R.string.euicc_not_connected_message),
                 icon = ReaderStateIcon,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -2428,25 +2461,38 @@ fun TagManagerScreen(
         if (query.isNotEmpty() || searchQuery == typedQuery) typedQuery = query
         searchQuery = query
     }
-    val allTags = profiles
-        .flatMap(ProfileInfo::tags)
-        .groupBy(String::lowercase)
-        .map { (_, tags) -> tags.first() to tags.size }
-        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
-    val visibleTags = allTags.filter { (tag, _) ->
-        searchQuery.isBlank() || tag.contains(searchQuery, ignoreCase = true)
+    val allTags = remember(profiles) {
+        profiles
+            .flatMap(ProfileInfo::tags)
+            .groupBy(String::lowercase)
+            .map { (_, tags) -> tags.first() to tags.size }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
     }
+    val visibleTags = remember(allTags, searchQuery) {
+        if (searchQuery.isBlank()) {
+            allTags
+        } else {
+            allTags.filter { (tag, _) -> tag.contains(searchQuery, ignoreCase = true) }
+        }
+    }
+    val visibleTagNames = remember(visibleTags) { visibleTags.mapTo(hashSetOf()) { it.first } }
+    val suggestedTags = remember(allTags) { allTags.mapTo(linkedSetOf()) { it.first } }
     val activeTags = androidx.compose.runtime.key(typedQuery, profiles.isEmpty()) {
         rememberRevealList(visibleTags) { it.first.lowercase() }
     }
-    val filteredProfiles = profiles.filter { profile ->
-        searchQuery.isBlank() || listOf(
-            profile.nickname,
-            profile.name,
-            profile.providerName,
-            profile.tags.joinToString(" "),
-        ).any { it.contains(searchQuery, ignoreCase = true) }
+    val filteredProfiles = remember(profiles, searchQuery) {
+        if (searchQuery.isBlank()) {
+            profiles
+        } else {
+            profiles.filter { profile ->
+                profile.nickname.contains(searchQuery, ignoreCase = true) ||
+                    profile.name.contains(searchQuery, ignoreCase = true) ||
+                    profile.providerName.contains(searchQuery, ignoreCase = true) ||
+                    profile.tags.any { tag -> tag.contains(searchQuery, ignoreCase = true) }
+            }
+        }
     }
+    val filteredProfileIccids = remember(filteredProfiles) { filteredProfiles.mapTo(hashSetOf(), ProfileInfo::iccid) }
 
     // Start with the matching rows already in place on each tag selection. Clearing
     // the search keeps this group mounted and expands the returning rows.
@@ -2468,8 +2514,7 @@ fun TagManagerScreen(
         pageStateContent = { kind ->
             if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
             else EmptyState(
-                stringResource(R.string.tags_no_profiles),
-                stringResource(R.string.tags_no_profiles_message),
+                title = stringResource(R.string.tags_no_profiles),
                 icon = ProfilesStateIcon,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -2501,7 +2546,7 @@ fun TagManagerScreen(
                 ArrowPreference(
                     title = tag,
                     summary = pluralStringResource(R.plurals.tags_profile_count, count, count),
-                    enabled = visibleTags.any { it.first == tag },
+                    enabled = tag in visibleTagNames,
                     onClick = {
                         if (searchQuery != tag) {
                             tagSelectionRevision++
@@ -2516,9 +2561,9 @@ fun TagManagerScreen(
                 inlinePageStateItem(key = "tags-none-found", listState = listState) { stateModifier ->
                     EmptyState(
                         title = stringResource(R.string.tags_none_found),
-                        message = stringResource(R.string.tags_none_found_message),
                         icon = MiuixIcons.Symbol.Search,
-                        actionText = stringResource(R.string.common_clear), onAction = { editSearch("") },
+                        actionText = stringResource(R.string.common_clear),
+                        onAction = { editSearch("") },
                         modifier = stateModifier,
                     )
                 }
@@ -2528,7 +2573,7 @@ fun TagManagerScreen(
                     title = profile.nickname.ifBlank { profile.name.ifBlank { stringResource(R.string.profile_default_name) } },
                     summary = profile.tags.takeIf { it.isNotEmpty() }?.joinToString()
                         ?: stringResource(R.string.profile_no_tags),
-                    enabled = profile in filteredProfiles,
+                    enabled = profile.iccid in filteredProfileIccids,
                     onClick = {
                         selected = profile
                         showTagEditor = true
@@ -2542,7 +2587,7 @@ fun TagManagerScreen(
         title = selected?.nickname?.ifBlank { selected?.name.orEmpty() }?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.profile_tags_title),
         initialTags = selected?.tags.orEmpty(),
-        suggestedTags = allTags.mapTo(linkedSetOf()) { it.first },
+        suggestedTags = suggestedTags,
         onCancel = { showTagEditor = false },
         onDismissFinished = { if (!showTagEditor) selected = null },
         onSave = { tags ->
@@ -2576,8 +2621,7 @@ fun ScheduledRemindersScreen(
             if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
             else EmptyState(
                 title = stringResource(R.string.reminders_none),
-                message = stringResource(R.string.reminders_none_message),
-                icon = MiuixIcons.Symbol.Years,
+                icon = MiuixIcons.Symbol.Alarm,
                 modifier = Modifier.fillMaxSize(),
             )
         },
@@ -2695,11 +2739,16 @@ fun LogsScreen(
             )
         }
     }
-    val levels = listOf<LogLevel?>(null) + LogLevel.entries
+    val levels = remember { listOf<LogLevel?>(null) + LogLevel.entries }
     var selectedLevel by remember { mutableIntStateOf(0) }
-    val visibleLogs = logs
-        .asReversed()
-        .filter { entry -> levels[selectedLevel] == null || entry.level == levels[selectedLevel] }
+    val visibleLogs = remember(logs, selectedLevel) {
+        val filterLevel = levels[selectedLevel]
+        if (filterLevel == null) {
+            logs.asReversed()
+        } else {
+            logs.asReversed().filter { entry -> entry.level == filterLevel }
+        }
+    }
     val listState = rememberLazyListState()
     DetailLazyScaffold(
         title = stringResource(R.string.logs_title),
@@ -2740,9 +2789,8 @@ fun LogsScreen(
         if (visibleLogs.isEmpty()) {
             inlinePageStateItem(key = "logs-empty", listState = listState) { stateModifier ->
                 EmptyState(
-                    stringResource(R.string.logs_empty),
-                    stringResource(R.string.logs_empty_message),
-                    icon = MiuixIcons.Symbol.Notes,
+                    title = stringResource(R.string.logs_empty),
+                    icon = MiuixIcons.Symbol.Log1,
                     actionText = stringResource(R.string.common_clear).takeIf { selectedLevel != 0 },
                     onAction = { selectedLevel = 0 },
                     modifier = stateModifier,
@@ -3145,25 +3193,34 @@ private fun LogCard(entry: ActivityLogEntry) {
 private fun Set<String>.withTagInput(input: String): Set<String> =
     normalizeProfileTags(this + input.split(',', '\n'))
 
-private fun Instant.formatDateTime(): String = DateTimeFormatter
-    .ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-    .withZone(ZoneId.systemDefault())
-    .format(this)
+private data class BatchInputSummary(
+    val lines: List<String>,
+    val parsed: List<Result<DownloadRequest>>,
+    val parsedRequests: List<DownloadRequest>,
+    val validCount: Int,
+    val duplicateCount: Int,
+    val firstInvalidLine: Int,
+    val firstDuplicate: Pair<Int, Int>?,
+)
+
+private val OperationDateTimeFormatterCache =
+    ConcurrentHashMap<Pair<Locale, ZoneId>, DateTimeFormatter>()
+
+private fun Instant.formatDateTime(): String {
+    val key = Locale.getDefault() to ZoneId.systemDefault()
+    val formatter = OperationDateTimeFormatterCache.getOrPut(key) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(key.first)
+            .withZone(key.second)
+    }
+    return formatter.format(this)
+}
 
 private fun ProfileClass.labelResource(): Int = when (this) {
     ProfileClass.OPERATIONAL -> R.string.profile_class_operational
     ProfileClass.TESTING -> R.string.profile_class_testing
     ProfileClass.PROVISIONING -> R.string.profile_class_provisioning
     ProfileClass.UNKNOWN -> R.string.profile_class_unknown
-}
-
-private fun ReaderKind.labelResource(): Int = when (this) {
-    ReaderKind.NBRIDGE -> R.string.reader_kind_nbridge
-    ReaderKind.OMAPI -> R.string.reader_kind_omapi
-    ReaderKind.TELEPHONY -> R.string.reader_kind_telephony
-    ReaderKind.USB_CCID -> R.string.reader_kind_usb
-    ReaderKind.BLE -> R.string.reader_kind_bluetooth
-    ReaderKind.REMOTE -> R.string.reader_kind_remote
 }
 
 private fun LogLevel.labelResource(): Int = when (this) {

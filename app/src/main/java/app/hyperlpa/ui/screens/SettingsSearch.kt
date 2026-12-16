@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -22,27 +24,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.R
+import app.hyperlpa.ui.AppearanceEditorSheet
 import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AuthenticityCheck
-import top.yukonga.miuix.kmp.icon.symbol.CloudFill
-import top.yukonga.miuix.kmp.icon.symbol.GridView
-import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.MobileNetwork
-import top.yukonga.miuix.kmp.icon.symbol.MoreConnections
-import top.yukonga.miuix.kmp.icon.symbol.Notifications
-import top.yukonga.miuix.kmp.icon.symbol.PrivacySecurity
-import top.yukonga.miuix.kmp.icon.symbol.Theme
-import top.yukonga.miuix.kmp.icon.symbol.Translate
-import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object SettingsAccents {
@@ -55,26 +43,26 @@ internal object SettingsAccents {
 }
 
 internal val SettingsIconBadgeSize = 28.dp
-internal val SettingsIconGlyphSize = 21.dp
+internal val SettingsIconGlyphSize = 20.dp
 internal val SettingsIconEndPadding = 8.dp
 internal val SettingsIconSlotWidth = SettingsIconBadgeSize + SettingsIconEndPadding
 
 internal enum class SettingsGroup(
     @param:StringRes val titleRes: Int,
-    val symbol: VariableSymbol,
+    @param:DrawableRes val iconRes: Int,
     val accent: Color,
 ) {
-    LANGUAGE(R.string.settings_language, MiuixIcons.Symbol.Translate, SettingsAccents.Blue),
-    APPEARANCE(R.string.settings_appearance_theme, MiuixIcons.Symbol.Theme, SettingsAccents.Purple),
-    PROFILE_DISPLAY(R.string.settings_profile_display, MiuixIcons.Symbol.GridView, SettingsAccents.Orange),
-    READERS(R.string.settings_reader_types, MiuixIcons.Symbol.MobileNetwork, SettingsAccents.Green),
-    REMOTE_DEVICES(R.string.remote_title, MiuixIcons.Symbol.MoreConnections, SettingsAccents.Blue),
-    COMPATIBILITY(R.string.settings_compatibility_setup, MiuixIcons.Symbol.AuthenticityCheck, SettingsAccents.Orange),
-    NOTIFICATIONS(R.string.settings_notification_processing, MiuixIcons.Symbol.Notifications, SettingsAccents.Red),
-    ADVANCED(R.string.settings_advanced_lpa, MiuixIcons.Symbol.Tune, SettingsAccents.Gray),
-    PRIVACY(R.string.settings_privacy_cloud, MiuixIcons.Symbol.PrivacySecurity, SettingsAccents.Purple),
-    BACKUP(R.string.settings_backup_restore, MiuixIcons.Symbol.CloudFill, SettingsAccents.Blue),
-    ABOUT(R.string.settings_about, MiuixIcons.Symbol.Info, SettingsAccents.Gray),
+    LANGUAGE(R.string.settings_language, R.drawable.ic_settings_language, SettingsAccents.Blue),
+    APPEARANCE(R.string.settings_appearance_theme, R.drawable.ic_settings_appearance, SettingsAccents.Purple),
+    PROFILE_DISPLAY(R.string.settings_profile_display, R.drawable.ic_settings_profile_display, SettingsAccents.Orange),
+    READERS(R.string.settings_reader_types, R.drawable.ic_settings_readers, SettingsAccents.Green),
+    REMOTE_DEVICES(R.string.remote_title, R.drawable.ic_settings_remote_devices, SettingsAccents.Blue),
+    COMPATIBILITY(R.string.settings_compatibility_setup, R.drawable.ic_settings_compatibility, SettingsAccents.Orange),
+    NOTIFICATIONS(R.string.settings_notification_processing, R.drawable.ic_settings_notifications, SettingsAccents.Red),
+    ADVANCED(R.string.settings_advanced_lpa, R.drawable.ic_settings_advanced, SettingsAccents.Gray),
+    PRIVACY(R.string.settings_privacy_cloud, R.drawable.ic_settings_privacy, SettingsAccents.Purple),
+    BACKUP(R.string.settings_backup_restore, R.drawable.ic_settings_backup, SettingsAccents.Blue),
+    ABOUT(R.string.settings_about, R.drawable.ic_settings_about, SettingsAccents.Gray),
 }
 
 @Immutable
@@ -85,6 +73,7 @@ internal data class SettingsSearchEntry(
     val summary: String? = null,
     val ancestors: List<String> = emptyList(),
     val route: AppRoute? = null,
+    val editorSheet: AppearanceEditorSheet? = null,
 ) {
     val breadcrumb: String
         get() = if (ancestors.isEmpty()) {
@@ -102,7 +91,7 @@ internal data class SettingsSearchGroupResult(
 
 @Composable
 internal fun SettingsEntryIcon(
-    symbol: VariableSymbol,
+    @DrawableRes iconRes: Int,
     accent: Color,
     useMonet: Boolean,
     modifier: Modifier = Modifier,
@@ -117,7 +106,7 @@ internal fun SettingsEntryIcon(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Medium, defaultSize = SettingsIconGlyphSize),
+            painter = painterResource(iconRes),
             contentDescription = null,
             modifier = Modifier.size(SettingsIconGlyphSize),
             tint = foreground,
@@ -131,7 +120,7 @@ internal fun SettingsRowIcon(
     useMonet: Boolean,
 ) {
     SettingsEntryIcon(
-        symbol = group.symbol,
+        iconRes = group.iconRes,
         accent = group.accent,
         useMonet = useMonet,
         modifier = Modifier.padding(end = SettingsIconEndPadding),
@@ -153,6 +142,7 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
         group: SettingsGroup,
         route: AppRoute?,
         summaryRes: Int? = null,
+        editorSheet: AppearanceEditorSheet? = null,
     ) {
         add(
             SettingsSearchEntry(
@@ -162,6 +152,7 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
                 summary = summaryRes?.let(text),
                 ancestors = emptyList(),
                 route = route,
+                editorSheet = editorSheet,
             ),
         )
     }
@@ -173,6 +164,7 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
         route: AppRoute,
         summary: String? = null,
         section: String? = null,
+        editorSheet: AppearanceEditorSheet? = null,
     ) {
         add(
             SettingsSearchEntry(
@@ -182,6 +174,7 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
                 summary = summary,
                 ancestors = listOfNotNull(text(group.titleRes), section),
                 route = route,
+                editorSheet = editorSheet,
             ),
         )
     }
@@ -189,45 +182,45 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
     // Language (inline dropdown)
     groupEntry("language", SettingsGroup.LANGUAGE, route = null, summaryRes = R.string.settings_language_system)
 
-    // Appearance & Theme
+    // Appearance & Display
     val appearance = SettingsGroup.APPEARANCE
     val colorSection = text(R.string.appearance_color_theme)
     val effectsSection = text(R.string.appearance_interface_effects)
     val navSection = text(R.string.appearance_bottom_navigation)
     groupEntry("appearance", appearance, AppRoute.AppearanceSettings, R.string.settings_appearance_theme_summary)
-    itemEntry("theme-mode", appearance, text(R.string.appearance_theme_mode), AppRoute.AppearanceSettings, section = colorSection)
-    itemEntry("monet", appearance, text(R.string.appearance_monet_colors), AppRoute.AppearanceSettings, text(R.string.appearance_monet_colors_summary), colorSection)
-    itemEntry("color-style", appearance, text(R.string.appearance_color_style), AppRoute.AppearanceSettings, section = colorSection)
-    itemEntry("accent-color", appearance, text(R.string.appearance_accent_color), AppRoute.AppearanceSettings, section = colorSection)
-    itemEntry("pure-black", appearance, text(R.string.appearance_pure_black), AppRoute.AppearanceSettings, text(R.string.appearance_pure_black_summary), colorSection)
-    itemEntry("blur-effects", appearance, text(R.string.appearance_blur_effects), AppRoute.AppearanceSettings, text(R.string.appearance_blur_effects_summary), effectsSection)
-    itemEntry("predictive-back", appearance, text(R.string.appearance_predictive_back), AppRoute.AppearanceSettings, text(R.string.appearance_predictive_back_summary), effectsSection)
-    itemEntry("interface-scale", appearance, text(R.string.appearance_interface_scale), AppRoute.AppearanceSettings, text(R.string.appearance_interface_scale_summary), effectsSection)
-    itemEntry("bottom-bar-options", appearance, text(R.string.appearance_bottom_bar_options), AppRoute.AppearanceSettings, section = navSection)
+    itemEntry("theme-mode", appearance, text(R.string.appearance_theme_mode), AppRoute.AppearanceSettings, section = colorSection, editorSheet = AppearanceEditorSheet.THEME)
+    itemEntry("monet", appearance, text(R.string.appearance_monet_colors), AppRoute.AppearanceSettings, text(R.string.appearance_monet_colors_summary), colorSection, editorSheet = AppearanceEditorSheet.THEME)
+    itemEntry("color-style", appearance, text(R.string.appearance_color_style), AppRoute.AppearanceSettings, section = colorSection, editorSheet = AppearanceEditorSheet.THEME)
+    itemEntry("accent-color", appearance, text(R.string.appearance_accent_color), AppRoute.AppearanceSettings, section = colorSection, editorSheet = AppearanceEditorSheet.THEME)
+    itemEntry("pure-black", appearance, text(R.string.appearance_pure_black), AppRoute.AppearanceSettings, text(R.string.appearance_pure_black_summary), colorSection, editorSheet = AppearanceEditorSheet.THEME)
+    itemEntry("blur-effects", appearance, text(R.string.appearance_blur_effects), AppRoute.AppearanceSettings, text(R.string.appearance_blur_effects_summary), effectsSection, editorSheet = AppearanceEditorSheet.EFFECTS)
+    itemEntry("predictive-back", appearance, text(R.string.appearance_predictive_back), AppRoute.AppearanceSettings, text(R.string.appearance_predictive_back_summary), effectsSection, editorSheet = AppearanceEditorSheet.EFFECTS)
+    itemEntry("interface-scale", appearance, text(R.string.appearance_interface_scale), AppRoute.AppearanceSettings, text(R.string.appearance_interface_scale_summary), effectsSection, editorSheet = AppearanceEditorSheet.EFFECTS)
+    itemEntry("bottom-bar-options", appearance, text(R.string.appearance_bottom_bar_options), AppRoute.AppearanceSettings, section = navSection, editorSheet = AppearanceEditorSheet.EFFECTS)
 
-    // Profile display
+    // Profile display (routed into the unified live editor sheets)
     val display = SettingsGroup.PROFILE_DISPLAY
     val layoutSection = text(R.string.profile_display_layout_section)
     val pageSection = text(R.string.profile_display_page_section)
     val cardsSection = text(R.string.profile_display_home_cards)
     val homeReaderSection = text(R.string.profile_display_home_reader)
-    groupEntry("profile-display", display, AppRoute.ProfileDisplaySettings, R.string.settings_profile_display_summary)
-    itemEntry("profile-layout", display, text(R.string.profile_display_layout), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_layout_summary), layoutSection)
-    itemEntry("profile-sort", display, text(R.string.profile_display_sort), AppRoute.ProfileDisplaySettings, section = pageSection)
-    itemEntry("profile-ascending", display, text(R.string.profile_display_ascending), AppRoute.ProfileDisplaySettings, section = pageSection)
-    itemEntry("profile-search", display, text(R.string.profile_display_search), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_search_summary), pageSection)
-    itemEntry("profile-phone-format", display, text(R.string.profile_display_phone_format), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_phone_format_summary), pageSection)
-    itemEntry("profile-name", display, text(R.string.profile_display_name), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_name_summary), cardsSection)
-    itemEntry("profile-flag", display, text(R.string.profile_display_country_flag), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_country_flag_summary), cardsSection)
-    itemEntry("profile-provider", display, text(R.string.profile_display_provider), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_provider_summary), cardsSection)
-    itemEntry("profile-iccid", display, text(R.string.profile_display_iccid), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_iccid_summary), cardsSection)
-    itemEntry("profile-icon", display, text(R.string.profile_display_icon), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_icon_summary), cardsSection)
-    itemEntry("profile-tags", display, text(R.string.profile_display_tags), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_tags_summary), cardsSection)
-    itemEntry("profile-reminders", display, text(R.string.profile_display_reminders), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_reminders_summary), cardsSection)
-    itemEntry("profile-size", display, text(R.string.profile_display_size), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_size_summary), cardsSection)
-    itemEntry("profile-switch", display, text(R.string.profile_display_switch), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_switch_summary), cardsSection)
-    itemEntry("profile-reader-selector", display, text(R.string.profile_display_reader_selector), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_reader_selector_summary), homeReaderSection)
-    itemEntry("profile-eid", display, "EID", AppRoute.ProfileDisplaySettings, text(R.string.profile_display_eid_summary), homeReaderSection)
+    groupEntry("profile-display", display, AppRoute.ProfileDisplaySettings, R.string.settings_profile_display_summary, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-layout", display, text(R.string.profile_display_layout), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_layout_summary), layoutSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-sort", display, text(R.string.profile_display_sort), AppRoute.ProfileDisplaySettings, section = pageSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-ascending", display, text(R.string.profile_display_ascending), AppRoute.ProfileDisplaySettings, section = pageSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-search", display, text(R.string.profile_display_search), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_search_summary), pageSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-phone-format", display, text(R.string.profile_display_phone_format), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_phone_format_summary), pageSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-name", display, text(R.string.profile_display_name), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_name_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-flag", display, text(R.string.profile_display_country_flag), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_country_flag_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-provider", display, text(R.string.profile_display_provider), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_provider_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-iccid", display, text(R.string.profile_display_iccid), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_iccid_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-icon", display, text(R.string.profile_display_icon), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_icon_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-tags", display, text(R.string.profile_display_tags), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_tags_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-reminders", display, text(R.string.profile_display_reminders), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_reminders_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-size", display, text(R.string.profile_display_size), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_size_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-switch", display, text(R.string.profile_display_switch), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_switch_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
+    itemEntry("profile-reader-selector", display, text(R.string.profile_display_reader_selector), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_reader_selector_summary), homeReaderSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-eid", display, "EID", AppRoute.ProfileDisplaySettings, text(R.string.profile_display_eid_summary), homeReaderSection, editorSheet = AppearanceEditorSheet.PAGE)
 
     // Reader types
     val readers = SettingsGroup.READERS

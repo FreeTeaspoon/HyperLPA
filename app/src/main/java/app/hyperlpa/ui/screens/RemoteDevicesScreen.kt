@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -39,8 +40,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,8 +62,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.hyperlpa.R
 import app.hyperlpa.remote.PhoneNotificationEntry
 import app.hyperlpa.remote.PhoneNotificationListener
@@ -107,10 +116,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Messages
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.NoNetwork1
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -150,6 +160,7 @@ internal fun RemoteDevicesScreen(
     var relayEnrollment by remember { mutableStateOf("") }
     var relayTested by remember { mutableStateOf(false) }
     val configured = state.loaded && state.relay.isNotBlank()
+    val peerIds = remember(state.peers) { state.peers.mapTo(hashSetOf()) { it.id } }
     val paired = androidx.compose.runtime.key(configured) { rememberRevealList(state.peers) { it.id } }
     LaunchedEffect(state.loaded, state.relay) {
         if (state.loaded) { address = state.relay; name = state.name; if (state.relay.isNotBlank()) enrollment = "" }
@@ -259,7 +270,7 @@ internal fun RemoteDevicesScreen(
                     ) { peer ->
                         PeerRow(
                             peer = peer,
-                            enabled = state.peers.any { it.id == peer.id },
+                            enabled = peer.id in peerIds,
                             sharing = state.sharePhoneNotifications && peer.id in state.notificationPeers,
                             onOpen = {
                                 if (peer.approved) onOpenDevice(peer.id)
@@ -340,6 +351,40 @@ internal fun RemoteDevicesScreen(
             editRelay = false
         },
     ) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val haptic = LocalHapticFeedback.current
+        var submitting by remember { mutableStateOf(false) }
+        var wasOpen by remember { mutableStateOf(editRelay) }
+        if (editRelay && !wasOpen) submitting = false
+        wasOpen = editRelay
+        LaunchedEffect(editRelay) {
+            if (editRelay) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
+        val canSubmit = !state.busy && !submitting && relayDraft.isNotBlank()
+        val submitRelay: (Boolean) -> Unit = { performHaptic ->
+            if (editRelay && canSubmit) {
+                submitting = true
+                if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                if (relayTested) {
+                    devices.setRelay(relayDraft, relayEnrollment) { success ->
+                        submitting = false
+                        if (success) {
+                            editRelay = false
+                        }
+                    }
+                } else {
+                    val testedAddress = relayDraft
+                    devices.testRelay(testedAddress) { success ->
+                        submitting = false
+                        relayTested = success && editRelay && relayDraft == testedAddress
+                    }
+                }
+            }
+        }
         Column {
             GlassTextField(
                 value = relayDraft,
@@ -352,8 +397,8 @@ internal fun RemoteDevicesScreen(
                 label = stringResource(R.string.remote_relay_address_hint),
                 useLabelAsPlaceholder = true,
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
             Spacer(Modifier.height(12.dp))
             GlassTextField(
@@ -363,7 +408,8 @@ internal fun RemoteDevicesScreen(
                 useLabelAsPlaceholder = true,
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitRelay(true) }),
                 modifier = Modifier.fillMaxWidth(),
             )
             MutationContent(state.error, contentKey = { it != null }) { message ->
@@ -383,21 +429,8 @@ internal fun RemoteDevicesScreen(
                     editRelay = false
                 },
                 confirmText = stringResource(if (relayTested) R.string.remote_save_relay else R.string.remote_test_relay),
-                confirmEnabled = !state.busy && relayDraft.isNotBlank(),
-                onConfirm = {
-                    if (relayTested) {
-                        devices.setRelay(relayDraft, relayEnrollment) { success ->
-                            if (success) {
-                                editRelay = false
-                            }
-                        }
-                    } else {
-                        val testedAddress = relayDraft
-                        devices.testRelay(testedAddress) { success ->
-                            relayTested = success && editRelay && relayDraft == testedAddress
-                        }
-                    }
-                },
+                confirmEnabled = canSubmit,
+                onConfirm = { submitRelay(false) },
             )
         }
     }
@@ -421,6 +454,7 @@ internal fun RemoteDevicesScreen(
     val peer = dialogPeer
     OverlayDialog(
         show = showPeerDialog && peer != null,
+        onDismissFinished = { if (!showPeerDialog) dialogPeer = null },
         title = if (peer?.incoming == true) stringResource(R.string.remote_incoming_request) else peer?.name,
         summary = peer?.let {
             stringResource(if (it.incoming && it.groupOwner) R.string.remote_group_owner_summary
@@ -430,18 +464,33 @@ internal fun RemoteDevicesScreen(
     ) {
         if (peer?.incoming == true) {
             DialogActionRow(
-                onCancel = { devices.forget(peer.id); showPeerDialog = false },
+                onCancel = {
+                    if (showPeerDialog) {
+                        showPeerDialog = false
+                        devices.forget(peer.id)
+                    }
+                },
                 cancelText = stringResource(R.string.remote_remove),
                 confirmText = stringResource(R.string.remote_approve),
                 confirmEnabled = state.connected,
-                onConfirm = { devices.approve(peer.id); showPeerDialog = false },
+                onConfirm = {
+                    if (showPeerDialog) {
+                        showPeerDialog = false
+                        devices.approve(peer.id)
+                    }
+                },
             )
         } else {
             DialogActionRow(
                 onCancel = { showPeerDialog = false },
                 confirmText = stringResource(R.string.remote_remove),
                 destructive = true,
-                onConfirm = { peer?.let { devices.forget(it.id) }; showPeerDialog = false },
+                onConfirm = {
+                    if (showPeerDialog) {
+                        showPeerDialog = false
+                        peer?.let { devices.forget(it.id) }
+                    }
+                },
             )
         }
     }
@@ -455,14 +504,18 @@ internal fun RemoteDevicesScreen(
             onCancel = { removeRelay = false },
             confirmText = stringResource(R.string.remote_remove),
             destructive = true,
-            onConfirm = { devices.unregister(); removeRelay = false },
+            onConfirm = {
+                if (removeRelay) {
+                    removeRelay = false
+                    devices.unregister()
+                }
+            },
         )
     }
 }
 
 @Composable
 private fun RemoteSetupGuidance() {
-    val tip = stringResource(R.string.remote_setup_tip)
     val guide = stringResource(R.string.remote_setup_guide)
     val linkStyle = TextLinkStyles(SpanStyle(color = MiuixTheme.colorScheme.primary))
     Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
@@ -742,16 +795,21 @@ internal fun PhoneNotificationHistoryScreen(devices: RemoteDevices, deviceId: St
                 LoadingState(stringResource(R.string.common_loading), Modifier.fillMaxSize())
             } else {
                 if (kind == PageStateKind.ERROR) {
+                    val defaultUnavailable = stringResource(R.string.phone_notifications_unavailable)
                     app.hyperlpa.ui.components.ErrorState(
                         title = stringResource(R.string.phone_notifications_unavailable_title),
-                        message = view?.error ?: stringResource(R.string.phone_notifications_unavailable),
+                        message = view?.error?.takeUnless { it == defaultUnavailable }.orEmpty(),
+                        icon = MiuixIcons.Symbol.NoNetwork1,
                         actionText = stringResource(R.string.common_retry),
                         onAction = { devices.refreshPhoneNotifications(deviceId, retry = true) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    EmptyState(title = stringResource(R.string.phone_notifications_empty), message = "",
-                        showMessage = false, icon = MiuixIcons.Symbol.Community, modifier = Modifier.fillMaxSize())
+                    EmptyState(
+                        title = stringResource(R.string.phone_notifications_empty),
+                        icon = MiuixIcons.Symbol.Messages,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         },
@@ -914,16 +972,36 @@ internal fun PhoneNotificationRow(
     }
 }
 
+internal object NotificationListenerAccessCache {
+    @Volatile
+    private var cached: Boolean? = null
+
+    fun peek(): Boolean? = cached
+
+    fun refresh(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val granted = appContext.getSystemService(NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(ComponentName(appContext, PhoneNotificationListener::class.java))
+        cached = granted
+        return granted
+    }
+}
+
 @Composable
 private fun rememberNotificationListenerGranted(): Boolean {
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    // Navigation composes the page before STARTED. Read the real permission even
-    // then, so the summary does not shrink and move the app list on resume.
-    return remember(context, lifecycle) {
-        context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(
-            ComponentName(context, PhoneNotificationListener::class.java))
+    // Seed from the pre-warmed cache so initial composition never blocks the UI thread on Binder IPC,
+    // and refresh off-main whenever the screen returns to STARTED/RESUMED.
+    var granted by remember(context) {
+        mutableStateOf(NotificationListenerAccessCache.peek() ?: NotificationListenerAccessCache.refresh(context))
     }
+    LaunchedEffect(context, lifecycle) {
+        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) {
+            granted = withContext(Dispatchers.IO) { NotificationListenerAccessCache.refresh(context) }
+        }
+    }
+    return granted
 }
 
 internal fun Context.copySensitive(label: String, value: String) {

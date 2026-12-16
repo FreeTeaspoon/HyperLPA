@@ -2,12 +2,19 @@
 
 package app.hyperlpa.ui.screens
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +80,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +90,7 @@ import app.hyperlpa.data.history.NotificationHistoryAction
 import app.hyperlpa.data.history.NotificationHistoryEntry
 import app.hyperlpa.data.history.NotificationHistoryStatus
 import app.hyperlpa.data.history.NotificationHistoryTrigger
+import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.ProfileLayout
 import app.hyperlpa.domain.model.LpaNotification
 import app.hyperlpa.domain.model.LpaOperation
@@ -101,6 +110,7 @@ import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.EmptyState
 import app.hyperlpa.ui.components.ErrorState
+import app.hyperlpa.ui.components.ExpansionHeightSpring
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.InlineMetadata
 import app.hyperlpa.ui.components.LoadingState
@@ -117,6 +127,7 @@ import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateHost
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
+import app.hyperlpa.ui.components.PreferenceValueExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.ProfilesStateIcon
@@ -161,16 +172,19 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.Bluetooth
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.NoNetwork2
 import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.NotificationReminders
+import top.yukonga.miuix.kmp.icon.symbol.Recent
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -245,7 +259,6 @@ fun ProfilesScreen(
             },
         )
     }
-    val usesNearbyDevicesPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val noReaderTitle = when (bluetoothReaderState.availability) {
         BluetoothReaderAvailability.PERMISSION_REQUIRED -> stringResource(
             app.hyperlpa.R.string.reader_bluetooth_permission_required_title,
@@ -255,18 +268,10 @@ fun ProfilesScreen(
         )
         else -> stringResource(app.hyperlpa.R.string.reader_none_title)
     }
-    val noReaderMessage = when (bluetoothReaderState.availability) {
-        BluetoothReaderAvailability.PERMISSION_REQUIRED -> stringResource(
-            if (usesNearbyDevicesPermission) {
-                app.hyperlpa.R.string.reader_bluetooth_permission_required_message
-            } else {
-                app.hyperlpa.R.string.reader_bluetooth_location_required_message
-            },
-        )
-        BluetoothReaderAvailability.BLUETOOTH_OFF -> stringResource(
-            app.hyperlpa.R.string.reader_bluetooth_off_message,
-        )
-        else -> stringResource(app.hyperlpa.R.string.reader_none_message)
+    val noReaderIcon = when (bluetoothReaderState.availability) {
+        BluetoothReaderAvailability.PERMISSION_REQUIRED -> MiuixIcons.Symbol.Bluetooth
+        BluetoothReaderAvailability.BLUETOOTH_OFF -> MiuixIcons.Symbol.NoNetwork2
+        else -> ReaderStateIcon
     }
     val pageState = profilesPageState(
         state.lpa, profiles, refreshPending = refreshPending, retryPending = retryPending,
@@ -291,8 +296,7 @@ fun ProfilesScreen(
         PageStateKind.ERROR -> ProfilesStateModel(
             kind = PageStateKind.ERROR,
             title = noReaderTitle,
-            message = noReaderMessage,
-            icon = ReaderStateIcon,
+            icon = noReaderIcon,
         )
         PageStateKind.EMPTY -> ProfilesStateModel(
             kind = PageStateKind.EMPTY,
@@ -301,13 +305,6 @@ fun ProfilesScreen(
                     state.lpa.selectedReader == null -> R.string.profiles_choose_reader
                     hasNoSearchResults -> R.string.profiles_none_found
                     else -> R.string.profiles_none_installed
-                },
-            ),
-            message = stringResource(
-                when {
-                    state.lpa.selectedReader == null -> R.string.profiles_choose_reader_message
-                    hasNoSearchResults -> R.string.profiles_search_empty_message
-                    else -> R.string.profiles_none_installed_message
                 },
             ),
             icon = when {
@@ -340,19 +337,17 @@ fun ProfilesScreen(
                 )
                 PageStateKind.ERROR -> ErrorState(
                     title = model.title,
-                    message = model.message,
                     modifier = fillModifier,
                     icon = model.icon,
-                    actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRetry() } },
+                    actionText = stringResource(R.string.common_retry),
+                    onAction = { onResolveReaderAccess(); onRetry() },
                 )
                 PageStateKind.EMPTY -> EmptyState(
                     title = model.title,
-                    message = model.message,
                     modifier = fillModifier,
                     icon = model.icon,
-                    actionText = stringResource(if (hasNoSearchResults) R.string.common_clear else R.string.common_retry),
-                    onAction = { if (hasNoSearchResults) onSearchChange("") else { onResolveReaderAccess(); onRetry() } },
+                    actionText = stringResource(R.string.common_clear).takeIf { hasNoSearchResults },
+                    onAction = { onSearchChange("") }.takeIf { hasNoSearchResults },
                 )
                 PageStateKind.CONTENT -> Unit
             }
@@ -386,6 +381,7 @@ fun ProfilesScreen(
                             .padding(top = listTopPadding, bottom = listBottomPadding),
                     )
                 } else {
+                    val profilePlacementSpec = rememberProfilePlacementSpec(visibleProfiles, state.settings)
                     // Keep the reader dropdown attached while its selection changes and the menu closes.
                     AnimatedContent(
                     targetState = useGrid,
@@ -423,7 +419,11 @@ fun ProfilesScreen(
                         items(visibleProfiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
                             ProfileCard(
                                 profile = profile,
-                                modifier = Modifier.animateItem(fadeInSpec = RowInsertion, fadeOutSpec = RowRemoval),
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = RowInsertion,
+                                    placementSpec = profilePlacementSpec,
+                                    fadeOutSpec = RowRemoval,
+                                ),
                                 artwork = artworkLoadState.artwork(profile.iccid),
                                 state = state,
                                 switchEnabled = !profileSwitchLocked,
@@ -485,7 +485,11 @@ fun ProfilesScreen(
                             items(visibleProfiles, key = ProfileInfo::iccid, contentType = { "profile" }) { profile ->
                                 ProfileCard(
                                     profile = profile,
-                                    modifier = rowMutation(),
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = RowInsertion,
+                                        placementSpec = profilePlacementSpec,
+                                        fadeOutSpec = RowRemoval,
+                                    ),
                                     artwork = artworkLoadState.artwork(profile.iccid),
                                     state = state,
                                     switchEnabled = !profileSwitchLocked,
@@ -566,8 +570,7 @@ private class LastPageState(var kind: PageStateKind = PageStateKind.LOADING)
 private data class ProfilesStateModel(
     val kind: PageStateKind,
     val title: String,
-    val message: String = "",
-    val icon: VariableSymbol = MiuixIcons.Symbol.Notes,
+    val icon: VariableSymbol = ProfilesStateIcon,
 )
 
 @Composable
@@ -717,10 +720,17 @@ private fun ProfilesHeader(
     Column(modifier = modifier.fillMaxWidth()) {
         val showEid = state.settings.showEidOnHome
         val showReaderSelector = state.settings.showReaderSelectorOnHome && state.lpa.readers.isNotEmpty()
-        MutationVisibility(showReaderSelector || showEid) {
+        val showHeaderCard = showReaderSelector || showEid
+        var retainedShowReader by remember { mutableStateOf(showReaderSelector) }
+        var retainedShowEid by remember { mutableStateOf(showEid) }
+        if (showHeaderCard) {
+            retainedShowReader = showReaderSelector
+            retainedShowEid = showEid
+        }
+        PreferenceExpansion(visible = showHeaderCard, blur = false) {
             CompositionLocalProvider(LocalPlainTextMotion provides null) {
                 GroupedCard {
-                    MutationVisibility(showReaderSelector) {
+                    PreferenceExpansion(visible = if (showHeaderCard) showReaderSelector else retainedShowReader, blur = false) {
                         val selectedIndex = state.lpa.readers.indexOfFirst { it.id == shownReader?.id }
                         OverlayDropdownPreference(
                             title = stringResource(R.string.profiles_active_reader),
@@ -734,30 +744,26 @@ private fun ProfilesHeader(
                             },
                         )
                     }
-                    MutationVisibility(showEid) {
+                    PreferenceExpansion(visible = if (showHeaderCard) showEid else retainedShowEid, blur = false) {
                         ProfilesEidRow(state, reading, onOpenEuiccDetails)
                     }
                 }
             }
         }
-        AnimatedVisibility(
+        PreferenceExpansion(
             visible = state.settings.showProfileSearch && shownReader != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            blur = false,
         ) {
-            Column {
-                app.hyperlpa.ui.components.Os4SearchField(
-                    value = state.searchQuery,
-                    onValueChange = { onSearchChange(it.take(MaxSearchQueryCharacters)) },
-                    label = stringResource(R.string.profiles_search),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = if (showEnrichmentLoading) 0.dp else 6.dp),
-                )
-            }
+            app.hyperlpa.ui.components.Os4SearchField(
+                value = state.searchQuery,
+                onValueChange = { onSearchChange(it.take(MaxSearchQueryCharacters)) },
+                label = stringResource(R.string.profiles_search),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = if (showEnrichmentLoading) 0.dp else 6.dp),
+            )
         }
-        AnimatedVisibility(
+        PreferenceExpansion(
             visible = showEnrichmentLoading,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            blur = false,
         ) {
             Text(
                 text = stringResource(R.string.profiles_optional_data_loading),
@@ -767,6 +773,74 @@ private fun ProfilesHeader(
             )
         }
     }
+}
+
+private val ProfilePlacementSpring: FiniteAnimationSpec<IntOffset> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 420f,
+    visibilityThreshold = IntOffset.VisibilityThreshold,
+)
+
+/**
+ * Animates item placement only when list membership or order changes (sort, filter, add/remove).
+ * In-place height changes (toggling EID, Search, Reminders, or card text rows) keep placement null
+ * so cards below track the expanding edge 1:1 without a lagging secondary spring.
+ */
+@Composable
+private fun rememberProfilePlacementSpec(
+    profiles: List<ProfileInfo>,
+    settings: AppSettings,
+): FiniteAnimationSpec<IntOffset>? {
+    val profileKeys = remember(profiles) { profiles.map(ProfileInfo::iccid) }
+    val layoutSignature = remember(
+        settings.showProfileIconOnHome,
+        settings.showProfileNameOnHome,
+        settings.showProfileCountryFlagOnHome,
+        settings.showProfileProviderOnHome,
+        settings.showProfileIccidOnHome,
+        settings.showProfileTagsOnHome,
+        settings.showProfileRemindersOnHome,
+        settings.showProfileSizeOnHome,
+        settings.showProfileSwitchOnHome,
+        settings.showReaderSelectorOnHome,
+        settings.showEidOnHome,
+        settings.showProfileSearch,
+    ) {
+        listOf(
+            settings.showProfileIconOnHome,
+            settings.showProfileNameOnHome,
+            settings.showProfileCountryFlagOnHome,
+            settings.showProfileProviderOnHome,
+            settings.showProfileIccidOnHome,
+            settings.showProfileTagsOnHome,
+            settings.showProfileRemindersOnHome,
+            settings.showProfileSizeOnHome,
+            settings.showProfileSwitchOnHome,
+            settings.showReaderSelectorOnHome,
+            settings.showEidOnHome,
+            settings.showProfileSearch,
+        )
+    }
+    var lastKeys by remember { mutableStateOf(profileKeys) }
+    var lastLayoutSignature by remember { mutableStateOf(layoutSignature) }
+    var allowPlacement by remember { mutableStateOf(false) }
+
+    if (profileKeys != lastKeys) {
+        lastKeys = profileKeys
+        allowPlacement = true
+    } else if (layoutSignature != lastLayoutSignature) {
+        lastLayoutSignature = layoutSignature
+        allowPlacement = false
+    }
+
+    LaunchedEffect(profileKeys) {
+        if (allowPlacement) {
+            delay(450L)
+            allowPlacement = false
+        }
+    }
+
+    return if (allowPlacement) ProfilePlacementSpring else null
 }
 
 @Composable
@@ -962,15 +1036,24 @@ internal fun ProfileCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MutationVisibility(state.settings.showProfileIconOnHome, resize = false) {
-                ResolvedProfileArtwork(
-                    profile = profile,
-                    artwork = artwork,
-                    isEnabled = isEnabled,
-                )
+            AnimatedVisibility(
+                visible = state.settings.showProfileIconOnHome,
+                enter = fadeIn(tween(180)) +
+                    scaleIn(tween(180), initialScale = 0.85f) +
+                    expandIn(ExpansionHeightSpring, expandFrom = Alignment.CenterStart),
+                exit = fadeOut(tween(140)) +
+                    scaleOut(tween(140), targetScale = 0.85f) +
+                    shrinkOut(ExpansionHeightSpring, shrinkTowards = Alignment.CenterStart),
+            ) {
+                Box(modifier = Modifier.padding(end = 10.dp)) {
+                    ResolvedProfileArtwork(
+                        profile = profile,
+                        artwork = artwork,
+                        isEnabled = isEnabled,
+                    )
+                }
             }
             Column(Modifier.weight(1f)) {
                 PreferenceExpansion(visible = showProfileName, blur = true) {
@@ -982,18 +1065,16 @@ internal fun ProfileCard(
                         )
                     }
                 }
-                key(state.settings.iccidRedaction) {
-                    MutationContent(profileIccidText, contentKey = { it != null }) { displayedIccid ->
-                        if (displayedIccid != null) {
-                            ProfileCardInfoRow(inlineProfileSizeText.takeUnless { showProfileProvider }) {
-                                Text(
-                                    text = displayedIccid,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                PreferenceValueExpansion(profileIccidText) { displayedIccid ->
+                    key(state.settings.iccidRedaction) {
+                        ProfileCardInfoRow(inlineProfileSizeText.takeUnless { showProfileProvider }) {
+                            Text(
+                                text = displayedIccid,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -1010,23 +1091,32 @@ internal fun ProfileCard(
                 }
                 ProfileCardMetadataFooter(profileTags, reminderAt, footerProfileSizeText)
             }
-            MutationVisibility(state.settings.showProfileSwitchOnHome, resize = false) {
-                Switch(
-                    checked = isEnabled,
-                    onCheckedChange = onEnableChange.takeUnless { preview },
-                    enabled = switchEnabled,
-                    colors = SwitchDefaults.switchColors(
-                        disabledCheckedThumbColor = MiuixTheme.colorScheme.onPrimary,
-                        disabledUncheckedThumbColor = MiuixTheme.colorScheme.onSecondary,
-                        disabledCheckedTrackColor = MiuixTheme.colorScheme.primary,
-                        disabledUncheckedTrackColor = MiuixTheme.colorScheme.secondary,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .semantics {
-                            contentDescription = switchDescription
-                        },
-                )
+            AnimatedVisibility(
+                visible = state.settings.showProfileSwitchOnHome,
+                enter = fadeIn(tween(180)) +
+                    scaleIn(tween(180), initialScale = 0.85f) +
+                    expandIn(ExpansionHeightSpring, expandFrom = Alignment.CenterEnd),
+                exit = fadeOut(tween(140)) +
+                    scaleOut(tween(140), targetScale = 0.85f) +
+                    shrinkOut(ExpansionHeightSpring, shrinkTowards = Alignment.CenterEnd),
+            ) {
+                Box(modifier = Modifier.padding(start = 10.dp)) {
+                    Switch(
+                        checked = isEnabled,
+                        onCheckedChange = onEnableChange.takeUnless { preview },
+                        enabled = switchEnabled,
+                        colors = SwitchDefaults.switchColors(
+                            disabledCheckedThumbColor = MiuixTheme.colorScheme.onPrimary,
+                            disabledUncheckedThumbColor = MiuixTheme.colorScheme.onSecondary,
+                            disabledCheckedTrackColor = MiuixTheme.colorScheme.primary,
+                            disabledUncheckedTrackColor = MiuixTheme.colorScheme.secondary,
+                        ),
+                        modifier = Modifier
+                            .semantics {
+                                contentDescription = switchDescription
+                            },
+                    )
+                }
             }
         }
     }
@@ -1126,24 +1216,39 @@ private fun ProfileCardMetadataFooter(
     reminderAt: Instant?,
     profileSizeText: String?,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InlineMetadata(tags.takeIf { it.isNotEmpty() }, Modifier.weight(1f)) { displayed ->
-            ProfileTagsRow(tags = displayed, modifier = Modifier.padding(top = 6.dp))
-        }
-        val topPadding = if (tags.isNotEmpty()) 6.dp else 8.dp
-        InlineMetadata(reminderAt) { date ->
-            ProfileReminderChip(
-                dateText = date.formatReminderDate(),
-                fullDateText = date.formatReminderDate(),
-                modifier = Modifier.padding(top = topPadding),
-            )
-        }
-        if (profileSizeText != null) Spacer(Modifier.weight(1f))
-        InlineMetadata(profileSizeText) { size ->
-            Box(Modifier.padding(top = topPadding)) { ProfileSizeMeta(text = size) }
+    val hasFooter = tags.isNotEmpty() || reminderAt != null || profileSizeText != null
+    var retainedTags by remember { mutableStateOf(tags) }
+    var retainedReminder by remember { mutableStateOf(reminderAt) }
+    var retainedSize by remember { mutableStateOf(profileSizeText) }
+    if (hasFooter) {
+        retainedTags = tags
+        retainedReminder = reminderAt
+        retainedSize = profileSizeText
+    }
+    PreferenceExpansion(visible = hasFooter, blur = true) {
+        val shownTags = if (hasFooter) tags else retainedTags
+        val shownReminder = if (hasFooter) reminderAt else retainedReminder
+        val shownSize = if (hasFooter) profileSizeText else retainedSize
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InlineMetadata(shownTags.takeIf { it.isNotEmpty() }, Modifier.weight(1f, fill = false)) { displayed ->
+                ProfileTagsRow(tags = displayed)
+            }
+            InlineMetadata(shownReminder) { date ->
+                ProfileReminderChip(
+                    dateText = date.formatReminderDate(),
+                    fullDateText = date.formatReminderDate(),
+                    modifier = Modifier.padding(end = if (shownSize != null) 6.dp else 0.dp),
+                )
+            }
+            if (shownSize != null && shownTags.isEmpty()) Spacer(Modifier.weight(1f))
+            InlineMetadata(shownSize) { size ->
+                ProfileSizeMeta(text = size)
+            }
         }
     }
 }
@@ -1314,8 +1419,7 @@ fun NotificationsScreen(
                 if (kind == PageStateKind.LOADING) LoadingState(stringResource(R.string.common_loading), insets)
                 else EmptyState(
                     title = stringResource(if (kind == PageStateKind.ERROR) R.string.notifications_no_reader else R.string.notifications_none_pending),
-                    message = stringResource(if (kind == PageStateKind.ERROR) R.string.notifications_no_reader_message else R.string.notifications_none_pending_message),
-                    icon = if (kind == PageStateKind.ERROR) ReaderStateIcon else MiuixIcons.Symbol.Community,
+                    icon = if (kind == PageStateKind.ERROR) ReaderStateIcon else MiuixIcons.Symbol.NotificationReminders,
                     modifier = insets,
                     actionText = stringResource(R.string.common_retry).takeIf { kind == PageStateKind.ERROR },
                     onAction = onRetry,
@@ -1477,8 +1581,7 @@ fun NotificationHistoryScreen(
         pageStateContent = {
             EmptyState(
                 title = stringResource(R.string.notification_history_empty),
-                message = stringResource(R.string.notification_history_empty_message),
-                icon = MiuixIcons.Symbol.File,
+                icon = MiuixIcons.Symbol.Recent,
                 modifier = Modifier.fillMaxSize(),
             )
         },
@@ -2082,10 +2185,18 @@ fun ToolsScreen(
     }
 }
 
-private fun Instant.formatReminderDateTime(): String = DateTimeFormatter
-    .ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-    .withZone(ZoneId.systemDefault())
-    .format(this)
+private val ReminderDateTimeFormatterCache =
+    java.util.concurrent.ConcurrentHashMap<Pair<java.util.Locale, java.time.ZoneId>, DateTimeFormatter>()
+
+private fun Instant.formatReminderDateTime(): String {
+    val key = java.util.Locale.getDefault() to ZoneId.systemDefault()
+    val formatter = ReminderDateTimeFormatterCache.getOrPut(key) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(key.first)
+            .withZone(key.second)
+    }
+    return formatter.format(this)
+}
 
 @Composable
 fun SettingsScreen(
@@ -2096,6 +2207,7 @@ fun SettingsScreen(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onNavigate: (AppRoute) -> Unit,
+    onOpenAppearanceEditor: ((app.hyperlpa.ui.AppearanceEditorSheet?) -> Unit)? = null,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     active: Boolean = true,
 ) {
@@ -2142,7 +2254,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 6.dp),
+                    .padding(bottom = SettingsSectionGap),
             )
         }
         if (!isSearching) {
@@ -2153,6 +2265,7 @@ fun SettingsScreen(
                         placementSpec = null,
                         fadeOutSpec = tween(SettingsOptionsFadeMillis),
                     ),
+                    bottomSpacing = SettingsSectionGap,
                 ) {
                     LanguagePreference(
                         languageState = languageState,
@@ -2162,12 +2275,13 @@ fun SettingsScreen(
                     SettingsEntryPreference(
                         group = SettingsGroup.APPEARANCE,
                         useMonet = useMonet,
-                        onClick = { onNavigate(AppRoute.AppearanceSettings) },
-                    )
-                    SettingsEntryPreference(
-                        group = SettingsGroup.PROFILE_DISPLAY,
-                        useMonet = useMonet,
-                        onClick = { onNavigate(AppRoute.ProfileDisplaySettings) },
+                        onClick = {
+                            if (onOpenAppearanceEditor != null) {
+                                onOpenAppearanceEditor(null)
+                            } else {
+                                onNavigate(AppRoute.AppearanceSettings)
+                            }
+                        },
                     )
                 }
             }
@@ -2178,6 +2292,7 @@ fun SettingsScreen(
                         placementSpec = null,
                         fadeOutSpec = tween(SettingsOptionsFadeMillis),
                     ),
+                    bottomSpacing = SettingsSectionGap,
                 ) {
                     SettingsEntryPreference(
                         group = SettingsGroup.READERS,
@@ -2213,6 +2328,7 @@ fun SettingsScreen(
                         placementSpec = null,
                         fadeOutSpec = tween(SettingsOptionsFadeMillis),
                     ),
+                    bottomSpacing = SettingsSectionGap,
                 ) {
                     SettingsEntryPreference(
                         group = SettingsGroup.PRIVACY,
@@ -2228,6 +2344,7 @@ fun SettingsScreen(
                         placementSpec = null,
                         fadeOutSpec = tween(SettingsOptionsFadeMillis),
                     ),
+                    bottomSpacing = SettingsSectionGap,
                 ) {
                     SettingsEntryPreference(
                         group = SettingsGroup.BACKUP,
@@ -2245,7 +2362,6 @@ fun SettingsScreen(
             inlinePageStateItem(key = "settings-search-empty", listState = listState) { stateModifier ->
                 EmptyState(
                     title = stringResource(R.string.settings_search_empty),
-                    message = stringResource(R.string.profiles_search_empty_message),
                     icon = MiuixIcons.Symbol.Search,
                     actionText = stringResource(R.string.common_clear),
                     onAction = clearSearch,
@@ -2264,6 +2380,7 @@ fun SettingsScreen(
                         placementSpec = null,
                         fadeOutSpec = tween(SettingsResultsFadeMillis),
                     ),
+                    bottomSpacing = SettingsSectionGap,
                 ) {
                     if (result.group == SettingsGroup.LANGUAGE) {
                         LanguagePreference(
@@ -2281,7 +2398,16 @@ fun SettingsScreen(
                                 onClick = {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
-                                    entry.route?.let(onNavigate)
+                                    val route = entry.route
+                                    if (
+                                        onOpenAppearanceEditor != null &&
+                                        (route == AppRoute.AppearanceSettings || route == AppRoute.ProfileDisplaySettings)
+                                    ) {
+                                        searchQuery = ""
+                                        onOpenAppearanceEditor(entry.editorSheet)
+                                    } else {
+                                        route?.let(onNavigate)
+                                    }
                                 },
                             )
                         }
@@ -2329,6 +2455,7 @@ private fun LanguagePreference(
     )
 }
 
+private val SettingsSectionGap = 12.dp
 private const val SettingsOptionsFadeMillis = 180
 private const val SettingsResultsFadeMillis = 150
 

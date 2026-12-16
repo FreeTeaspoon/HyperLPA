@@ -25,15 +25,41 @@
     <string name="reader_none_title">No eUICC reader found</string>
     <string name="reader_none_message">Connect a USB or Bluetooth reader, install NBridge, or enable Secure Element access.</string>
     <string name="compatibility_checking">Checking eUICC access...</string>
-    <string name="compatibility_result_ready">Your phone can manage eSIM profiles with HyperLPA</string>
-    <string name="compatibility_result_no_euicc">HyperLPA found readers, but no eUICC yet</string>
+    <string name="compatibility_result_ready">Ready for eSIM profiles</string>
+    <string name="compatibility_result_no_euicc">Readers found, no eUICC yet</string>
     <string name="compatibility_result_none">No eUICC reader found</string>
-    <string name="compatibility_readers">Available readers: %1$s</string>
-    <string name="compatibility_euicc_access">eUICC access: %1$s</string>
-    <string name="compatibility_list_pair">%1$s and %2$s</string>
-    <string name="compatibility_list_separator">", "</string>
-    <string name="compatibility_note">These results are only a guide. A slot that is not listed may still work once an eSIM card is inserted.</string>
-    <string name="compatibility_note_missing">Many phones with a built-in eSIM do not let other apps reach it. You can still use a removable eSIM card through a USB, Bluetooth, or remote reader. Add readers later in Settings.</string>
+    <plurals name="compatibility_count_ready">
+        <item quantity="one">%1$d reader can reach an eUICC</item>
+        <item quantity="other">%1$d readers can reach an eUICC</item>
+    </plurals>
+    <plurals name="compatibility_count_no_euicc">
+        <item quantity="one">%1$d available reader, no eUICC detected</item>
+        <item quantity="other">%1$d available readers, no eUICC detected</item>
+    </plurals>
+    <string name="compatibility_count_none">No available readers detected</string>
+    <string name="compatibility_note">This device can manage eSIM profiles with HyperLPA. Unlisted slots may still work once an eSIM card is inserted.</string>
+    <string name="compatibility_note_no_euicc">Insert an eSIM card into a listed slot and pull down to check again.</string>
+    <string name="compatibility_note_missing">Many phones block apps from reaching a built-in eSIM. You can still use a removable eSIM card with a USB, Bluetooth, or remote reader.</string>
+    <string name="compatibility_section_readers">Readers</string>
+    <string name="compatibility_section_hardware">Hardware support</string>
+    <string name="compatibility_section_device">Device</string>
+    <string name="compatibility_section_setup">Reader setup</string>
+    <string name="compatibility_reader_euicc_ready">eUICC ready</string>
+    <string name="compatibility_reader_no_euicc">no eUICC detected</string>
+    <string name="compatibility_status_join">%1$s, %2$s</string>
+    <string name="compatibility_hardware_usb_host">USB Host</string>
+    <string name="compatibility_hardware_bluetooth_le">Bluetooth LE</string>
+    <string name="compatibility_status_supported">Supported</string>
+    <string name="compatibility_status_supported_disabled">Supported, disabled in Reader types</string>
+    <string name="compatibility_status_disabled">Disabled in Reader types</string>
+    <string name="compatibility_status_not_supported">Not supported on this device</string>
+    <string name="compatibility_status_permission_required">Permission required</string>
+    <string name="compatibility_status_bluetooth_off">Bluetooth is off</string>
+    <string name="compatibility_status_ready">Ready</string>
+    <string name="compatibility_device_model">Model</string>
+    <string name="compatibility_device_codename">Codename</string>
+    <string name="compatibility_copy_report">Copy compatibility report</string>
+    <string name="compatibility_report_copied">Compatibility report copied</string>
     <string name="activation_paste">Paste from clipboard</string>
     <string name="activation_paste_summary">Paste a copied activation code</string>
     <string name="activation_image">Scan QR code from image</string>
@@ -263,8 +289,8 @@
     <string name="settings_search_empty">No matching settings</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">Follow system</string>
-    <string name="settings_appearance_theme">Appearance &amp; Theme</string>
-    <string name="settings_appearance_theme_summary">Color mode, palette, interface scale and bottom bar style</string>
+    <string name="settings_appearance_theme">Appearance &amp; display</string>
+    <string name="settings_appearance_theme_summary">Theme, effects, layout and profile cards</string>
     <string name="settings_profile_display">Profile display</string>
     <string name="settings_profile_display_summary">Layout, sorting and profile search</string>
     <string name="settings_lpa_section" translatable="false">LPA</string>
@@ -327,6 +353,27 @@
     <string name="appearance_bottom_bar_options">Bottom Bar Options</string>
     <string name="appearance_bar_icons_text">Icon and Text</string>
     <string name="appearance_bar_icons_only">Icon Only</string>
+    <string name="appearance_editor_apply">Apply</string>
+    <string name="appearance_editor_source_live">Live</string>
+    <string name="appearance_editor_source_sample">Sample</string>
+    <string name="appearance_editor_sheet_theme">Theme &amp; color</string>
+    <string name="appearance_editor_sheet_effects">Effects &amp; chrome</string>
+    <string name="appearance_editor_sheet_cards">Card elements</string>
+    <string name="appearance_editor_sheet_page">Page &amp; order</string>
+    <string name="appearance_editor_card_body">Card body</string>
+    <string name="appearance_editor_footer_details">Footer details</string>
+    <string name="appearance_editor_homepage_top">Homepage top</string>
+    <string name="appearance_editor_chip_icon">Icon</string>
+    <string name="appearance_editor_chip_name">Name</string>
+    <string name="appearance_editor_chip_flag">Flag</string>
+    <string name="appearance_editor_chip_switch">Switch</string>
+    <string name="appearance_editor_chip_size">Size</string>
+    <string name="appearance_editor_chip_reader">Reader</string>
+    <string name="appearance_editor_chip_search">Search</string>
+    <string name="appearance_editor_sample_reader">Sample eUICC Slot 1</string>
+    <string name="appearance_editor_sample_reader_detail">Sample OMAPI eUICC</string>
+    <string name="appearance_editor_sample_work_profile">Work Backup</string>
+    <string name="appearance_editor_sample_work_tag">Work</string>
 
     <!-- Profile display settings -->
     <string name="profile_display_layout_section">Layout</string>
@@ -743,6 +790,7 @@
     <string name="activation_scanner_starting">Starting camera…</string>
     <string name="activation_scanner_camera_unavailable">Camera unavailable</string>
     <string name="activation_scanner_camera_error">Close other apps using the camera and try again.</string>
+    <string name="activation_scanner_camera_permission_title">Camera permission required</string>
     <string name="activation_scanner_camera_permission">Allow camera access</string>
     <string name="activation_scanner_open_settings">Open settings</string>
     <string name="activation_scanner_torch_on">Turn flashlight on</string>

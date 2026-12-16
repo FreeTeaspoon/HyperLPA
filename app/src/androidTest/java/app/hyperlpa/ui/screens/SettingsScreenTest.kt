@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,6 +31,8 @@ class SettingsScreenTest {
     @Test
     fun searchFiltersSubSettingsAndNavigatesToTargetRoute() {
         var navigated: AppRoute? = null
+        var openedSheet: app.hyperlpa.ui.AppearanceEditorSheet? = null
+        var editorOpened = false
         compose.setContent {
             HyperLpaTheme(AppSettings(blurEnabled = false)) {
                 SettingsScreen(
@@ -39,19 +42,25 @@ class SettingsScreenTest {
                     contentPadding = PaddingValues(0.dp),
                     scrollBehavior = MiuixScrollBehavior(),
                     onNavigate = { navigated = it },
+                    onOpenAppearanceEditor = { sheet ->
+                        editorOpened = true
+                        openedSheet = sheet
+                    },
                 )
             }
         }
 
         compose.onNodeWithContentDescription("Search settings").assertIsDisplayed()
-        compose.onNodeWithText("Appearance & Theme").assertIsDisplayed()
+        compose.onNodeWithText("Appearance & display").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Search settings").performTextInput("Monet")
         compose.onNodeWithText("Monet Colors").assertIsDisplayed()
         compose.onNodeWithText("Monet Colors").performClick()
 
         compose.runOnIdle {
-            assertEquals(AppRoute.AppearanceSettings, navigated)
+            assertEquals(null, navigated)
+            assertEquals(true, editorOpened)
+            assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.THEME, openedSheet)
         }
     }
 
@@ -73,6 +82,20 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Search settings").performTextInput("zzznomatch")
         compose.onNodeWithText("No matching settings").assertIsDisplayed()
         compose.onNodeWithText("Clear").performClick()
-        compose.onNodeWithText("Appearance & Theme").assertIsDisplayed()
+        compose.onNodeWithText("Appearance & display").assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersAllFilledSettingsGroupIcons() {
+        compose.setContent {
+            HyperLpaTheme(AppSettings(blurEnabled = false)) {
+                Column {
+                    SettingsGroup.entries.forEach { group ->
+                        SettingsRowIcon(group = group, useMonet = false)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
     }
 }
