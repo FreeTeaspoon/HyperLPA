@@ -1166,9 +1166,15 @@ fun PrivacySettingsScreen(
                     checked = settings.estimateProfileSize,
                     onCheckedChange = viewModel::setEstimateProfileSize,
                     title = stringResource(R.string.privacy_profile_size),
-                    summary = stringResource(R.string.privacy_profile_size_summary) + "\n" + stringResource(R.string.privacy_cloud_data_use_summary),
+                    summary = stringResource(R.string.privacy_profile_size_summary),
                 )
             }
+            Text(
+                text = stringResource(R.string.privacy_cloud_data_use_summary),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 2.dp, bottom = 12.dp),
+            )
         }
         item {
             GroupedCard {
@@ -1355,7 +1361,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
         item {
             GroupedCard {
                 ArrowPreference(title = createLabel,
-                    summary = stringResource(R.string.backup_create_summary) + "\n" + stringResource(R.string.backup_esim_profiles_summary),
+                    summary = stringResource(R.string.backup_create_summary),
                     enabled = !busy, onClick = { showCreate = true })
                 ArrowPreference(title = restoreLabel, summary = stringResource(R.string.backup_restore_summary),
                     enabled = !busy, onClick = {
@@ -1363,6 +1369,12 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
                             .onFailure { snackbar(pickerUnavailable, SnackbarDuration.Long) }
                     })
             }
+            Text(
+                text = stringResource(R.string.backup_esim_profiles_summary),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 2.dp, bottom = 12.dp),
+            )
         }
         item {
             GroupedCard {
@@ -1384,8 +1396,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
         val mismatch = confirmation.isNotEmpty() && (!backupPassword.startsWith(confirmation) ||
             confirmation.length >= backupPassword.length) && backupPassword != confirmation
         BackupDialogContent(
-            summary = stringResource(R.string.backup_protect_summary) + "\n" +
-                stringResource(R.string.backup_keep_secure_summary),
+            summary = stringResource(R.string.backup_protect_summary),
             fields = {
                 GlassTextField(value = backupPassword, onValueChange = { backupPassword = it.take(128) },
                     label = stringResource(R.string.backup_password), singleLine = true,
