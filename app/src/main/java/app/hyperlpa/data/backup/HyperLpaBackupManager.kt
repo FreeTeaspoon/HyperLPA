@@ -167,10 +167,11 @@ class HyperLpaBackupManager(
 
             val retainedUris = restoredMetadata.values.mapNotNull(ProfileMetadata::iconUri).toSet() +
                 restoredProviderIcons.values
+            val canonicalIconsDirPath = iconsDir.canonicalFile.toPath()
             (previousMetadata.metadata.values.mapNotNull { metadata -> metadata.iconUri } +
                 previousMetadata.providerIcons.values)
                 .filterNot(retainedUris::contains)
-                .forEach { uri -> deleteStoredIcon(uri, iconsDir) }
+                .forEach { uri -> deleteStoredIcon(uri, canonicalIconsDirPath) }
 
             RestoredHyperLpaBackup(
                 settings = restoredSettings,
@@ -301,11 +302,11 @@ class HyperLpaBackupManager(
     }
 
     private fun deletePlannedRestoreFiles(paths: Collection<String>) {
-        val iconsDir = File(appContext.filesDir, IconsDirectory).canonicalFile
+        val canonicalIconsDirPath = File(appContext.filesDir, IconsDirectory).canonicalFile.toPath()
         paths.forEach { path ->
             runCatching {
                 val candidate = File(path).canonicalFile
-                if (candidate.toPath().startsWith(iconsDir.toPath())) candidate.delete()
+                if (candidate.toPath().startsWith(canonicalIconsDirPath)) candidate.delete()
             }
         }
     }
@@ -326,9 +327,9 @@ class HyperLpaBackupManager(
         require(encoded.length <= MaxEncodedIconCharacters) { "A backed-up icon is too large" }
         val bytes = Base64.getDecoder().decode(encoded)
         require(bytes.size <= MaxIconBytes) { "A backed-up icon is too large" }
+        validateRestoredIconBytes(bytes)
         try {
             destination.outputStream().use { output -> output.write(bytes) }
-            validateRestoredIcon(destination)
         } catch (error: Throwable) {
             destination.delete()
             throw error
@@ -339,11 +340,11 @@ class HyperLpaBackupManager(
     /**
      * Backup authentication proves who created the bytes, not that an imported image is safe to
      * decode on this device. Apply the same bounded two-pass decode used for newly selected icons
-     * before making a restored file visible to the rest of the app.
+     * in memory before writing a restored file to disk.
      */
-    private fun validateRestoredIcon(file: File) {
+    private fun validateRestoredIconBytes(bytes: ByteArray) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val width = bounds.outWidth
         val height = bounds.outHeight
         require(width in 1..MaxIconDimension) { "A backed-up icon has invalid dimensions" }
@@ -354,25 +355,27 @@ class HyperLpaBackupManager(
         while (width / sampleSize > MaxDecodedIconDimension || height / sampleSize > MaxDecodedIconDimension) {
             sampleSize *= 2
         }
-        val decoded = BitmapFactory.decodeFile(
-            file.path,
+        val decoded = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sampleSize },
         ) ?: error("A backed-up icon could not be decoded")
         decoded.recycle()
     }
 
-    private fun deleteStoredIcon(uri: String, iconsDir: File) {
+    private fun deleteStoredIcon(uri: String, canonicalIconsDirPath: java.nio.file.Path) {
         runCatching {
             val file = uri.toUri().path?.let(::File) ?: return
             val candidate = file.canonicalFile
-            if (candidate.isFile && candidate.toPath().startsWith(iconsDir.canonicalFile.toPath())) {
+            if (candidate.isFile && candidate.toPath().startsWith(canonicalIconsDirPath)) {
                 candidate.delete()
             }
         }
     }
 
     private fun InputStream.readLimited(maxBytes: Int, tooLargeMessage: String): ByteArray {
-        val output = ByteArrayOutputStream()
+        val output = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
         val buffer = ByteArray(8 * 1024)
         var total = 0
         while (true) {
@@ -519,12 +522,17 @@ internal fun encodeBackupForExport(backup: HyperLpaBackup, passphrase: CharArray
         encryptBackup(backup, passphrase)
     }
 
-internal fun decodeBackupForImport(rawBackup: String, passphrase: CharArray?): HyperLpaBackup =
-    if (isEncryptedBackup(rawBackup)) {
-        decryptBackup(rawBackup, requireNotNull(passphrase) { "This backup requires a password" })
+internal fun decodeBackupForImport(rawBackup: String, passphrase: CharArray?): HyperLpaBackup {
+    val envelope = parseEncryptedBackupEnvelope(rawBackup)
+    return if (envelope != null) {
+        decryptBackupEnvelope(
+            envelope,
+            requireNotNull(passphrase) { "This backup requires a password" },
+        )
     } else {
         decodeBackup(rawBackup)
     }
+}
 
 internal fun encryptBackup(
     backup: HyperLpaBackup,
@@ -562,6 +570,10 @@ internal fun encryptBackup(
 internal fun decryptBackup(rawBackup: String, passphrase: CharArray): HyperLpaBackup {
     require(rawBackup.length <= MaxEncryptedBackupCharacters) { "The backup is too large" }
     val envelope = BackupJson.decodeFromString<EncryptedBackupEnvelope>(rawBackup)
+    return decryptBackupEnvelope(envelope, passphrase)
+}
+
+private fun decryptBackupEnvelope(envelope: EncryptedBackupEnvelope, passphrase: CharArray): HyperLpaBackup {
     require(envelope.format == EncryptedBackupFormat) { "This is not an encrypted HyperLPA backup" }
     require(envelope.version == CurrentEnvelopeVersion) { "Unsupported encrypted backup version" }
     require(envelope.kdf == BackupKdf) { "Unsupported backup key derivation" }
@@ -596,9 +608,16 @@ internal fun decryptBackup(rawBackup: String, passphrase: CharArray): HyperLpaBa
     }
 }
 
-internal fun isEncryptedBackup(rawBackup: String): Boolean = runCatching {
-    BackupJson.decodeFromString<EncryptedBackupEnvelope>(rawBackup).format == EncryptedBackupFormat
-}.getOrDefault(false)
+private fun parseEncryptedBackupEnvelope(rawBackup: String): EncryptedBackupEnvelope? {
+    if (rawBackup.length > MaxEncryptedBackupCharacters || EncryptedBackupFormat !in rawBackup) return null
+    return runCatching {
+        BackupJson.decodeFromString<EncryptedBackupEnvelope>(rawBackup)
+            .takeIf { it.format == EncryptedBackupFormat }
+    }.getOrNull()
+}
+
+internal fun isEncryptedBackup(rawBackup: String): Boolean =
+    parseEncryptedBackupEnvelope(rawBackup) != null
 
 private fun deriveBackupKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
     val spec = PBEKeySpec(passphrase, salt, iterations, BackupKeyBits)

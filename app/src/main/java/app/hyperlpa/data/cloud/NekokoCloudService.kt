@@ -5,7 +5,6 @@ import app.hyperlpa.BuildConfig
 import app.hyperlpa.domain.model.ProfileInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -14,12 +13,13 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.HttpsURLConnection
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlin.coroutines.resume
 
 class NekokoCloudService(context: Context) {
@@ -84,6 +84,12 @@ internal class OperatorIconResolver(
             eldest: MutableMap.MutableEntry<String, OperatorCatalog?>,
         ): Boolean = size > MaxMemoryCatalogs
     }
+    private val failedCatalogLoads = ConcurrentHashMap<String, Long>()
+    private val missingIconAssets = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Boolean>,
+        ): Boolean = size > MaxNegativeIconEntries
+    }
     // Fixed lock stripes bound synchronization memory even when a reader keeps
     // presenting new, attacker-controlled profile metadata across refreshes.
     private val catalogLocks = Array(CacheLockStripes) { Mutex() }
@@ -94,59 +100,67 @@ internal class OperatorIconResolver(
     )
     private val cacheMutationMutex = Mutex()
     private val cacheGeneration = AtomicLong()
+    private var trackedDiskFiles = -1
+    private var trackedDiskBytes = -1L
 
     suspend fun resolve(profile: ProfileInfo): ByteArray? = withContext(Dispatchers.IO) {
         val generation = cacheGeneration.get()
         val mcc = profile.mcc?.takeIf(::isNumericCode) ?: return@withContext null
         val mnc = profile.mnc?.takeIf(::isNumericCode) ?: return@withContext null
-        val cacheKey = sha256(
-            listOf(
-                mcc,
-                mnc,
-                profile.gid1.orEmpty(),
-                profile.gid2.orEmpty(),
-                profile.name,
-                profile.providerName,
-            ).joinToString("|"),
-        )
-        memoryIcons[cacheKey]?.takeIf { generation == cacheGeneration.get() }
-            ?.let { return@withContext it }
+        val reference = loadCatalog(mcc, generation)?.resolve(
+            mnc = mnc,
+            gid1 = profile.gid1,
+            gid2 = profile.gid2,
+            profileName = profile.name,
+            providerName = profile.providerName,
+        ) ?: return@withContext null
+        if (generation != cacheGeneration.get()) return@withContext null
 
-        iconLocks.forKey(cacheKey).withLock {
+        val assetKey = sha256("${reference.scope}/${reference.name}")
+        memoryIcons[assetKey]?.takeIf { generation == cacheGeneration.get() }
+            ?.let { return@withContext it }
+        synchronized(missingIconAssets) {
+            if (missingIconAssets.containsKey(assetKey)) return@withContext null
+        }
+
+        iconLocks.forKey(assetKey).withLock {
             if (generation != cacheGeneration.get()) return@withLock null
-            memoryIcons[cacheKey]?.let { return@withLock it }
-            val iconFile = File(File(cacheDirectory, "images"), "$cacheKey.png")
+            memoryIcons[assetKey]?.let { return@withLock it }
+            synchronized(missingIconAssets) {
+                if (missingIconAssets.containsKey(assetKey)) return@withLock null
+            }
+            val iconFile = File(File(cacheDirectory, "images"), "$assetKey.png")
             readCached(iconFile)?.let { bytes ->
                 val accepted = cacheMutationMutex.withLock {
                     if (generation != cacheGeneration.get()) {
                         false
                     } else {
-                        memoryIcons.put(cacheKey, bytes)
+                        memoryIcons.put(assetKey, bytes)
                         true
                     }
                 }
                 return@withLock bytes.takeIf { accepted }
             }
 
-            val reference = loadCatalog(mcc, generation)?.resolve(
-                mnc = mnc,
-                gid1 = profile.gid1,
-                gid2 = profile.gid2,
-                profileName = profile.name,
-                providerName = profile.providerName,
-            ) ?: return@withLock null
-            if (generation != cacheGeneration.get()) return@withLock null
             val scope = encodePathSegment(reference.scope)
             val name = encodePathSegment(reference.name)
-            val bytes = httpGet("$IconBaseUrl/$scope/$name.png", MaxIconBytes)
-                ?: return@withLock null
+            val fetchResult = httpFetch("$IconBaseUrl/$scope/$name.png", MaxIconBytes)
+            val bytes = when (fetchResult) {
+                is HttpFetchResult.Success -> fetchResult.bytes
+                HttpFetchResult.NotFound -> {
+                    if (generation == cacheGeneration.get()) {
+                        synchronized(missingIconAssets) { missingIconAssets[assetKey] = true }
+                    }
+                    return@withLock null
+                }
+                HttpFetchResult.Failure -> return@withLock null
+            }
             val accepted = cacheMutationMutex.withLock {
                 if (generation != cacheGeneration.get()) {
                     false
                 } else {
-                    writeCached(iconFile, bytes)
-                    pruneCacheDirectory(cacheDirectory, MaxDiskCacheBytes, MaxDiskCacheFiles)
-                    memoryIcons.put(cacheKey, bytes)
+                    writeCachedAndPrune(iconFile, bytes)
+                    memoryIcons.put(assetKey, bytes)
                     true
                 }
             }
@@ -158,7 +172,11 @@ internal class OperatorIconResolver(
         cacheGeneration.incrementAndGet()
         cacheMutationMutex.withLock {
             memoryIcons.clear()
+            failedCatalogLoads.clear()
             synchronized(catalogCache) { catalogCache.clear() }
+            synchronized(missingIconAssets) { missingIconAssets.clear() }
+            trackedDiskFiles = 0
+            trackedDiskBytes = 0L
             cacheDirectory.deleteRecursively()
         }
     }
@@ -172,37 +190,63 @@ internal class OperatorIconResolver(
                 if (catalogCache.containsKey(mcc)) return@withLock catalogCache[mcc]
             }
 
+            val now = System.currentTimeMillis()
             val cacheFile = File(File(cacheDirectory, "catalog"), "$mcc.toml")
             val freshCache = cacheFile
-                .takeIf { it.isFile && System.currentTimeMillis() - it.lastModified() < CatalogMaxAgeMillis }
+                .takeIf { it.isFile && now - it.lastModified() < CatalogMaxAgeMillis }
                 ?.let { file -> readUtf8FileBounded(file, MaxCatalogBytes) }
             var definitiveMissing = false
             var fetchedSource: String? = null
             val source = if (freshCache != null) {
                 freshCache
+            } else if (now - (failedCatalogLoads[mcc] ?: 0L) < CatalogFailureCooldownMillis) {
+                readUtf8FileBounded(cacheFile, MaxCatalogBytes)
             } else {
                 when (val result = httpFetch("$CatalogBaseUrl/$mcc.toml", MaxCatalogBytes)) {
-                    is HttpFetchResult.Success -> result.bytes.decodeToString()
-                        .also { fetchedSource = it }
+                    is HttpFetchResult.Success -> {
+                        failedCatalogLoads.remove(mcc)
+                        result.bytes.decodeToString().also { fetchedSource = it }
+                    }
                     HttpFetchResult.NotFound -> {
+                        failedCatalogLoads.remove(mcc)
                         definitiveMissing = true
                         null
                     }
-                    HttpFetchResult.Failure ->
+                    HttpFetchResult.Failure -> {
+                        failedCatalogLoads[mcc] = System.currentTimeMillis()
                         readUtf8FileBounded(cacheFile, MaxCatalogBytes)
+                    }
                 }
             }
             val catalog = source?.let(OperatorCatalog::parse)
             cacheMutationMutex.withLock {
                 if (generation == cacheGeneration.get() && (catalog != null || definitiveMissing)) {
                     fetchedSource?.let {
-                        writeCached(cacheFile, it.encodeToByteArray())
-                        pruneCacheDirectory(cacheDirectory, MaxDiskCacheBytes, MaxDiskCacheFiles)
+                        writeCachedAndPrune(cacheFile, it.encodeToByteArray())
                     }
                     synchronized(catalogCache) { catalogCache[mcc] = catalog }
                 }
             }
             catalog
+        }
+    }
+
+    private fun writeCachedAndPrune(file: File, bytes: ByteArray) {
+        val existed = file.isFile
+        val previousLength = if (existed) file.length().coerceAtLeast(0L) else 0L
+        writeCached(file, bytes)
+        if (trackedDiskFiles < 0 || trackedDiskBytes < 0L) {
+            val stats = pruneCacheDirectoryWithStats(cacheDirectory, MaxDiskCacheBytes, MaxDiskCacheFiles)
+            trackedDiskFiles = stats.files
+            trackedDiskBytes = stats.bytes
+            return
+        }
+        if (!existed) trackedDiskFiles += 1
+        trackedDiskBytes = (trackedDiskBytes - previousLength + bytes.size).coerceAtLeast(0L)
+        if (trackedDiskFiles > MaxDiskCacheFiles || trackedDiskBytes > MaxDiskCacheBytes) {
+            val stats = pruneCacheDirectoryWithStats(cacheDirectory, MaxDiskCacheBytes, MaxDiskCacheFiles)
+            trackedDiskFiles = stats.files
+            trackedDiskBytes = stats.bytes
         }
     }
 
@@ -234,6 +278,8 @@ internal class OperatorIconResolver(
         const val MaxDiskCacheBytes = 64L * 1024 * 1024
         const val MaxDiskCacheFiles = 256
         const val CatalogMaxAgeMillis = 7L * 24 * 60 * 60 * 1000
+        const val CatalogFailureCooldownMillis = 60_000L
+        const val MaxNegativeIconEntries = 128
     }
 }
 
@@ -291,6 +337,15 @@ internal data class OperatorIconReference(
 internal data class OperatorCatalog(
     val operators: List<OperatorEntry>,
 ) {
+    private val operatorsByMnc: Map<String, List<OperatorEntry>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val grouped = linkedMapOf<String, MutableList<OperatorEntry>>()
+        operators.forEach { entry ->
+            val key = entry.mnc ?: return@forEach
+            grouped.getOrPut(key) { mutableListOf() }.add(entry)
+        }
+        grouped
+    }
+
     fun resolve(
         mnc: String,
         gid1: String?,
@@ -306,19 +361,33 @@ internal data class OperatorCatalog(
                 if (trimmed.length < 3) add(trimmed.padStart(3, '0'))
             }
         }
-        return operators
-            .mapNotNull { entry ->
-                val score = entry.score(candidates, gid1, gid2, profileName, providerName)
-                if (score < 0) null else entry to score
+        val normalizedGid1 = gid1.normalized()
+        val normalizedGid2 = gid2.normalized()
+        val normalizedProfileName = profileName.normalized()
+        val normalizedProviderName = providerName.normalized()
+        var bestEntry: OperatorEntry? = null
+        var bestScore = -1
+        for (candidate in candidates) {
+            val matching = operatorsByMnc[candidate] ?: continue
+            for (entry in matching) {
+                val score = entry.scoreNormalized(
+                    normalizedGid1 = normalizedGid1,
+                    normalizedGid2 = normalizedGid2,
+                    normalizedProfileName = normalizedProfileName,
+                    normalizedProviderName = normalizedProviderName,
+                )
+                if (score > bestScore) {
+                    bestScore = score
+                    bestEntry = entry
+                }
             }
-            .maxByOrNull(Pair<OperatorEntry, Int>::second)
-            ?.first
-            ?.resolveReference(
-                gid1 = gid1,
-                gid2 = gid2,
-                profileName = profileName,
-                providerName = providerName,
-            )
+        }
+        return bestEntry?.resolveReferenceNormalized(
+            normalizedGid1 = normalizedGid1,
+            normalizedGid2 = normalizedGid2,
+            normalizedProfileName = normalizedProfileName,
+            normalizedProviderName = normalizedProviderName,
+        )
     }
 
     companion object {
@@ -393,50 +462,62 @@ internal data class OperatorEntry(
     val iconScope: String?,
     val gids: List<OperatorGid>,
 ) {
-    fun score(
-        mncCandidates: Set<String>,
-        gid1: String?,
-        gid2: String?,
-        profileName: String?,
-        providerName: String?,
+    private val hasArtwork: Boolean = (!icon.isNullOrBlank() && !iconScope.isNullOrBlank()) ||
+        gids.any { !it.icon.isNullOrBlank() && !it.iconScope.isNullOrBlank() }
+    private val normalizedOperatorName: String? = operatorName.normalized()
+    private val normalizedBrand: String? = brand.normalized()
+
+    fun scoreNormalized(
+        normalizedGid1: String?,
+        normalizedGid2: String?,
+        normalizedProfileName: String?,
+        normalizedProviderName: String?,
     ): Int {
-        val hasArtwork = (!icon.isNullOrBlank() && !iconScope.isNullOrBlank()) ||
-            gids.any { !it.icon.isNullOrBlank() && !it.iconScope.isNullOrBlank() }
-        if (!hasArtwork || mnc !in mncCandidates) return -1
+        if (!hasArtwork) return -1
         var score = 100
-        if (namesMatch(profileName, operatorName) ||
-            namesMatch(profileName, brand) ||
-            namesMatch(providerName, operatorName) ||
-            namesMatch(providerName, brand) ||
-            gids.any { it.matchesName(profileName, providerName) }
+        if (normalizedNamesMatch(normalizedProfileName, normalizedOperatorName) ||
+            normalizedNamesMatch(normalizedProfileName, normalizedBrand) ||
+            normalizedNamesMatch(normalizedProviderName, normalizedOperatorName) ||
+            normalizedNamesMatch(normalizedProviderName, normalizedBrand) ||
+            gids.any { it.matchesNormalizedName(normalizedProfileName, normalizedProviderName) }
         ) {
             score += 20
         }
 
-        val normalizedGid1 = gid1.normalized()
-        val normalizedGid2 = gid2.normalized()
-        score += gids.maxOfOrNull {
-            it.matchScore(normalizedGid1, normalizedGid2, profileName, providerName)
-        }?.coerceAtLeast(0) ?: 0
-        return score
+        var maxGidScore = 0
+        for (gid in gids) {
+            val gidScore = gid.matchScoreNormalized(
+                normalizedGid1,
+                normalizedGid2,
+                normalizedProfileName,
+                normalizedProviderName,
+            )
+            if (gidScore > maxGidScore) maxGidScore = gidScore
+        }
+        return score + maxGidScore
     }
 
-    fun resolveReference(
-        gid1: String?,
-        gid2: String?,
-        profileName: String?,
-        providerName: String?,
+    fun resolveReferenceNormalized(
+        normalizedGid1: String?,
+        normalizedGid2: String?,
+        normalizedProfileName: String?,
+        normalizedProviderName: String?,
     ): OperatorIconReference? {
-        val normalizedGid1 = gid1.normalized()
-        val normalizedGid2 = gid2.normalized()
-        val override = gids
-            .filter { !it.icon.isNullOrBlank() || !it.iconScope.isNullOrBlank() }
-            .map { gid ->
-                gid to gid.matchScore(normalizedGid1, normalizedGid2, profileName, providerName)
+        var override: OperatorGid? = null
+        var bestOverrideScore = 0
+        for (gid in gids) {
+            if (gid.icon.isNullOrBlank() && gid.iconScope.isNullOrBlank()) continue
+            val gidScore = gid.matchScoreNormalized(
+                normalizedGid1,
+                normalizedGid2,
+                normalizedProfileName,
+                normalizedProviderName,
+            )
+            if (gidScore > bestOverrideScore) {
+                bestOverrideScore = gidScore
+                override = gid
             }
-            .filter { (_, score) -> score > 0 }
-            .maxByOrNull { (_, score) -> score }
-            ?.first
+        }
         val selectedIcon = override?.icon ?: icon
         val selectedScope = override?.iconScope ?: iconScope
         if (selectedIcon.isNullOrBlank() || selectedScope.isNullOrBlank()) return null
@@ -452,28 +533,31 @@ internal data class OperatorGid(
     val icon: String?,
     val iconScope: String?,
 ) {
-    fun matchScore(
+    private val expectedGid1: String? = gid1.normalized()
+    private val expectedGid2: String? = gid2.normalized()
+    private val hasExpectedGid: Boolean = expectedGid1 != null || expectedGid2 != null
+    private val normalizedProfileNames: List<String> = profileNames.mapNotNull(String::normalized)
+    private val normalizedProviderNames: List<String> = providerNames.mapNotNull(String::normalized)
+
+    fun matchScoreNormalized(
         requestedGid1: String?,
         requestedGid2: String?,
-        profileName: String?,
-        providerName: String?,
+        normalizedProfileName: String?,
+        normalizedProviderName: String?,
     ): Int {
-        val expectedGid1 = gid1.normalized()
-        val expectedGid2 = gid2.normalized()
-        val hasExpectedGid = expectedGid1 != null || expectedGid2 != null
         val gidsMatch = hasExpectedGid &&
             ((expectedGid1 == null || expectedGid1 == requestedGid1) &&
                 (expectedGid2 == null || expectedGid2 == requestedGid2))
         return when {
             gidsMatch -> 30
-            matchesName(profileName, providerName) -> 20
+            matchesNormalizedName(normalizedProfileName, normalizedProviderName) -> 20
             else -> 0
         }
     }
 
-    fun matchesName(profileName: String?, providerName: String?): Boolean =
-        profileNames.any { namesMatch(profileName, it) } ||
-            providerNames.any { namesMatch(providerName, it) }
+    fun matchesNormalizedName(normalizedProfileName: String?, normalizedProviderName: String?): Boolean =
+        normalizedProfileNames.any { normalizedNamesMatch(normalizedProfileName, it) } ||
+            normalizedProviderNames.any { normalizedNamesMatch(normalizedProviderName, it) }
 }
 
 private class MutableOperatorEntry {
@@ -508,9 +592,8 @@ private class MutableOperatorGid {
 private fun String?.normalized(): String? =
     this?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
 
-private fun namesMatch(candidate: String?, expected: String?): Boolean {
-    val left = candidate.normalized() ?: return false
-    val right = expected.normalized() ?: return false
+private fun normalizedNamesMatch(left: String?, right: String?): Boolean {
+    if (left == null || right == null) return false
     return left == right || left.contains(right) || right.contains(left)
 }
 
@@ -585,10 +668,18 @@ private fun stripTomlComment(line: String): String {
 private fun isNumericCode(value: String): Boolean =
     value.isNotEmpty() && value.all(Char::isDigit)
 
-private fun sha256(value: String): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest(value.encodeToByteArray())
-        .joinToString("") { byte -> "%02x".format(byte) }
+private val LowerHexChars = "0123456789abcdef".toCharArray()
+
+private fun sha256(value: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(value.encodeToByteArray())
+    val chars = CharArray(digest.size * 2)
+    for (index in digest.indices) {
+        val byte = digest[index].toInt() and 0xFF
+        chars[index * 2] = LowerHexChars[byte ushr 4]
+        chars[index * 2 + 1] = LowerHexChars[byte and 0x0F]
+    }
+    return String(chars)
+}
 
 private fun encodePathSegment(value: String): String =
     java.net.URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
@@ -618,23 +709,33 @@ internal fun readFileBounded(file: File, maxBytes: Int): ByteArray? {
     }.getOrNull()
 }
 
+private data class DiskCacheStats(val files: Int, val bytes: Long)
+private data class CachedDiskFile(val file: File, val lastModified: Long, val length: Long)
+
 /** Keeps this best-effort cache bounded by deleting the least-recently-written files first. */
 internal fun pruneCacheDirectory(root: File, maxBytes: Long, maxFiles: Int) {
-    if (maxBytes <= 0L || maxFiles <= 0 || !root.isDirectory) return
+    pruneCacheDirectoryWithStats(root, maxBytes, maxFiles)
+}
+
+private fun pruneCacheDirectoryWithStats(root: File, maxBytes: Long, maxFiles: Int): DiskCacheStats {
+    if (maxBytes <= 0L || maxFiles <= 0 || !root.isDirectory) return DiskCacheStats(0, 0L)
     val files = root.walkTopDown()
         .filter(File::isFile)
+        .map { file -> CachedDiskFile(file, file.lastModified(), file.length().coerceAtLeast(0L)) }
         .toList()
-        .sortedBy(File::lastModified)
-    var retainedBytes = files.sumOf { file -> file.length().coerceAtLeast(0L) }
+    var retainedBytes = files.sumOf(CachedDiskFile::length)
     var retainedFiles = files.size
-    for (file in files) {
+    if (retainedBytes <= maxBytes && retainedFiles <= maxFiles) {
+        return DiskCacheStats(retainedFiles, retainedBytes)
+    }
+    for (entry in files.sortedBy(CachedDiskFile::lastModified)) {
         if (retainedBytes <= maxBytes && retainedFiles <= maxFiles) break
-        val length = file.length().coerceAtLeast(0L)
-        if (file.delete()) {
-            retainedBytes = (retainedBytes - length).coerceAtLeast(0L)
+        if (entry.file.delete()) {
+            retainedBytes = (retainedBytes - entry.length).coerceAtLeast(0L)
             retainedFiles--
         }
     }
+    return DiskCacheStats(retainedFiles, retainedBytes)
 }
 
 private sealed interface HttpFetchResult {
@@ -643,42 +744,49 @@ private sealed interface HttpFetchResult {
     data object Failure : HttpFetchResult
 }
 
+private val SharedCloudHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        // These endpoints are fixed app resources. Reject redirects so
+        // HTTPS cannot be downgraded or silently moved to another host.
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+}
+
 internal suspend fun httpGet(url: String, maxBytes: Int): ByteArray? =
     (httpFetch(url, maxBytes) as? HttpFetchResult.Success)?.bytes
 
 private suspend fun httpFetch(url: String, maxBytes: Int): HttpFetchResult = coroutineScope {
     require(maxBytes > 0) { "The download size limit must be positive" }
-    suspendCancellableCoroutine { continuation ->
-        val activeConnection = AtomicReference<HttpURLConnection?>()
+    if (!url.startsWith("https://", ignoreCase = true)) return@coroutineScope HttpFetchResult.Failure
+    suspendCancellableCoroutine<HttpFetchResult> { continuation ->
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "*/*")
+            .header("User-Agent", "HyperLPA/${BuildConfig.VERSION_NAME} (Android)")
+            .build()
+        val call = SharedCloudHttpClient.newCall(request)
         val worker = launch(Dispatchers.IO) {
-            val connection = runCatching {
-                (URL(url).openConnection() as? HttpsURLConnection)?.apply {
-                    connectTimeout = 8_000
-                    readTimeout = 12_000
-                    // These endpoints are fixed app resources. Reject redirects so
-                    // HTTPS cannot be downgraded or silently moved to another host.
-                    instanceFollowRedirects = false
-                    setRequestProperty("Accept", "*/*")
-                    setRequestProperty("User-Agent", "HyperLPA/${BuildConfig.VERSION_NAME} (Android)")
-                }
-            }.getOrNull()
-            activeConnection.set(connection)
-            if (!isActive) {
-                activeConnection.getAndSet(null)?.disconnect()
-                return@launch
-            }
-            val result = if (connection == null) {
-                HttpFetchResult.Failure
-            } else {
-                try {
-                    when (connection.responseCode) {
+            val result = try {
+                call.execute().use { response ->
+                    when (response.code) {
                         HttpURLConnection.HTTP_NOT_FOUND -> HttpFetchResult.NotFound
                         HttpURLConnection.HTTP_OK -> {
-                            if (connection.contentLengthLong > maxBytes) {
+                            val body = response.body
+                            val declaredLength = body?.contentLength() ?: -1L
+                            if (body == null || declaredLength > maxBytes) {
                                 HttpFetchResult.Failure
                             } else {
-                                connection.inputStream.use { input ->
-                                    val output = ByteArrayOutputStream()
+                                val initialCapacity = if (declaredLength in 1..maxBytes) {
+                                    declaredLength.toInt()
+                                } else {
+                                    8 * 1024
+                                }
+                                body.byteStream().use { input ->
+                                    val output = ByteArrayOutputStream(initialCapacity)
                                     val buffer = ByteArray(8 * 1024)
                                     var total = 0
                                     var exceededLimit = false
@@ -702,17 +810,14 @@ private suspend fun httpFetch(url: String, maxBytes: Int): HttpFetchResult = cor
                         }
                         else -> HttpFetchResult.Failure
                     }
-                } catch (_: Exception) {
-                    HttpFetchResult.Failure
-                } finally {
-                    activeConnection.compareAndSet(connection, null)
-                    connection.disconnect()
                 }
+            } catch (_: Exception) {
+                HttpFetchResult.Failure
             }
             if (continuation.isActive) continuation.resume(result)
         }
         continuation.invokeOnCancellation {
-            activeConnection.getAndSet(null)?.disconnect()
+            call.cancel()
             worker.cancel()
         }
     }

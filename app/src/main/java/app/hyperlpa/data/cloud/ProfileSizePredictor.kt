@@ -5,30 +5,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import java.io.File
 
 internal class ProfileSizePredictor(
     private val cacheFile: File,
 ) {
     private val loadMutex = Mutex()
-    private var catalog: ProfileSizeCatalog? = null
+    @Volatile private var catalog: ProfileSizeCatalog? = null
+    @Volatile private var lastFailedFetchMillis: Long = 0L
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         loadMutex.withLock {
             catalog = null
+            lastFailedFetchMillis = 0L
             runCatching { cacheFile.delete() }
         }
     }
 
-    suspend fun predict(profile: ProfileInfo, eid: String?): Long? = withContext(Dispatchers.IO) {
-        loadCatalog()?.predict(
+    suspend fun predict(profile: ProfileInfo, eid: String?): Long? {
+        val loaded = catalog ?: withContext(Dispatchers.IO) { loadCatalog() }
+        return loaded?.predict(
             eid = eid,
             smdpAddress = profile.smdpAddress,
             plmn = profile.mcc?.let { mcc -> profile.mnc?.let { mnc -> mcc + mnc } },
@@ -40,13 +39,24 @@ internal class ProfileSizePredictor(
         catalog?.let { return it }
         return loadMutex.withLock {
             catalog?.let { return@withLock it }
+            val now = System.currentTimeMillis()
             val freshCache = cacheFile
-                .takeIf { it.isFile && System.currentTimeMillis() - it.lastModified() < DatasetMaxAgeMillis }
+                .takeIf { it.isFile && now - it.lastModified() < DatasetMaxAgeMillis }
                 ?.let { file -> readUtf8FileBounded(file, MaxDatasetBytes) }
-            val source = freshCache
-                ?: httpGet(DatasetUrl, MaxDatasetBytes)?.decodeToString()
-                    ?.also(::writeCache)
-                ?: readUtf8FileBounded(cacheFile, MaxDatasetBytes)
+            val source = if (freshCache != null) {
+                freshCache
+            } else if (now - lastFailedFetchMillis < FailedFetchCooldownMillis) {
+                readUtf8FileBounded(cacheFile, MaxDatasetBytes)
+            } else {
+                val downloaded = httpGet(DatasetUrl, MaxDatasetBytes)?.decodeToString()
+                if (downloaded != null) {
+                    writeCache(downloaded)
+                    downloaded
+                } else {
+                    lastFailedFetchMillis = System.currentTimeMillis()
+                    readUtf8FileBounded(cacheFile, MaxDatasetBytes)
+                }
+            }
             source?.let(ProfileSizeCatalog::parse)?.also { catalog = it }
         }
     }
@@ -70,13 +80,36 @@ internal class ProfileSizePredictor(
             "https://raw.githubusercontent.com/iebb/NekokoLPA2/7d5a426d8d836caf5e7d98d9428e58c036f03a6d/data/reference_sizes_simple.json"
         const val MaxDatasetBytes = 2 * 1024 * 1024
         const val DatasetMaxAgeMillis = 7L * 24 * 60 * 60 * 1000
+        const val FailedFetchCooldownMillis = 60_000L
     }
 }
+
+@Serializable
+private data class ProfileSizeDatasetDto(
+    @SerialName("reference_eum")
+    val referenceEum: String? = null,
+    val results: List<ProfileSizeItemDto> = emptyList(),
+)
+
+@Serializable
+private data class ProfileSizeItemDto(
+    val rsp: String? = null,
+    val plmn: String? = null,
+    val serviceProviderName: String? = null,
+    @SerialName("reference_size")
+    val referenceSize: Long? = null,
+    @SerialName("eum_sizes")
+    val eumSizes: Map<String, Long> = emptyMap(),
+)
 
 internal data class ProfileSizeCatalog(
     val referenceEum: String?,
     val entries: List<ProfileSizeEntry>,
 ) {
+    private val entriesByRsp: Map<String, List<ProfileSizeEntry>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        entries.groupBy { it.rsp }
+    }
+
     fun predict(
         eid: String?,
         smdpAddress: String?,
@@ -84,18 +117,20 @@ internal data class ProfileSizeCatalog(
         providerName: String?,
     ): Long? {
         val normalizedSmdp = smdpAddress.normalizedValue()
+        val normalizedProvider = providerName.normalizedValue()
+        val candidates = if (normalizedSmdp != null) {
+            entriesByRsp[normalizedSmdp].orEmpty()
+        } else {
+            entries
+        }
         var bestMatch: ProfileSizeEntry? = null
         var bestScore = 0
 
-        entries.forEach { entry ->
-            var score = 0
-            if (normalizedSmdp != null) {
-                if (!entry.rsp.equals(normalizedSmdp, ignoreCase = true)) return@forEach
-                score += 1
-            }
+        for (entry in candidates) {
+            var score = if (normalizedSmdp != null) 1 else 0
             if (plmn != null && entry.plmn == plmn) score += 2
-            score += providerMatchScore(providerName, entry.providerName)
-            if (normalizedSmdp == null && score == 0) return@forEach
+            score += providerMatchScore(normalizedProvider, entry.normalizedProviderName)
+            if (normalizedSmdp == null && score == 0) continue
             if (score > bestScore) {
                 bestScore = score
                 bestMatch = entry
@@ -109,34 +144,30 @@ internal data class ProfileSizeCatalog(
     }
 
     companion object {
+        private val datasetJson = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
         fun parse(source: String): ProfileSizeCatalog? = runCatching {
-            val root = Json.parseToJsonElement(source).jsonObject
-            val referenceEum = root["reference_eum"]?.jsonPrimitive?.contentOrNull
-            val entries = root["results"]
-                ?.jsonArray
-                .orEmpty()
-                .mapNotNull { element ->
-                    val item = element.jsonObject
-                    val rsp = item["rsp"]?.jsonPrimitive?.contentOrNull
-                        ?.normalizedValue()
-                        ?: return@mapNotNull null
-                    val referenceSize = item["reference_size"]?.jsonPrimitive?.longOrNull
-                        ?: item["reference_size"]?.jsonPrimitive?.intOrNull?.toLong()
-                        ?: return@mapNotNull null
-                    val eumSizes = item["eum_sizes"]
-                        ?.jsonObject
-                        ?.mapValues { (_, value) -> value.jsonPrimitive.longOrNull ?: 0L }
-                        .orEmpty()
-                        .filterValues { it > 0 }
-                    ProfileSizeEntry(
-                        rsp = rsp,
-                        plmn = item["plmn"]?.jsonPrimitive?.contentOrNull,
-                        providerName = item["serviceProviderName"]?.jsonPrimitive?.contentOrNull,
-                        referenceSize = referenceSize,
-                        eumSizes = eumSizes,
-                    )
+            val document = datasetJson.decodeFromString(ProfileSizeDatasetDto.serializer(), source)
+            val entries = document.results.mapNotNull { item ->
+                val rsp = item.rsp?.normalizedValue() ?: return@mapNotNull null
+                val referenceSize = item.referenceSize ?: return@mapNotNull null
+                val eumSizes = if (item.eumSizes.isEmpty()) {
+                    emptyMap()
+                } else {
+                    item.eumSizes.filterValues { it > 0L }
                 }
-            ProfileSizeCatalog(referenceEum = referenceEum, entries = entries)
+                ProfileSizeEntry(
+                    rsp = rsp,
+                    plmn = item.plmn,
+                    providerName = item.serviceProviderName,
+                    referenceSize = referenceSize,
+                    eumSizes = eumSizes,
+                )
+            }
+            ProfileSizeCatalog(referenceEum = document.referenceEum, entries = entries)
         }.getOrNull()
     }
 }
@@ -147,14 +178,15 @@ internal data class ProfileSizeEntry(
     val providerName: String?,
     val referenceSize: Long,
     val eumSizes: Map<String, Long>,
-)
+) {
+    val normalizedProviderName: String? = providerName.normalizedValue()
+}
 
 private fun String?.normalizedValue(): String? =
     this?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
 
-private fun providerMatchScore(candidate: String?, expected: String?): Int {
-    val candidateValue = candidate.normalizedValue() ?: return 0
-    val expectedValue = expected.normalizedValue() ?: return 0
+private fun providerMatchScore(candidateValue: String?, expectedValue: String?): Int {
+    if (candidateValue == null || expectedValue == null) return 0
     return when {
         candidateValue == expectedValue -> 3
         expectedValue.length >= 4 && candidateValue.contains(expectedValue) -> 1

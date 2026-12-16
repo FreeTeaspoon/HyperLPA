@@ -2,6 +2,7 @@ package app.hyperlpa.lpa.usb
 
 import android.util.Log
 import app.hyperlpa.lpa.ApduInterfaceAtrProvider
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import net.typeblog.lpac_jni.ApduInterface
 
@@ -90,20 +91,34 @@ class UsbApduInterface(
     }
 
     override fun connect() {
+        val alreadyConnected = ccidCtx.isConnected
         ccidCtx.connect()
+        if (alreadyConnected) return
 
         if (ccidCtx.useTpdu) {
             // Send parameter selection
             // Specs: USB-CCID 3.2.1 TPDU level of exchange
             val parsedAtr = ParsedAtr.parse(requireNotNull(atr) { "USB reader returned no ATR" })
-            val ta1 = parsedAtr.ta1 ?: 0x11.toByte()
-            val pts1 = ta1 // TODO: Check that reader supports baud rate proposed by the card
+            val proposedPts1 = ccidCtx.ccidDescription?.selectOptimalPts1(parsedAtr.ta1)
+                ?: parsedAtr.ta1
+                ?: 0x11.toByte()
+            var negotiatedPts1 = proposedPts1
             if (shouldExchangePps(ccidCtx.useTpdu, ccidCtx.hasAutomaticPps)) {
-                val pps = buildPps(pts1)
-                logVerbose("Configuring USB TPDU PPS (${pps.size} bytes)")
-                val ppsResponse = ccidCtx.transceiver.sendXfrBlock(pps).data
-                require(isValidPpsResponse(pps, ppsResponse)) {
-                    "The card rejected or returned an invalid PPS response"
+                val pps = buildPps(proposedPts1)
+                logVerbose("Configuring USB TPDU PPS (${pps.size} bytes, pts1=0x%02X)".format(proposedPts1.toUByte().toInt()))
+                val ppsResponse = runCatching { ccidCtx.transceiver.sendXfrBlock(pps).data }.getOrNull()
+                if (!isValidPpsResponse(pps, ppsResponse)) {
+                    if (proposedPts1 != 0x11.toByte()) {
+                        logVerbose("High-speed PPS was rejected; falling back to default 0x11 rate")
+                        negotiatedPts1 = 0x11.toByte()
+                        val fallbackPps = buildPps(negotiatedPts1)
+                        val fallbackResponse = runCatching { ccidCtx.transceiver.sendXfrBlock(fallbackPps).data }.getOrNull()
+                        if (!isValidPpsResponse(fallbackPps, fallbackResponse)) {
+                            logVerbose("Default PPS was not echoed; continuing with reader defaults")
+                        }
+                    } else {
+                        logVerbose("Default PPS was not echoed; continuing with reader defaults")
+                    }
                 }
             }
 
@@ -111,7 +126,7 @@ class UsbApduInterface(
             // Specs: USB-CCID 6.1.7 PC_to_RDR_SetParameters
 
             val param = byteArrayOf(
-                pts1,
+                negotiatedPts1,
                 (if (parsedAtr.ts == 0x3F.toByte()) 0x02 else 0x00),
                 parsedAtr.tc1 ?: 0,
                 parsedAtr.tc2 ?: 0x0A,
@@ -120,7 +135,12 @@ class UsbApduInterface(
 
             logVerbose("Configuring USB TPDU parameters (${param.size} bytes)")
 
-            ccidCtx.transceiver.sendParamBlock(param)
+            runCatching { ccidCtx.transceiver.sendParamBlock(param) }.onFailure { error ->
+                if (negotiatedPts1 != 0x11.toByte()) {
+                    throw error
+                }
+                logVerbose("Reader rejected SetParameters at default rate: ${error.message}")
+            }
         }
 
         // Send Terminal Capabilities
@@ -266,25 +286,32 @@ class UsbApduInterface(
         } else if (sw1 == 0x61) {
             // 0x61 = X bytes available
             // continue reading by GET RESPONSE
+            val buffer = ByteArrayOutputStream(resp.size + sw2.coerceAtLeast(256))
+            buffer.write(resp, 0, resp.size - 2)
+            var lastSw1 = sw1
+            var lastSw2 = sw2
             var rounds = 0
             do {
                 check(++rounds <= MaxGetResponseRounds) { "GET RESPONSE retry limit reached" }
-                // GET RESPONSE
                 val getResponseCmd = byteArrayOf(
-                    realTx[0], 0xC0.toByte(), 0x00, 0x00, sw2.toByte()
+                    realTx[0], 0xC0.toByte(), 0x00, 0x00, lastSw2.toByte()
                 )
 
                 val tmp = requireNotNull(ccidCtx.transceiver.sendXfrBlock(getResponseCmd).data) {
                     "USB reader returned no continued APDU response"
                 }
                 require(tmp.size >= 2) { "Continued APDU response is truncated" }
+                require(buffer.size() + tmp.size <= MaxApduBytes) { "APDU response exceeds the safety limit" }
 
-                resp = resp.sliceArray(0 until (resp.size - 2)) + tmp
-                require(resp.size <= MaxApduBytes) { "APDU response exceeds the safety limit" }
-
-                sw1 = resp[resp.size - 2].toInt() and 0xFF
-                sw2 = resp[resp.size - 1].toInt() and 0xFF
-            } while (sw1 == 0x61)
+                lastSw1 = tmp[tmp.size - 2].toInt() and 0xFF
+                lastSw2 = tmp[tmp.size - 1].toInt() and 0xFF
+                if (lastSw1 == 0x61) {
+                    buffer.write(tmp, 0, tmp.size - 2)
+                } else {
+                    buffer.write(tmp, 0, tmp.size)
+                }
+            } while (lastSw1 == 0x61)
+            resp = buffer.toByteArray()
         }
 
         return resp

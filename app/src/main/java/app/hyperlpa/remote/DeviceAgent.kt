@@ -3,15 +3,18 @@ package app.hyperlpa.remote
 import android.content.Context
 import app.hyperlpa.R
 import app.hyperlpa.data.LpaRepository
+import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.history.NotificationHistoryStore
 import app.hyperlpa.data.metadata.ProfileIconStorage
 import app.hyperlpa.data.metadata.ProfileMetadataStore
 import app.hyperlpa.data.metadata.providerIconKey
+import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.AppSettingsStore
 import app.hyperlpa.domain.model.LpaOperation
 import app.hyperlpa.domain.model.OperationFailure
 import app.hyperlpa.domain.model.OperationOutcome
 import app.hyperlpa.domain.model.ProfileState
+import app.hyperlpa.domain.model.ReaderKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -52,6 +55,7 @@ internal class DeviceAgent(
     @Volatile private var activeId: String? = null
     @Volatile private var latest: DeviceMessage? = null
     @Volatile private var catalog: Pair<Long, DeviceSnapshot>? = null
+    @Volatile private var lastHostState: LpaRepositoryState? = null
     // Journal records omit snapshots; keep the last few so a status reply can still carry one.
     private val recentResults = object : LinkedHashMap<String, DeviceMessage>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DeviceMessage>) = size > 4
@@ -64,7 +68,7 @@ internal class DeviceAgent(
 
     override fun accept(peer: PairedDevice, message: DeviceMessage, expires: Long) {
         val command = message.command ?: return
-        if (!message.requestId.matches(Regex("[a-f0-9-]{36}"))) return
+        if (!UuidRegex.matches(message.requestId)) return
         if (command.action == DeviceAction.READERS) {
             scope.launch { devices.send(peer, catalog(message.requestId)) }
             return
@@ -143,13 +147,38 @@ internal class DeviceAgent(
         var committedResult: DeviceMessage? = null
         try {
             wakeLock.acquire(30 * 60 * 1000L)
+            val wantArtwork = !peer.groupOwner && peer.managedBy.isEmpty()
+            val cachedLocalState = resolveLocalStorageCommandState(command)
+            if (cachedLocalState != null) {
+                check(System.currentTimeMillis() < expires) { context.getString(R.string.remote_command_expired) }
+                validate(command)
+                executionStarted = true
+                val result = executeLocalStorageCommand(command, cachedLocalState)
+                val completed = DeviceMessage("result", requestId = requestId,
+                    outcome = result, done = true, revision = revision.incrementAndGet())
+                devices.saveRecord(record.copy(result = completed))
+                committedResult = completed
+                val reported = completed.copy(snapshot = runCatching {
+                    snapshot(state = cachedLocalState, includeArtwork = wantArtwork, includeHistory = true)
+                }.getOrNull())
+                synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
+                latest = reported
+                devices.send(peer, reported)
+                return
+            }
             val outcome = local.withDeviceHostingSession {
                 try {
                     check(System.currentTimeMillis() < expires) { context.getString(R.string.remote_command_expired) }
                     validate(command)
-                    repository.updateSettings(settings.settings.first())
-                    repository.discoverReaders(autoConnect = false, includeRemoteReaders = true)
-                    rememberCatalog()
+                    val initialSettings = settings.settings.first()
+                    repository.updateSettings(initialSettings)
+                    val targetKind = readerKindForId(command.readerId)
+                    repository.discoverReaders(
+                        autoConnect = false,
+                        includeRemoteReaders = targetKind == null || targetKind == ReaderKind.REMOTE,
+                        providerKinds = targetKind?.let(::setOf),
+                    )
+                    if (targetKind == null) rememberCatalog()
                     val reader = repository.state.value.readers.firstOrNull { it.id == command.readerId && it.deviceId == null }
                         ?: error(context.getString(R.string.remote_reader_unavailable))
                     val connection = repository.connect(reader.id)
@@ -161,7 +190,12 @@ internal class DeviceAgent(
                     progress = scope.launch {
                         repository.state.collect { state ->
                             // Keep the preview and installation progress tied to this operation.
-                            val snapshot = snapshot(includeArtwork = false)
+                            val snapshot = snapshot(
+                                state = state,
+                                includeArtwork = false,
+                                includeHistory = false,
+                                cachedSettings = initialSettings,
+                            )
                             val update = DeviceMessage("result", requestId = requestId,
                                 snapshot = snapshot, revision = revision.incrementAndGet())
                             latest = update
@@ -182,14 +216,22 @@ internal class DeviceAgent(
                     executionStarted = true
                     val result = execute(command)
                     progress?.cancelAndJoin()
+                    val finalState = repository.state.value
+                    lastHostState = if (result is OperationOutcome.Success && finalState.euiccInfo?.eid != null) {
+                        finalState
+                    } else {
+                        null
+                    }
                     val completed = DeviceMessage("result", requestId = requestId,
                         outcome = result, done = true, revision = revision.incrementAndGet(),
-                        downloadResult = repository.state.value.completedProfileDownload)
+                        downloadResult = finalState.completedProfileDownload)
                     // Commit before reporting success. A repeated command can only retrieve this result.
                     devices.saveRecord(record.copy(result = completed))
                     committedResult = completed
                     // Report now rather than after this phone reopens its own reader.
-                    val reported = completed.copy(snapshot = runCatching { snapshot() }.getOrNull())
+                    val reported = completed.copy(snapshot = runCatching {
+                        snapshot(state = finalState, includeArtwork = wantArtwork, includeHistory = true)
+                    }.getOrNull())
                     synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
                     latest = reported
                     devices.send(peer, reported)
@@ -263,18 +305,119 @@ internal class DeviceAgent(
             download.withConfirmationCode(download.confirmationCode)
             require(download.hasRequiredConfirmationCode && download.imei.orEmpty().length <= 16)
         }
-        if (command.action in setOf(DeviceAction.DELETE, DeviceAction.RESET, DeviceAction.DELETE_NOTIFICATION, DeviceAction.DELETE_HISTORY))
+        if (command.action in ConfirmedActions)
             check(command.confirmed) { context.getString(R.string.remote_confirmation_required) }
         if (command.action == DeviceAction.SETTINGS) check(command.settings != null) { "Settings are required" }
-        if (command.action != DeviceAction.REFRESH) require(command.eid.matches(Regex("[0-9]{32}")))
+        if (command.action != DeviceAction.REFRESH) require(EidRegex.matches(command.eid))
+    }
+
+    private fun resolveLocalStorageCommandState(command: DeviceCommand): LpaRepositoryState? {
+        if (command.action !in LocalStorageActions) return null
+        if (command.readerId.isBlank() || command.eid.isBlank()) return null
+        val localState = local.localState.value
+        val candidate = when {
+            localState.selectedReaderId == command.readerId &&
+                localState.euiccInfo?.eid == command.eid &&
+                !localState.readerSnapshotPendingRefresh -> localState
+            localState.selectedReaderId == command.readerId &&
+                localState.euiccInfo?.eid != null &&
+                localState.euiccInfo?.eid != command.eid -> return null
+            lastHostState?.selectedReaderId == command.readerId &&
+                lastHostState?.euiccInfo?.eid == command.eid -> lastHostState
+            else -> null
+        } ?: return null
+        if (command.action in ProfileScopedLocalActions && candidate.profiles.none { it.iccid == command.iccid }) {
+            return null
+        }
+        return candidate
+    }
+
+    private fun readerKindForId(readerId: String): ReaderKind? = when {
+        readerId.startsWith("nbridge:") -> ReaderKind.NBRIDGE
+        readerId.startsWith("omapi:") -> ReaderKind.OMAPI
+        readerId.startsWith("telephony:") -> ReaderKind.TELEPHONY
+        readerId.startsWith("usb:") -> ReaderKind.USB_CCID
+        readerId.startsWith("ble:") -> ReaderKind.BLE
+        readerId.startsWith("remote:") || readerId.startsWith("remote-unavailable:") -> ReaderKind.REMOTE
+        else -> null
+    }
+
+    private suspend fun executeLocalStorageCommand(command: DeviceCommand, state: LpaRepositoryState): OperationOutcome {
+        val profile = state.profiles.firstOrNull { it.iccid == command.iccid }
+        if (command.action in ProfileScopedLocalActions) {
+            check(profile != null) { context.getString(R.string.remote_profile_missing) }
+        }
+        return when (command.action) {
+            DeviceAction.DELETE_HISTORY -> {
+                val entry = requireNotNull(command.history)
+                check(entry.eid == command.eid && history.history.value.contains(entry))
+                history.delete(entry)
+                OperationOutcome.Success
+            }
+            DeviceAction.TAGS -> {
+                metadata.setTags(command.iccid, command.tags)
+                OperationOutcome.Success
+            }
+            DeviceAction.PIN -> {
+                metadata.setPinned(command.iccid, command.enabled)
+                OperationOutcome.Success
+            }
+            DeviceAction.EUICC_NAME -> {
+                metadata.setEuiccName(command.eid, command.text)
+                OperationOutcome.Success
+            }
+            DeviceAction.REMINDER -> {
+                if (command.number != null) settings.setScheduledReminders(true)
+                metadata.setReminder(command.iccid, command.text.orEmpty(), command.number?.let(Instant::ofEpochMilli), command.number != null)
+                OperationOutcome.Success
+            }
+            DeviceAction.ICON -> {
+                val imageStore = ProfileIconStorage(context)
+                val pending = command.image?.let { image ->
+                    val bytes = RemoteArtwork.normalize(DeviceCrypto.decode(image))
+                    imageStore.createPendingImport("remote-profile").also { it.stagingFile.writeBytes(bytes) }
+                }
+                var committed = false
+                try {
+                    val uri = pending?.let(imageStore::promote)
+                    if (command.applyToProvider) {
+                        val provider = requireNotNull(providerIconKey(profile?.providerName))
+                        metadata.setProviderIconAndClearProfileOverrides(provider, uri,
+                            state.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid })
+                    } else metadata.setIconUri(command.iccid, uri, profile?.providerName)
+                    committed = true
+                } finally { if (!committed && pending != null) imageStore.discard(pending) }
+                metadata.cleanupOrphanedIconFiles()
+                OperationOutcome.Success
+            }
+            DeviceAction.HIDE_PROVIDER_ICON -> {
+                metadata.setProviderIconHidden(command.iccid, command.enabled, profile?.providerName)
+                OperationOutcome.Success
+            }
+            DeviceAction.APPLY_PROVIDER_ICON -> {
+                val provider = requireNotNull(providerIconKey(profile?.providerName))
+                val metadataSnapshot = metadata.snapshot()
+                val uri = metadataSnapshot.metadata[command.iccid]?.iconUri ?: metadataSnapshot.providerIcons[provider]
+                check(uri != null)
+                metadata.setProviderIconAndClearProfileOverrides(provider, uri,
+                    state.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid })
+                OperationOutcome.Success
+            }
+            DeviceAction.SETTINGS -> {
+                settings.applyRemoteSettings(requireNotNull(command.settings))
+                OperationOutcome.Success
+            }
+            else -> error("Unsupported operation")
+        }
     }
 
     private suspend fun execute(command: DeviceCommand): OperationOutcome {
         val state = repository.state.value
+        if (command.action in LocalStorageActions) {
+            return executeLocalStorageCommand(command, state)
+        }
         val profile = state.profiles.firstOrNull { it.iccid == command.iccid }
-        if (command.action in setOf(DeviceAction.SWITCH, DeviceAction.DELETE, DeviceAction.RENAME,
-                DeviceAction.TAGS, DeviceAction.PIN, DeviceAction.REMINDER, DeviceAction.ICON,
-                DeviceAction.HIDE_PROVIDER_ICON, DeviceAction.APPLY_PROVIDER_ICON)) check(profile != null) {
+        if (command.action in ProfileScopedHardwareActions) check(profile != null) {
             context.getString(R.string.remote_profile_missing)
         }
         return when (command.action) {
@@ -290,87 +433,27 @@ internal class DeviceAgent(
                 check(entry.eid == command.eid && history.history.value.contains(entry))
                 repository.resendNotification(entry)
             }
-            DeviceAction.DELETE_HISTORY -> {
-                val entry = requireNotNull(command.history)
-                check(entry.eid == command.eid && history.history.value.contains(entry))
-                history.delete(entry)
-                OperationOutcome.Success
-            }
             DeviceAction.RESET -> repository.resetEuiccMemory()
             DeviceAction.SET_SMDP -> repository.setDefaultSmdpAddress(command.text.orEmpty())
             DeviceAction.DISCOVER -> repository.discoverProfiles(command.text)
-            else -> {
-                when (command.action) {
-                    DeviceAction.TAGS -> metadata.setTags(command.iccid, command.tags)
-                    DeviceAction.PIN -> metadata.setPinned(command.iccid, command.enabled)
-                    DeviceAction.EUICC_NAME -> metadata.setEuiccName(command.eid, command.text)
-                    DeviceAction.REMINDER -> {
-                        if (command.number != null) settings.setScheduledReminders(true)
-                        metadata.setReminder(command.iccid, command.text.orEmpty(), command.number?.let(Instant::ofEpochMilli), command.number != null)
-                    }
-                    DeviceAction.ICON -> {
-                        val imageStore = ProfileIconStorage(context)
-                        val pending = command.image?.let { image ->
-                            val bytes = RemoteArtwork.normalize(DeviceCrypto.decode(image))
-                            imageStore.createPendingImport("remote-profile").also { it.stagingFile.writeBytes(bytes) }
-                        }
-                        var committed = false
-                        try {
-                            val uri = pending?.let(imageStore::promote)
-                            if (command.applyToProvider) {
-                                val provider = requireNotNull(providerIconKey(profile?.providerName))
-                                metadata.setProviderIconAndClearProfileOverrides(provider, uri,
-                                    state.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid })
-                            } else metadata.setIconUri(command.iccid, uri, profile?.providerName)
-                            committed = true
-                        } finally { if (!committed && pending != null) imageStore.discard(pending) }
-                        metadata.cleanupOrphanedIconFiles()
-                    }
-                    DeviceAction.HIDE_PROVIDER_ICON -> metadata.setProviderIconHidden(command.iccid, command.enabled, profile?.providerName)
-                    DeviceAction.APPLY_PROVIDER_ICON -> {
-                        val provider = requireNotNull(providerIconKey(profile?.providerName))
-                        val metadataSnapshot = metadata.snapshot()
-                        val uri = metadataSnapshot.metadata[command.iccid]?.iconUri ?: metadataSnapshot.providerIcons[provider]
-                        check(uri != null)
-                        metadata.setProviderIconAndClearProfileOverrides(provider, uri,
-                            state.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid })
-                    }
-                    DeviceAction.SETTINGS -> {
-                        val value = requireNotNull(command.settings)
-                        settings.setAutoLoadProfiles(value.autoLoadProfiles)
-                        settings.setAutoLoadRemoteReaders(value.autoLoadRemoteReaders)
-                        settings.setEnableNBridge(value.enableNBridge)
-                        settings.setEnableOmapi(value.enableOmapi)
-                        settings.setEnableTelephony(value.enableTelephony)
-                        settings.setEnableUsbCcid(value.enableUsbCcid)
-                        settings.setEnableBle(value.enableBle)
-                        settings.setEnableRemote(value.enableRemote)
-                        settings.setNotificationInitialLoad(value.notificationInitialLoad)
-                        settings.setNotificationAfterSwitch(value.notificationAfterSwitch)
-                        settings.setNotificationAfterDelete(value.notificationAfterDelete)
-                        settings.setNotificationBeforeDownload(value.notificationBeforeDownload)
-                        settings.setNotificationAfterDownload(value.notificationAfterDownload)
-                        settings.setNotificationAutoSend(value.notificationAutoSend)
-                        settings.setNotificationAutoRemove(value.notificationAutoRemove)
-                        settings.setScheduledReminders(value.scheduledReminders)
-                        settings.setLoadOperatorIcons(value.loadOperatorIcons)
-                        settings.setEstimateProfileSize(value.estimateProfileSize)
-                        settings.setHideProfileDeletion(value.hideProfileDeletion)
-                        settings.setHideEuiccMemoryReset(value.hideEuiccMemoryReset)
-                        settings.setApduLogging(value.apduLogging)
-                    }
-                    else -> error("Unsupported operation")
-                }
-                OperationOutcome.Success
-            }
+            else -> error("Unsupported operation")
         }
     }
 
-    private suspend fun snapshot(includeArtwork: Boolean = true): DeviceSnapshot {
-        val state = repository.state.value
-        val ids = state.profiles.map { it.iccid }.toSet()
+    private suspend fun snapshot(
+        state: LpaRepositoryState = repository.state.value,
+        includeArtwork: Boolean = true,
+        includeHistory: Boolean = includeArtwork,
+        cachedSettings: AppSettings? = null,
+    ): DeviceSnapshot {
+        val ids = state.profiles.mapTo(hashSetOf()) { it.iccid }
         val extras = metadata.metadata.first().filterKeys { it in ids }
-        val providers = metadata.providerIcons.first().filterKeys { provider -> state.profiles.any { providerIconKey(it.providerName) == provider } }
+        val providers = if (includeArtwork) {
+            val providerKeys = state.profiles.mapNotNullTo(hashSetOf()) { providerIconKey(it.providerName) }
+            metadata.providerIcons.first().filterKeys { it in providerKeys }
+        } else {
+            emptyMap()
+        }
         val images = linkedMapOf<String, String>()
         fun image(uri: String?): String? = uri?.let {
             if (!includeArtwork) return@let null
@@ -382,15 +465,16 @@ internal class DeviceAgent(
                 key
             }.getOrNull()
         }
-        val currentSettings = settings.settings.first()
+        val currentSettings = cachedSettings ?: settings.settings.first()
         return DeviceSnapshot(
             lpa = state.copy(logs = state.logs.takeLast(30), profiles = state.profiles.map {
                 if (includeArtwork) it else it.copy(iconBase64 = null)
             }),
             metadata = extras.mapValues { (_, value) -> value.copy(iconUri = image(value.iconUri)) },
-            providerIcons = providers.mapNotNull { (key, uri) -> image(uri)?.let { key to it } }.toMap(),
+            providerIcons = if (includeArtwork) providers.mapNotNull { (key, uri) -> image(uri)?.let { key to it } }.toMap() else emptyMap(),
             euiccNames = metadata.euiccNames.first().filterKeys { it == state.euiccInfo?.eid },
-            history = if (includeArtwork) history.history.value.filter { it.eid == state.euiccInfo?.eid } else emptyList(), images = images,
+            history = if (includeHistory) history.history.value.filter { it.eid == state.euiccInfo?.eid } else emptyList(),
+            images = images,
             settings = RemoteSettings(
                 autoLoadProfiles = currentSettings.autoLoadProfiles,
                 autoLoadRemoteReaders = currentSettings.autoLoadRemoteReaders,
@@ -425,3 +509,29 @@ internal class DeviceAgent(
 
 private const val CatalogLifetimeMillis = 10_000L
 private const val CatalogWaitMillis = 20_000L
+private val UuidRegex = Regex("[a-f0-9-]{36}")
+private val EidRegex = Regex("[0-9]{32}")
+private val ConfirmedActions = setOf(
+    DeviceAction.DELETE,
+    DeviceAction.RESET,
+    DeviceAction.DELETE_NOTIFICATION,
+    DeviceAction.DELETE_HISTORY,
+)
+private val ProfileScopedHardwareActions = setOf(
+    DeviceAction.SWITCH,
+    DeviceAction.DELETE,
+    DeviceAction.RENAME,
+)
+private val ProfileScopedLocalActions = setOf(
+    DeviceAction.TAGS,
+    DeviceAction.PIN,
+    DeviceAction.REMINDER,
+    DeviceAction.ICON,
+    DeviceAction.HIDE_PROVIDER_ICON,
+    DeviceAction.APPLY_PROVIDER_ICON,
+)
+private val LocalStorageActions = ProfileScopedLocalActions + setOf(
+    DeviceAction.EUICC_NAME,
+    DeviceAction.SETTINGS,
+    DeviceAction.DELETE_HISTORY,
+)

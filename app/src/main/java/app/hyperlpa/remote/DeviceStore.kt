@@ -48,24 +48,29 @@ internal class DeviceStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "remote-devices.v1"))
     private val alias = "${context.packageName}.remote-devices.v1"
     private val aad = "HyperLPA remote device journal v1".toByteArray(Charsets.UTF_8)
+    @Volatile private var cachedKey: SecretKey? = null
 
     private fun key(): SecretKey {
+        cachedKey?.let { return it }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256).build())
-            generateKey()
-        }
+        val resolved = (store.getKey(alias, null) as? SecretKey)
+            ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build())
+                generateKey()
+            }
+        cachedKey = resolved
+        return resolved
     }
 
     @Synchronized
     fun read(): StoredDevices {
         if (!file.baseFile.exists()) return StoredDevices()
+        val initialCapacity = file.baseFile.length().toInt().coerceIn(256, MaxJournalBytes)
         val bytes = file.openRead().use { input ->
-            val output = java.io.ByteArrayOutputStream()
+            val output = java.io.ByteArrayOutputStream(initialCapacity)
             val buffer = ByteArray(8192)
             while (true) {
                 val count = input.read(buffer)

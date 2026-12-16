@@ -5,6 +5,7 @@ import android.hardware.usb.UsbEndpoint
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.nio.ByteBuffer
@@ -88,10 +89,11 @@ class UsbCcidTransceiver(
         private const val ICC_STATUS_SUCCESS: Byte = 0
 
         private const val DEVICE_COMMUNICATE_TIMEOUT_MILLIS = 5000
-        private const val DEVICE_SKIP_TIMEOUT_MILLIS = 100
+        private const val DEVICE_SKIP_TIMEOUT_MILLIS = 10
         private const val COMMAND_TIMEOUT_MILLIS = 120_000L
         private const val MAX_TIMEOUT_EXTENSIONS = 64
         private const val MAX_CCID_PAYLOAD_BYTES = 1024 * 1024
+        private const val MAX_USB_BULK_CHUNK_BYTES = 16 * 1024
     }
 
     data class UsbCcidErrorException(val msg: String, val errorResponse: CcidDataBlock) :
@@ -151,12 +153,19 @@ class UsbCcidTransceiver(
 
     val hasAutomaticPps = usbCcidDescription.hasAutomaticPps
 
-    private val inputBuffer = ByteArray(usbBulkIn.maxPacketSize.coerceAtLeast(CCID_HEADER_LENGTH))
+    private val inputBuffer: ByteArray = run {
+        val packet = usbBulkIn.maxPacketSize.coerceAtLeast(CCID_HEADER_LENGTH)
+        val target = maxOf(packet, 1024)
+        val rounded = ((target + packet - 1) / packet) * packet
+        ByteArray(rounded)
+    }
 
     private var currentSequenceNumber: Byte = 0
 
     private inline fun logVerbose(message: () -> String) {
-        if (runBlocking { verboseLoggingFlow.first() }) Log.d(TAG, message())
+        val enabled = (verboseLoggingFlow as? StateFlow<Boolean>)?.value
+            ?: runBlocking { verboseLoggingFlow.first() }
+        if (enabled) Log.d(TAG, message())
     }
 
     private fun sendRaw(data: ByteArray, offset: Int, length: Int, deadline: Long) {
@@ -334,8 +343,9 @@ class UsbCcidTransceiver(
         )
         val data: ByteArray = headerData + payload
         var sentBytes = 0
+        val maxBulkChunk = maxOf(usbBulkOut.maxPacketSize.coerceAtLeast(1), MAX_USB_BULK_CHUNK_BYTES)
         while (sentBytes < data.size) {
-            val bytesToSend = usbBulkOut.maxPacketSize.coerceAtLeast(1).coerceAtMost(data.size - sentBytes)
+            val bytesToSend = maxBulkChunk.coerceAtMost(data.size - sentBytes)
             sendRaw(data, sentBytes, bytesToSend, deadline)
             sentBytes += bytesToSend
         }
@@ -368,8 +378,9 @@ class UsbCcidTransceiver(
         val data: ByteArray = headerData + payload
         logVerbose { "Sending USB parameter block (${data.size} bytes)" }
         var sentBytes = 0
+        val maxBulkChunk = maxOf(usbBulkOut.maxPacketSize.coerceAtLeast(1), MAX_USB_BULK_CHUNK_BYTES)
         while (sentBytes < data.size) {
-            val bytesToSend = usbBulkOut.maxPacketSize.coerceAtLeast(1).coerceAtMost(data.size - sentBytes)
+            val bytesToSend = maxBulkChunk.coerceAtMost(data.size - sentBytes)
             sendRaw(data, sentBytes, bytesToSend, deadline)
             sentBytes += bytesToSend
         }

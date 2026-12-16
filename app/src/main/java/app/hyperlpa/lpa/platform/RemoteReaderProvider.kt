@@ -15,20 +15,23 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import net.typeblog.lpac_jni.ApduInterface
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
-import javax.net.ssl.HttpsURLConnection
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -42,14 +45,17 @@ internal class RemoteReaderProvider(
     private val configuredReaders: () -> List<RemoteReaderConfig>,
 ) : ReaderProvider {
     private val appContext = context.applicationContext
+    private val clientCache = ConcurrentHashMap<RemoteReaderConfig, RemoCardClient>()
 
     override suspend fun listReaders(): List<ReaderEndpoint> = supervisorScope {
-        configuredReaders()
-            .distinctBy { it.endpointUrl.trim() }
+        val configs = configuredReaders().distinctBy { it.endpointUrl.trim() }
+        val activeConfigs = configs.toSet()
+        clientCache.keys.retainAll(activeConfigs)
+        configs
             .map { config ->
                 async(Dispatchers.IO) {
                     val client = try {
-                        RemoCardClient(config)
+                        clientCache.computeIfAbsent(config) { RemoCardClient(it) }
                     } catch (_: IllegalArgumentException) {
                         return@async listOf(
                             unavailableRemoteEndpoint(
@@ -75,6 +81,7 @@ internal class RemoteReaderProvider(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
+                        clientCache.remove(config, client)
                         listOf(
                             unavailableRemoteEndpoint(
                                 config,
@@ -87,6 +94,10 @@ internal class RemoteReaderProvider(
             }
             .awaitAll()
             .flatten()
+    }
+
+    override fun close() {
+        clientCache.clear()
     }
 }
 
@@ -127,14 +138,33 @@ private data class RemoCardSlot(
 
 private class RemoCardClient(config: RemoteReaderConfig) {
     companion object {
-        private const val ConnectTimeoutMillis = 15_000
-        private const val ReadTimeoutMillis = 30_000
+        private const val ConnectTimeoutMillis = 15_000L
+        private const val DiscoveryConnectTimeoutMillis = 4_000L
+        private const val DiscoveryReadTimeoutMillis = 6_000L
+        private const val ReadTimeoutMillis = 30_000L
         private const val MaxRequestBytes = 2 * 1024 * 1024
         private const val MaxResponseBytes = 2 * 1024 * 1024
         private const val MaxErrorChars = 512
         private const val MaxSlots = 64
         private const val MaxSlotNameChars = 128
         const val MaxApduBytes = 1024 * 1024
+        private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(ConnectTimeoutMillis, TimeUnit.MILLISECONDS)
+                .readTimeout(ReadTimeoutMillis, TimeUnit.MILLISECONDS)
+                .writeTimeout(ConnectTimeoutMillis, TimeUnit.MILLISECONDS)
+                .build()
+        }
+        private val discoveryHttpClient: OkHttpClient by lazy {
+            sharedHttpClient.newBuilder()
+                .connectTimeout(DiscoveryConnectTimeoutMillis, TimeUnit.MILLISECONDS)
+                .readTimeout(DiscoveryReadTimeoutMillis, TimeUnit.MILLISECONDS)
+                .writeTimeout(DiscoveryConnectTimeoutMillis, TimeUnit.MILLISECONDS)
+                .build()
+        }
     }
 
     private val token = config.bearerToken?.takeIf(String::isNotEmpty)?.also {
@@ -170,7 +200,7 @@ private class RemoCardClient(config: RemoteReaderConfig) {
     }
 
     fun listSlots(): List<RemoCardSlot> {
-        val response = request("GET", "/listSlots")
+        val response = request("GET", "/listSlots", discovery = true)
         val slots = JSONObject(response).optJSONArray("slots") ?: JSONArray()
         return buildList {
             val seenNames = mutableSetOf<String>()
@@ -190,16 +220,16 @@ private class RemoCardClient(config: RemoteReaderConfig) {
 
     fun post(path: String, body: JSONObject): JSONObject = JSONObject(request("POST", path, body.toString()))
 
-    private fun request(method: String, path: String, body: String? = null): String {
-        val activeProtocol = ensureProtocol()
-        return performRequest(method, path, body, activeProtocol)
+    private fun request(method: String, path: String, body: String? = null, discovery: Boolean = false): String {
+        val activeProtocol = ensureProtocol(discovery)
+        return performRequest(method, path, body, activeProtocol, discovery)
     }
 
     @Synchronized
-    private fun ensureProtocol(): RemoCardProtocol {
+    private fun ensureProtocol(discovery: Boolean = false): RemoCardProtocol {
         protocol?.let { return it }
 
-        val version = JSONObject(performRequest("GET", "/", null, RemoCardProtocol.Plaintext))
+        val version = JSONObject(performRequest("GET", "/", null, RemoCardProtocol.Plaintext, discovery))
         val versionNumber = version.optString("version")
         require(RemoCardV2Version.matches(versionNumber)) {
             "Remote reader does not advertise a compatible RemoCard v2 protocol"
@@ -222,7 +252,7 @@ private class RemoCardClient(config: RemoteReaderConfig) {
         if (encryptionRequired && configuredToken != null && version.optBoolean("sessionSupported", false)) {
             // A server advertising sessions must complete the handshake. Falling back silently
             // would reuse the long-lived bearer token as an encryption key.
-            session = createSession(configuredToken)
+            session = createSession(configuredToken, discovery)
         }
         val resolved = if (encryptionRequired) {
             val secret = requireNotNull(token) { "Remote reader requires a protected token" }
@@ -235,7 +265,7 @@ private class RemoCardClient(config: RemoteReaderConfig) {
         return resolved
     }
 
-    private fun createSession(secret: String): RemoCardSession {
+    private fun createSession(secret: String, discovery: Boolean = false): RemoCardSession {
         val clientNonce = ByteArray(24).also(SecureRandom()::nextBytes).let(Base64.getUrlEncoder().withoutPadding()::encodeToString)
         val response = JSONObject(
             performRequest(
@@ -243,6 +273,7 @@ private class RemoCardClient(config: RemoteReaderConfig) {
                 "/handshake",
                 JSONObject().put("clientNonce", clientNonce).toString(),
                 RemoCardProtocol.Plaintext,
+                discovery,
             ),
         )
         val sessionId = response.optString("sessionId").takeIf {
@@ -261,42 +292,40 @@ private class RemoCardClient(config: RemoteReaderConfig) {
         path: String,
         body: String?,
         activeProtocol: RemoCardProtocol,
+        discovery: Boolean = false,
     ): String {
-        val openedConnection = URL(cleanBaseUrl + path).openConnection()
-        require(openedConnection is HttpsURLConnection) { "Remote reader transport is not authenticated HTTPS" }
-        val connection: HttpURLConnection = openedConnection
-        try {
-            connection.requestMethod = method
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = ConnectTimeoutMillis
-            connection.readTimeout = ReadTimeoutMillis
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Remocard-Version", "2")
-            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            if (activeProtocol is RemoCardProtocol.Encrypted && activeProtocol.sessionId != null) {
-                connection.setRequestProperty("X-Remo-Session", activeProtocol.sessionId)
-            }
-            if (body != null) {
-                connection.doOutput = true
-                val encodedBody = when (activeProtocol) {
-                    is RemoCardProtocol.Encrypted -> JSONObject()
-                        .put("data", RemoCardLegacyCbc.encrypt(body, activeProtocol.key))
-                        .toString()
-                    RemoCardProtocol.Plaintext -> body
-                }.toByteArray(StandardCharsets.UTF_8)
-                require(encodedBody.size <= MaxRequestBytes) { "Remote reader request is too large" }
-                connection.setFixedLengthStreamingMode(encodedBody.size)
-                connection.outputStream.use { it.write(encodedBody) }
-            }
-
-            val status = connection.responseCode
-            val length = connection.contentLengthLong
+        val targetUrl = cleanBaseUrl + path
+        require(targetUrl.startsWith("https://", ignoreCase = true)) {
+            "Remote reader transport is not authenticated HTTPS"
+        }
+        val requestBuilder = Request.Builder()
+            .url(targetUrl)
+            .header("Accept", "application/json")
+            .header("X-Remocard-Version", "2")
+        token?.let { requestBuilder.header("Authorization", "Bearer $it") }
+        if (activeProtocol is RemoCardProtocol.Encrypted && activeProtocol.sessionId != null) {
+            requestBuilder.header("X-Remo-Session", activeProtocol.sessionId)
+        }
+        val requestBody = if (body != null) {
+            val encodedBody = when (activeProtocol) {
+                is RemoCardProtocol.Encrypted -> JSONObject()
+                    .put("data", RemoCardLegacyCbc.encrypt(body, activeProtocol.key))
+                    .toString()
+                RemoCardProtocol.Plaintext -> body
+            }.toByteArray(StandardCharsets.UTF_8)
+            require(encodedBody.size <= MaxRequestBytes) { "Remote reader request is too large" }
+            encodedBody.toRequestBody(JsonMediaType)
+        } else {
+            null
+        }
+        requestBuilder.method(method, requestBody)
+        val httpClient = if (discovery) discoveryHttpClient else sharedHttpClient
+        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            val status = response.code
+            val responseBody = response.body
+            val length = responseBody?.contentLength() ?: -1L
             require(length < 0 || length <= MaxResponseBytes) { "Remote reader response is too large" }
-            val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.readUtf8Limited(MaxResponseBytes)
-                .orEmpty()
+            val raw = responseBody?.byteStream()?.readUtf8Limited(MaxResponseBytes).orEmpty()
             val decoded = when (activeProtocol) {
                 is RemoCardProtocol.Encrypted -> try {
                     val encrypted = JSONObject(raw).getString("data")
@@ -320,8 +349,6 @@ private class RemoCardClient(config: RemoteReaderConfig) {
                 throw IllegalStateException("Remote reader request failed: $message")
             }
             return decoded.ifBlank { "{}" }
-        } finally {
-            connection.disconnect()
         }
     }
 }

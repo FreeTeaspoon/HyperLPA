@@ -15,9 +15,12 @@ import javax.crypto.spec.GCMParameterSpec
 /** Encrypts remote-reader bearer tokens with a non-exportable Android Keystore key. */
 internal class RemoteCredentialCipher(context: Context) {
     private val alias = "${context.packageName}.remote-reader-credentials.v1"
+    private val keyLock = Any()
+    private val secureRandom = SecureRandom()
+    @Volatile private var cachedKey: SecretKey? = null
 
     fun encrypt(endpoint: String, token: String): String {
-        val nonce = ByteArray(NonceBytes).also(SecureRandom()::nextBytes)
+        val nonce = ByteArray(NonceBytes).also(secureRandom::nextBytes)
         val cipher = Cipher.getInstance(Transformation)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TagBits, nonce))
         cipher.updateAAD(endpoint.toByteArray(StandardCharsets.UTF_8))
@@ -39,21 +42,27 @@ internal class RemoteCredentialCipher(context: Context) {
     }.getOrNull()
 
     private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(AndroidKeyStore).apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, AndroidKeyStore).run {
-            init(
-                KeyGenParameterSpec.Builder(
-                    alias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .setRandomizedEncryptionRequired(true)
-                    .build(),
-            )
-            generateKey()
+        cachedKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedKey?.let { return@synchronized it }
+            val keyStore = KeyStore.getInstance(AndroidKeyStore).apply { load(null) }
+            val resolved = (keyStore.getKey(alias, null) as? SecretKey)
+                ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, AndroidKeyStore).run {
+                    init(
+                        KeyGenParameterSpec.Builder(
+                            alias,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                        )
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .setRandomizedEncryptionRequired(true)
+                            .build(),
+                    )
+                    generateKey()
+                }
+            cachedKey = resolved
+            resolved
         }
     }
 

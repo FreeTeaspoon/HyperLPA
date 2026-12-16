@@ -1,6 +1,7 @@
 package app.hyperlpa.data.settings
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -115,6 +116,7 @@ enum class RedactionMode {
 
 private const val DefaultPredictiveBack = true
 
+@Immutable
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -134,12 +136,12 @@ data class AppSettings(
     val profileNameRedaction: ProfileNameRedactionMode = ProfileNameRedactionMode.NONE,
     val showProfileNameOnHome: Boolean = true,
     val showProfileCountryFlagOnHome: Boolean = false,
-    val showProfileProviderOnHome: Boolean = true,
-    val showProfileIccidOnHome: Boolean = true,
+    val showProfileProviderOnHome: Boolean = false,
+    val showProfileIccidOnHome: Boolean = false,
     val showProfileIconOnHome: Boolean = true,
     val showProfileTagsOnHome: Boolean = true,
-    val showProfileRemindersOnHome: Boolean = true,
-    val showProfileSizeOnHome: Boolean = true,
+    val showProfileRemindersOnHome: Boolean = false,
+    val showProfileSizeOnHome: Boolean = false,
     val showProfileSwitchOnHome: Boolean = true,
     val showReaderSelectorOnHome: Boolean = true,
     val showEidOnHome: Boolean = true,
@@ -173,7 +175,7 @@ data class AppSettings(
     val hideEuiccMemoryReset: Boolean = false,
     val apduLogging: Boolean = false,
     val developerMode: Boolean = false,
-    val es10xMss: Int = 60,
+    val es10xMss: Int = 240,
     val imei: String = "",
     val lastReaderId: String? = null,
     val isdrAids: List<String> = DefaultIsdrAids,
@@ -208,12 +210,52 @@ class AppSettingsStore(context: Context) {
         ignoreUnknownKeys = true
         encodeDefaults = false
     }
+    private val decodeCacheLock = Any()
+    private var lastRawRemoteUrls: String? = null
+    private var lastRawRemoteCreds: String? = null
+    private var cachedRemoteUrls: List<String> = emptyList()
+    private var cachedRemoteTokens: Map<String, String> = emptyMap()
+    private var remoteCachePopulated = false
+    private var lastPreferences: Preferences? = null
+    private var lastDecodedSettings: AppSettings? = null
 
     val settings: Flow<AppSettings> = dataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
         .map(::readSettings)
+
+    /** Reads only the scheduled-reminders preference without decrypting unrelated credentials. */
+    suspend fun readScheduledReminders(): Boolean =
+        dataStore.data
+            .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+            .first()[Keys.ScheduledReminders] ?: true
+
+    internal suspend fun applyRemoteSettings(value: app.hyperlpa.remote.RemoteSettings) {
+        dataStore.edit { preferences ->
+            preferences[Keys.AutoLoadProfiles] = value.autoLoadProfiles
+            preferences[Keys.AutoLoadRemoteReaders] = value.autoLoadRemoteReaders
+            preferences[Keys.EnableNBridge] = value.enableNBridge
+            preferences[Keys.EnableOmapi] = value.enableOmapi
+            preferences[Keys.EnableTelephony] = value.enableTelephony
+            preferences[Keys.EnableUsbCcid] = value.enableUsbCcid
+            preferences[Keys.EnableBle] = value.enableBle
+            preferences[Keys.EnableRemote] = value.enableRemote
+            preferences[Keys.NotificationInitialLoad] = value.notificationInitialLoad
+            preferences[Keys.NotificationAfterSwitch] = value.notificationAfterSwitch
+            preferences[Keys.NotificationAfterDelete] = value.notificationAfterDelete
+            preferences[Keys.NotificationBeforeDownload] = value.notificationBeforeDownload
+            preferences[Keys.NotificationAfterDownload] = value.notificationAfterDownload
+            preferences[Keys.NotificationAutoSend] = value.notificationAutoSend
+            preferences[Keys.NotificationAutoRemove] = value.notificationAutoRemove
+            preferences[Keys.ScheduledReminders] = value.scheduledReminders
+            preferences[Keys.LoadOperatorIcons] = value.loadOperatorIcons
+            preferences[Keys.EstimateProfileSize] = value.estimateProfileSize
+            preferences[Keys.HideProfileDeletion] = value.hideProfileDeletion
+            preferences[Keys.HideEuiccMemoryReset] = value.hideEuiccMemoryReset
+            preferences[Keys.ApduLogging] = value.apduLogging && preferences[Keys.DeveloperMode] == true
+        }
+    }
 
     suspend fun setThemeMode(value: ThemeMode) = set(Keys.ThemeMode, value.name)
     suspend fun setUseMonet(value: Boolean) = set(Keys.UseMonet, value)
@@ -243,6 +285,37 @@ class AppSettingsStore(context: Context) {
     suspend fun setShowProfileSwitchOnHome(value: Boolean) = set(Keys.ShowProfileSwitchOnHome, value)
     suspend fun setShowReaderSelectorOnHome(value: Boolean) = set(Keys.ShowReaderSelectorOnHome, value)
     suspend fun setShowEidOnHome(value: Boolean) = set(Keys.ShowEidOnHome, value)
+
+    /** Persists all appearance and profile-display preferences in one atomic DataStore edit. */
+    suspend fun updateAppearanceAndDisplay(settings: AppSettings) {
+        dataStore.edit { preferences ->
+            preferences[Keys.ThemeMode] = settings.themeMode.name
+            preferences[Keys.UseMonet] = settings.useMonet
+            preferences[Keys.PureBlack] = settings.pureBlack
+            preferences[Keys.Accent] = settings.accent.name
+            preferences[Keys.Palette] = settings.palette.name
+            preferences[Keys.BlurEnabled] = settings.blurEnabled
+            preferences[Keys.PredictiveBack] = settings.predictiveBack
+            preferences[Keys.DensityScale] = normalizedInterfaceScale(settings.densityScale)
+            preferences[Keys.NavigationLabels] = settings.navigationLabels.name
+            preferences[Keys.ProfileLayout] = settings.profileLayout.name
+            preferences[Keys.ProfileSort] = settings.profileSort.name
+            preferences[Keys.SortAscending] = settings.sortAscending
+            preferences[Keys.ShowProfileSearch] = settings.showProfileSearch
+            preferences[Keys.PhoneFormatStrategy] = settings.phoneFormatStrategy.name
+            preferences[Keys.ShowProfileNameOnHome] = settings.showProfileNameOnHome
+            preferences[Keys.ShowProfileCountryFlagOnHome] = settings.showProfileCountryFlagOnHome
+            preferences[Keys.ShowProfileProviderOnHome] = settings.showProfileProviderOnHome
+            preferences[Keys.ShowProfileIccidOnHome] = settings.showProfileIccidOnHome
+            preferences[Keys.ShowProfileIconOnHome] = settings.showProfileIconOnHome
+            preferences[Keys.ShowProfileTagsOnHome] = settings.showProfileTagsOnHome
+            preferences[Keys.ShowProfileRemindersOnHome] = settings.showProfileRemindersOnHome
+            preferences[Keys.ShowProfileSizeOnHome] = settings.showProfileSizeOnHome
+            preferences[Keys.ShowProfileSwitchOnHome] = settings.showProfileSwitchOnHome
+            preferences[Keys.ShowReaderSelectorOnHome] = settings.showReaderSelectorOnHome
+            preferences[Keys.ShowEidOnHome] = settings.showEidOnHome
+        }
+    }
     suspend fun setAutoLoadProfiles(value: Boolean) = set(Keys.AutoLoadProfiles, value)
     suspend fun setAutoLoadRemoteReaders(value: Boolean) = set(Keys.AutoLoadRemoteReaders, value)
     suspend fun setEnableNBridge(value: Boolean) = set(Keys.EnableNBridge, value)
@@ -317,6 +390,10 @@ class AppSettingsStore(context: Context) {
 
     /** Moves credentials from legacy URL user-info into Android Keystore protected storage. */
     suspend fun migrateLegacyRemoteReaderCredentials() {
+        val currentRaw = dataStore.data
+            .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+            .first()[Keys.RemoteReaderUrls]
+        if (currentRaw.isNullOrBlank() || '@' !in currentRaw) return
         dataStore.edit { preferences ->
             preferences.migrateLegacyRemoteReaderCredentials()
         }
@@ -459,24 +536,15 @@ class AppSettingsStore(context: Context) {
     }
 
     private fun readSettings(preferences: Preferences): AppSettings {
-        val remoteReaders = preferences[Keys.RemoteReaderUrls]
-            ?.lineSequence()
-            ?.mapNotNull { raw -> runCatching { parseRemoteReaderSetting(raw) }.getOrNull() }
-            ?.distinctBy(ParsedRemoteReaderSetting::endpointUrl)
-            ?.take(MaximumRemoteReaderEndpoints)
-            ?.toList()
-            .orEmpty()
-        val encryptedCredentials = readStoredRemoteCredentials(preferences)
-        val remoteTokens = buildMap {
-            remoteReaders.forEach { entry ->
-                entry.bearerToken?.let { put(entry.endpointUrl, it) }
-                encryptedCredentials[entry.endpointUrl]
-                    ?.let { encoded -> remoteCredentialCipher.decrypt(entry.endpointUrl, encoded) }
-                    ?.takeIf(::isValidRemoteReaderToken)
-                    ?.let { token -> put(entry.endpointUrl, token) }
+        synchronized(decodeCacheLock) {
+            if (lastPreferences === preferences) {
+                lastDecodedSettings?.let { return it }
             }
         }
-        return AppSettings(
+        val rawUrls = preferences[Keys.RemoteReaderUrls]
+        val rawCreds = preferences[Keys.RemoteReaderCredentials]
+        val (remoteReaderUrls, remoteTokens) = resolveRemoteReaders(preferences, rawUrls, rawCreds)
+        val decoded = AppSettings(
         themeMode = preferences.enum(Keys.ThemeMode, ThemeMode.SYSTEM),
         useMonet = preferences[Keys.UseMonet] ?: false,
         pureBlack = preferences[Keys.PureBlack] ?: false,
@@ -502,12 +570,12 @@ class AppSettingsStore(context: Context) {
         ),
         showProfileNameOnHome = preferences[Keys.ShowProfileNameOnHome] ?: true,
         showProfileCountryFlagOnHome = preferences[Keys.ShowProfileCountryFlagOnHome] ?: false,
-        showProfileProviderOnHome = preferences[Keys.ShowProfileProviderOnHome] ?: true,
-        showProfileIccidOnHome = preferences[Keys.ShowProfileIccidOnHome] ?: true,
+        showProfileProviderOnHome = preferences[Keys.ShowProfileProviderOnHome] ?: false,
+        showProfileIccidOnHome = preferences[Keys.ShowProfileIccidOnHome] ?: false,
         showProfileIconOnHome = preferences[Keys.ShowProfileIconOnHome] ?: true,
         showProfileTagsOnHome = preferences[Keys.ShowProfileTagsOnHome] ?: true,
-        showProfileRemindersOnHome = preferences[Keys.ShowProfileRemindersOnHome] ?: true,
-        showProfileSizeOnHome = preferences[Keys.ShowProfileSizeOnHome] ?: true,
+        showProfileRemindersOnHome = preferences[Keys.ShowProfileRemindersOnHome] ?: false,
+        showProfileSizeOnHome = preferences[Keys.ShowProfileSizeOnHome] ?: false,
         showProfileSwitchOnHome = preferences[Keys.ShowProfileSwitchOnHome] ?: true,
         showReaderSelectorOnHome = preferences[Keys.ShowReaderSelectorOnHome] ?: true,
         showEidOnHome = preferences[Keys.ShowEidOnHome] ?: true,
@@ -537,7 +605,7 @@ class AppSettingsStore(context: Context) {
         apduLogging = (preferences[Keys.DeveloperMode] ?: false) &&
             (preferences[Keys.ApduLogging] ?: false),
         developerMode = preferences[Keys.DeveloperMode] ?: false,
-        es10xMss = (preferences[Keys.Es10xMss] ?: 60).coerceIn(32, 255),
+        es10xMss = (preferences[Keys.Es10xMss] ?: 240).coerceIn(32, 255),
         imei = preferences[Keys.Imei].orEmpty(),
         lastReaderId = preferences[Keys.LastReaderId],
         isdrAids = preferences[Keys.IsdrAids]
@@ -546,9 +614,60 @@ class AppSettingsStore(context: Context) {
             ?.let(::normalizeIsdrAids)
             ?.takeIf(List<String>::isNotEmpty)
             ?: DefaultIsdrAids,
-        remoteReaderUrls = remoteReaders.map(ParsedRemoteReaderSetting::endpointUrl),
+        remoteReaderUrls = remoteReaderUrls,
         remoteReaderTokens = remoteTokens,
         )
+        synchronized(decodeCacheLock) {
+            lastPreferences = preferences
+            lastDecodedSettings = decoded
+        }
+        return decoded
+    }
+
+    private fun resolveRemoteReaders(
+        preferences: Preferences,
+        rawUrls: String?,
+        rawCreds: String?,
+    ): Pair<List<String>, Map<String, String>> {
+        synchronized(decodeCacheLock) {
+            if (remoteCachePopulated && lastRawRemoteUrls == rawUrls && lastRawRemoteCreds == rawCreds) {
+                return cachedRemoteUrls to cachedRemoteTokens
+            }
+        }
+        val remoteReaders = rawUrls
+            ?.lineSequence()
+            ?.mapNotNull { raw -> runCatching { parseRemoteReaderSetting(raw) }.getOrNull() }
+            ?.distinctBy(ParsedRemoteReaderSetting::endpointUrl)
+            ?.take(MaximumRemoteReaderEndpoints)
+            ?.toList()
+            .orEmpty()
+        val encryptedCredentials = if (rawCreds.isNullOrEmpty()) {
+            emptyMap()
+        } else {
+            readStoredRemoteCredentials(preferences)
+        }
+        val remoteTokens = if (remoteReaders.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                remoteReaders.forEach { entry ->
+                    entry.bearerToken?.let { put(entry.endpointUrl, it) }
+                    encryptedCredentials[entry.endpointUrl]
+                        ?.let { encoded -> remoteCredentialCipher.decrypt(entry.endpointUrl, encoded) }
+                        ?.takeIf(::isValidRemoteReaderToken)
+                        ?.let { token -> put(entry.endpointUrl, token) }
+                }
+            }
+        }
+        val urls = remoteReaders.map(ParsedRemoteReaderSetting::endpointUrl)
+        synchronized(decodeCacheLock) {
+            lastRawRemoteUrls = rawUrls
+            lastRawRemoteCreds = rawCreds
+            cachedRemoteUrls = urls
+            cachedRemoteTokens = remoteTokens
+            remoteCachePopulated = true
+        }
+        return urls to remoteTokens
     }
 
     private fun readStoredRemoteCredentials(preferences: Preferences): Map<String, String> =

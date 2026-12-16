@@ -5,11 +5,31 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 internal object RemoteArtwork {
+    private data class CacheKey(val uri: String, val size: Int, val lastModified: Long, val fileLength: Long)
+    private val normalizedCache = object : LinkedHashMap<CacheKey, ByteArray>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, ByteArray>) = size > 64
+    }
+
     fun read(context: Context, uri: String, size: Int = 384): ByteArray {
-        val bytes = context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
-            val output = ByteArrayOutputStream()
+        val parsed = Uri.parse(uri)
+        val cacheKey = if (parsed.scheme == "file") {
+            parsed.path?.let { path ->
+                val file = File(path)
+                if (file.isFile) CacheKey(uri, size, file.lastModified(), file.length()) else null
+            }
+        } else {
+            null
+        }
+        if (cacheKey != null) {
+            synchronized(normalizedCache) {
+                normalizedCache[cacheKey]?.let { return it }
+            }
+        }
+        val bytes = context.contentResolver.openInputStream(parsed)?.use { input ->
+            val output = ByteArrayOutputStream(cacheKey?.fileLength?.toInt()?.coerceIn(256, 8 * 1024 * 1024) ?: 8192)
             val buffer = ByteArray(8192)
             while (true) {
                 val count = input.read(buffer)
@@ -19,7 +39,13 @@ internal object RemoteArtwork {
             }
             output.toByteArray()
         } ?: error("The image could not be opened")
-        return normalize(bytes, size)
+        val normalized = normalize(bytes, size)
+        if (cacheKey != null) {
+            synchronized(normalizedCache) {
+                normalizedCache[cacheKey] = normalized
+            }
+        }
+        return normalized
     }
 
     fun normalize(bytes: ByteArray, size: Int = 384): ByteArray {

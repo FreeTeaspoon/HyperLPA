@@ -7,7 +7,7 @@ internal class DevicePackets {
 
     fun accept(peer: String, part: DevicePart, expires: Long, now: Long = System.currentTimeMillis()): DeviceMessage? {
         assemblies.entries.removeAll { it.value.expires <= now }
-        require(part.transfer.matches(Regex("[a-f0-9-]{36}")) && part.count in 2..MaxParts && part.index in 0 until part.count)
+        require(uuidRegex.matches(part.transfer) && part.count in 2..MaxParts && part.index in 0 until part.count)
         require(part.data.length <= 800_000)
         val key = "$peer/${part.transfer}"
         val assembly = assemblies[key] ?: run {
@@ -30,6 +30,7 @@ internal class DevicePackets {
     }
 
     companion object {
+        private val uuidRegex = Regex("[a-f0-9-]{36}")
         private const val PartBytes = 600_000
         private const val MaxParts = 28
         private const val MaxBytes = PartBytes * MaxParts

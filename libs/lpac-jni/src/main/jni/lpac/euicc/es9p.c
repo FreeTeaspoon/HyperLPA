@@ -16,15 +16,16 @@ static const char *lpa_header[] = {
 };
 
 static void es9p_base64_trim(char *str) {
-    char *p = str;
+    char *read = str;
+    char *write = str;
 
-    while (*p) {
-        if (*p == '\n' || *p == '\r' || *p == ' ' || *p == '\t') {
-            memmove(p, p + 1, strlen(p));
-        } else {
-            p++;
+    while (*read) {
+        if (*read != '\n' && *read != '\r' && *read != ' ' && *read != '\t') {
+            *write++ = *read;
         }
+        read++;
     }
+    *write = '\0';
 }
 
 /*

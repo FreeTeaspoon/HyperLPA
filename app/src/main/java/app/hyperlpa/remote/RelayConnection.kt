@@ -105,7 +105,7 @@ internal class RelayConnection(
                 try {
                     val ticket = request(config, "/v1/session", "{}")["ticket"]?.jsonPrimitive?.content
                         ?: error("Relay returned no session")
-                    check(ticket.matches(Regex("[A-Za-z0-9_-]{43}")))
+                    check(TicketRegex.matches(ticket))
                     val ws = client.newWebSocket(Request.Builder()
                         .url(config.relay + "/v1/socket?ticket=$ticket").build(), object : WebSocketListener() {
                         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -156,4 +156,8 @@ internal class RelayConnection(
     }
     fun acknowledge(id: String) { socket?.send(DeviceJson.encodeToString(RelayFrame.serializer(), RelayFrame("ack", id = id))) }
     fun stop() { signals = false; generation++; job?.cancel(); job = null; socket?.cancel(); socket = null; onConnection(false) }
+
+    private companion object {
+        private val TicketRegex = Regex("[A-Za-z0-9_-]{43}")
+    }
 }

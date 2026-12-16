@@ -53,9 +53,11 @@ val compileDerutilHostTest = tasks.register<Exec>("compileDerutilHostTest") {
     val testSource = layout.projectDirectory.file("src/test/native/derutil_hardening_test.c")
     val derutilSource = layout.projectDirectory.file("src/main/jni/lpac/euicc/derutil.c")
     val includeDirectory = layout.projectDirectory.dir("src/main/jni/lpac/euicc")
+    val outputFile = derutilHostTestBinary.get().asFile
+    val outputDir = outputFile.parentFile
     inputs.files(testSource, derutilSource, includeDirectory.file("derutil.h"))
-    outputs.file(derutilHostTestBinary)
-    doFirst { derutilHostTestBinary.get().asFile.parentFile.mkdirs() }
+    outputs.file(outputFile)
+    doFirst { outputDir.mkdirs() }
     commandLine(
         providers.environmentVariable("CC").orElse("cc").get(),
         "-std=c11",
@@ -68,13 +70,15 @@ val compileDerutilHostTest = tasks.register<Exec>("compileDerutilHostTest") {
         testSource.asFile.absolutePath,
         derutilSource.asFile.absolutePath,
         "-o",
-        derutilHostTestBinary.get().asFile.absolutePath,
+        outputFile.absolutePath,
     )
 }
 
 val compileProfileParserHostTest = tasks.register<Exec>("compileProfileParserHostTest") {
     val testSource = layout.projectDirectory.file("src/test/native/profile_parser_hardening_test.c")
     val nativeDirectory = layout.projectDirectory.dir("src/main/jni/lpac/euicc")
+    val outputFile = profileParserHostTestBinary.get().asFile
+    val outputDir = outputFile.parentFile
     val nativeSources = listOf(
         "es10c.c",
         "es10c_ex.c",
@@ -95,8 +99,8 @@ val compileProfileParserHostTest = tasks.register<Exec>("compileProfileParserHos
         "rsp_limits.h",
     ).map(nativeDirectory::file)
     inputs.files(testSource, nativeSources, nativeHeaders)
-    outputs.file(profileParserHostTestBinary)
-    doFirst { profileParserHostTestBinary.get().asFile.parentFile.mkdirs() }
+    outputs.file(outputFile)
+    doFirst { outputDir.mkdirs() }
     commandLine(
         providers.environmentVariable("CC").orElse("cc").get(),
         "-std=gnu11",
@@ -109,7 +113,7 @@ val compileProfileParserHostTest = tasks.register<Exec>("compileProfileParserHos
         testSource.asFile.absolutePath,
         *nativeSources.map { it.asFile.absolutePath }.toTypedArray(),
         "-o",
-        profileParserHostTestBinary.get().asFile.absolutePath,
+        outputFile.absolutePath,
     )
 }
 

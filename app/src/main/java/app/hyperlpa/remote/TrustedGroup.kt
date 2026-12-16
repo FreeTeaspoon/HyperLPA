@@ -2,6 +2,8 @@ package app.hyperlpa.remote
 
 /** An owner provisions distinct browser-to-phone pairs, never shares an existing pair key. */
 internal object TrustedGroup {
+    private val uuidRegex = Regex("[a-f0-9-]{36}")
+
     fun apply(current: StoredDevices, sender: String, sync: GroupSync): StoredDevices {
         require(sender == current.groupOwnerId && current.peers.any { it.id == sender && it.approved && it.groupOwner })
         require(sync.revision > 0 && sync.revision >= current.groupRevision)
@@ -10,7 +12,7 @@ internal object TrustedGroup {
         val retained = current.peers.filter { it.managedBy != sender }
         val peers = sync.peers.map { peer ->
             require(peer.id != current.id && peer.id != sender && retained.none { it.id == peer.id })
-            require(listOf(peer.id, peer.pair).all { it.matches(Regex("[a-f0-9-]{36}")) })
+            require(uuidRegex.matches(peer.id) && uuidRegex.matches(peer.pair))
             require(peer.name.length in 1..80 && DeviceCrypto.decode(peer.secret).size == 32)
             peer.copy(approved = true, incoming = false, groupOwner = false, managedBy = sender)
         }

@@ -16,6 +16,14 @@ class AppSettingsValidationTest {
         assertEquals(DEFAULT_INTERFACE_SCALE, settings.densityScale)
         assertEquals(NavigationLabels.ICON_AND_TEXT, settings.navigationLabels)
         assertEquals(ProfileNameRedactionMode.NONE, settings.profileNameRedaction)
+        assertEquals(false, settings.showProfileIccidOnHome)
+        assertEquals(false, settings.showProfileProviderOnHome)
+        assertEquals(false, settings.showProfileSizeOnHome)
+        assertEquals(false, settings.showProfileRemindersOnHome)
+        assertEquals(true, settings.showProfileIconOnHome)
+        assertEquals(true, settings.showProfileNameOnHome)
+        assertEquals(true, settings.showProfileTagsOnHome)
+        assertEquals(true, settings.showProfileSwitchOnHome)
     }
 
     @Test

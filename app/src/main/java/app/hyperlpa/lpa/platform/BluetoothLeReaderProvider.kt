@@ -25,9 +25,11 @@ import app.hyperlpa.lpa.ReaderEndpoint
 import app.hyperlpa.lpa.ReaderProvider
 import app.hyperlpa.lpa.hexToByteArray
 import app.hyperlpa.lpa.toHexString
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import net.typeblog.lpac_jni.ApduInterface
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
@@ -78,15 +80,29 @@ internal class BluetoothLeReaderProvider(context: Context) : ReaderProvider {
 
     @SuppressLint("MissingPermission")
     override suspend fun listReaders(): List<ReaderEndpoint> {
-        if (!hasScanPermission() || adapter?.isEnabled != true) return emptyList()
-        val scanner = adapter.bluetoothLeScanner ?: return emptyList()
+        val activeAdapter = adapter ?: return emptyList()
+        if (!hasScanPermission() || !activeAdapter.isEnabled) return emptyList()
+        val bonded = runCatching { activeAdapter.bondedDevices }.getOrNull().orEmpty()
+        if (bonded.isEmpty()) return emptyList()
+        val expectedReaderAddresses = bonded
+            .filter { device ->
+                val lowerName = runCatching { device.name }.getOrNull().orEmpty().lowercase(Locale.ROOT)
+                lowerName.contains("beesim") ||
+                    lowerName.contains("esim_writer") ||
+                    lowerName.contains("estkme")
+            }
+            .mapTo(hashSetOf()) { it.address }
+        val scanner = activeAdapter.bluetoothLeScanner ?: return emptyList()
         val found = linkedMapOf<String, BleReader>()
+        val allExpectedFound = CompletableDeferred<Unit>()
         fun remember(reader: BleReader) {
-            synchronized(found) {
+            val done = synchronized(found) {
                 if (reader.device.address in found || found.size < MaxDiscoveredBleReaders) {
                     found[reader.device.address] = reader
                 }
+                expectedReaderAddresses.isNotEmpty() && expectedReaderAddresses.all(found::containsKey)
             }
+            if (done) allExpectedFound.complete(Unit)
         }
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -103,7 +119,7 @@ internal class BluetoothLeReaderProvider(context: Context) : ReaderProvider {
             callback,
         )
         try {
-            delay(4_000)
+            withTimeoutOrNull(1_500L) { allExpectedFound.await() }
         } finally {
             runCatching { scanner.stopScan(callback) }
         }
@@ -284,6 +300,7 @@ private class RedBleTransport(
         get() = gatt.connected
 
     override fun connect() {
+        if (connected) return
         gatt.connect()
         val service = gatt.requireService(RedServiceUuid)
         tx = service.requireCharacteristic(RedTxUuid)
@@ -318,18 +335,19 @@ private class RedBleTransport(
         val request = byteArrayOf(command.toByte(), payload.size.toByte(), (payload.size ushr 8).toByte()) + payload
         gatt.clearNotifications()
         gatt.writeChunks(tx, request)
-        val output = ArrayList<Byte>()
+        val output = ByteArrayOutputStream(256)
         var expected = -1
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
         while (System.nanoTime() < deadline) {
             val packet = gatt.takeNotification(deadline) ?: continue
-            require(output.size + packet.size <= MaxRedMessageBytes) { "RED BLE response is too large" }
-            output.addAll(packet.toList())
-            if (expected < 0 && output.size >= 3) {
-                expected = 3 + output[1].toUByte().toInt() + (output[2].toUByte().toInt() shl 8)
+            require(output.size() + packet.size <= MaxRedMessageBytes) { "RED BLE response is too large" }
+            output.write(packet)
+            if (expected < 0 && output.size() >= 3) {
+                val bytes = output.toByteArray()
+                expected = 3 + bytes[1].toUByte().toInt() + (bytes[2].toUByte().toInt() shl 8)
             }
-            if (expected >= 0) require(output.size <= expected) { "RED BLE response exceeded its declared length" }
-            if (expected >= 0 && output.size >= expected) return output.take(expected).toByteArray()
+            if (expected >= 0) require(output.size() <= expected) { "RED BLE response exceeded its declared length" }
+            if (expected >= 0 && output.size() >= expected) return output.toByteArray().copyOf(expected)
         }
         throw TimeoutException("RED BLE response timed out")
     }
@@ -344,25 +362,27 @@ private class RedBleTransport(
             .array()
         gatt.clearNotifications()
         gatt.writeChunks(tx, request)
-        val output = ArrayList<Byte>()
+        val output = ByteArrayOutputStream(256)
         var expected = -1
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (System.nanoTime() < deadline) {
             val packet = gatt.takeNotification(deadline) ?: continue
-            if (packet.size >= 10 && packet[7].toInt() and 0x80 != 0 && packet.sliceArray(1..4).all { it == 0.toByte() }) {
+            if (packet.size >= 10 && packet[7].toInt() and 0x80 != 0 &&
+                packet[1] == 0.toByte() && packet[2] == 0.toByte() && packet[3] == 0.toByte() && packet[4] == 0.toByte()
+            ) {
                 continue
             }
-            require(output.size + packet.size <= 10 + MaxBleMessageBytes) { "RED BLE 2 response is too large" }
-            output.addAll(packet.toList())
-            if (expected < 0 && output.size >= 10) {
-                val header = output.take(10).toByteArray()
+            require(output.size() + packet.size <= 10 + MaxBleMessageBytes) { "RED BLE 2 response is too large" }
+            output.write(packet)
+            if (expected < 0 && output.size() >= 10) {
+                val header = output.toByteArray()
                 val length = ByteBuffer.wrap(header, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
                 require(length in 0..MaxBleMessageBytes) { "RED BLE 2 returned an invalid CCID length" }
                 expected = 10 + length
             }
-            if (expected >= 0) require(output.size <= expected) { "RED BLE 2 response exceeded its declared length" }
-            if (expected >= 0 && output.size >= expected) {
-                val response = output.take(expected).toByteArray()
+            if (expected >= 0) require(output.size() <= expected) { "RED BLE 2 response exceeded its declared length" }
+            if (expected >= 0 && output.size() >= expected) {
+                val response = output.toByteArray()
                 val length = ByteBuffer.wrap(response, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
                 require(response.size >= 10 + length) { "RED BLE 2 returned a truncated CCID response" }
                 return response.copyOfRange(10, 10 + length)
@@ -384,6 +404,7 @@ private class SimLinkBleTransport(
         get() = gatt.connected
 
     override fun connect() {
+        if (connected) return
         gatt.connect()
         val service = gatt.requireService(SimLinkServiceUuid)
         tx = service.requireCharacteristic(SimLinkTxUuid)
@@ -451,6 +472,7 @@ private class BeeSimBleTransport(
         get() = gatt.connected
 
     override fun connect() {
+        if (connected) return
         gatt.connect()
         val characteristics = gatt.services.flatMap(BluetoothGattService::getCharacteristics)
         tx = characteristics.firstOrNull { it.uuid.toString().contains("ae01", true) && it.canWrite() }
@@ -476,12 +498,14 @@ private class BeeSimBleTransport(
         repeat(total) { index ->
             val start = index * 18
             val end = minOf(start + 18, data.size)
-            val payload = if (start < end) data.copyOfRange(start, end) else byteArrayOf()
-            gatt.writeChunks(tx, byteArrayOf(total.toByte(), (index + 1).toByte()) + payload, maxChunkSize = 20)
-            if (total > 1) Thread.sleep(10)
+            val framePayload = ByteArray(2 + (end - start))
+            framePayload[0] = total.toByte()
+            framePayload[1] = (index + 1).toByte()
+            if (start < end) data.copyInto(framePayload, destinationOffset = 2, startIndex = start, endIndex = end)
+            gatt.writeChunks(tx, framePayload, maxChunkSize = 20)
         }
 
-        val assembled = ArrayList<Byte>()
+        val assembled = ByteArrayOutputStream(256)
         var expectedFrames = -1
         var lastFrame = 0
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(100)
@@ -492,14 +516,14 @@ private class BeeSimBleTransport(
             val frame = packet[1].toUByte().toInt()
             if (totalFrames !in 1..255 || frame !in 1..totalFrames) continue
             if (frame == 1) {
-                assembled.clear()
+                assembled.reset()
                 expectedFrames = totalFrames
                 lastFrame = 0
             }
             if (expectedFrames != totalFrames) continue
             if (frame != lastFrame + 1 && frame != 1) continue
-            require(assembled.size + packet.size - 2 <= MaxBeeSimMessageBytes) { "BeeSIM response is too large" }
-            assembled.addAll(packet.copyOfRange(2, packet.size).toList())
+            require(assembled.size() + packet.size - 2 <= MaxBeeSimMessageBytes) { "BeeSIM response is too large" }
+            assembled.write(packet, 2, packet.size - 2)
             lastFrame = frame
             if (expectedFrames > 0 && frame == expectedFrames) return assembled.toByteArray()
         }
@@ -588,6 +612,7 @@ private class BleGattClient(
             connectionFuture = CompletableFuture()
             gatt = startGattConnection() ?: error("Bluetooth connection could not start")
             connectionFuture!!.get(20, TimeUnit.SECONDS)
+            runCatching { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
             servicesFuture = CompletableFuture()
             check(gatt?.discoverServices() == true) { "Bluetooth service discovery could not start" }
             servicesFuture!!.get(20, TimeUnit.SECONDS)
@@ -660,10 +685,9 @@ private class BleGattClient(
 
     private fun write(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
         val currentGatt = requireNotNull(gatt)
-        val noResponse = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 &&
-            characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0
+        val noResponse = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
         val writeType = if (noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        writeFuture = if (noResponse) null else CompletableFuture()
+        writeFuture = CompletableFuture()
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             currentGatt.writeCharacteristic(characteristic, value, writeType) == BluetoothStatusCodes.SUCCESS
         } else {
@@ -675,7 +699,7 @@ private class BleGattClient(
             }
         }
         check(started) { "Bluetooth characteristic write could not start" }
-        if (noResponse) Thread.sleep(12) else writeFuture!!.get(15, TimeUnit.SECONDS)
+        writeFuture!!.get(15, TimeUnit.SECONDS)
     }
 
     fun clearNotifications() = notifications.clear()

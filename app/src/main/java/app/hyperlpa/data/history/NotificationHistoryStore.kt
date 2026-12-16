@@ -73,6 +73,22 @@ data class NotificationHistoryEntry(
         get() = Instant.ofEpochMilli(timestampEpochMillis)
 }
 
+data class NotificationHistoryRecord(
+    val action: NotificationHistoryAction,
+    val status: NotificationHistoryStatus,
+    val trigger: NotificationHistoryTrigger,
+    val notificationOperation: NotificationOperation,
+    val endpointAddress: String?,
+    val failureCode: String? = null,
+    val profileName: String? = null,
+    val providerName: String? = null,
+    val eid: String? = null,
+    val iccid: String? = null,
+    val sequenceNumber: Long? = null,
+    val pendingNotificationPayload: String? = null,
+    val timestamp: Instant = Instant.now(),
+)
+
 /**
  * A small, durable audit trail for notification actions.
  *
@@ -119,31 +135,54 @@ class NotificationHistoryStore(
         sequenceNumber: Long? = null,
         pendingNotificationPayload: String? = null,
         timestamp: Instant = Instant.now(),
-    ) = withContext(ioDispatcher) {
-        mutex.withLock {
-            ensureLoadedLocked()
-            val entry = NotificationHistoryEntry(
-                timestampEpochMillis = timestamp.toEpochMilli().coerceAtLeast(0),
+    ) = recordAll(
+        listOf(
+            NotificationHistoryRecord(
                 action = action,
                 status = status,
                 trigger = trigger,
-                notificationOperation = notificationOperation.name,
-                endpointHost = sanitizeNotificationHost(endpointAddress),
-                failureCode = failureCode
-                    ?.trim()
-                    ?.lowercase(Locale.ROOT)
-                    ?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-                    ?.take(MaxFailureCodeLength)
-                    ?.takeIf(String::isNotEmpty),
-                profileName = sanitizeHistoryLabel(profileName),
-                providerName = sanitizeHistoryLabel(providerName),
-                eid = sanitizeNotificationEid(eid),
-                iccid = sanitizeNotificationIccid(iccid),
-                notificationAddress = sanitizeNotificationAddress(endpointAddress),
-                sequenceNumber = sequenceNumber?.takeIf { it >= 0 },
-                pendingNotificationPayload = sanitizePendingNotificationPayload(pendingNotificationPayload),
-            )
-            val updated = boundedHistory(mutableHistory.value + entry)
+                notificationOperation = notificationOperation,
+                endpointAddress = endpointAddress,
+                failureCode = failureCode,
+                profileName = profileName,
+                providerName = providerName,
+                eid = eid,
+                iccid = iccid,
+                sequenceNumber = sequenceNumber,
+                pendingNotificationPayload = pendingNotificationPayload,
+                timestamp = timestamp,
+            ),
+        ),
+    )
+
+    suspend fun recordAll(records: List<NotificationHistoryRecord>) = withContext(ioDispatcher) {
+        if (records.isEmpty()) return@withContext
+        mutex.withLock {
+            ensureLoadedLocked()
+            val newEntries = records.map { item ->
+                NotificationHistoryEntry(
+                    timestampEpochMillis = item.timestamp.toEpochMilli().coerceAtLeast(0),
+                    action = item.action,
+                    status = item.status,
+                    trigger = item.trigger,
+                    notificationOperation = item.notificationOperation.name,
+                    endpointHost = sanitizeNotificationHost(item.endpointAddress),
+                    failureCode = item.failureCode
+                        ?.trim()
+                        ?.lowercase(Locale.ROOT)
+                        ?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                        ?.take(MaxFailureCodeLength)
+                        ?.takeIf(String::isNotEmpty),
+                    profileName = sanitizeHistoryLabel(item.profileName),
+                    providerName = sanitizeHistoryLabel(item.providerName),
+                    eid = sanitizeNotificationEid(item.eid),
+                    iccid = sanitizeNotificationIccid(item.iccid),
+                    notificationAddress = sanitizeNotificationAddress(item.endpointAddress),
+                    sequenceNumber = item.sequenceNumber?.takeIf { it >= 0 },
+                    pendingNotificationPayload = sanitizePendingNotificationPayload(item.pendingNotificationPayload),
+                )
+            }
+            val updated = boundedHistory(mutableHistory.value + newEntries)
             writeToDisk(updated)
             mutableHistory.value = updated
         }
@@ -185,8 +224,11 @@ class NotificationHistoryStore(
         val backupFile = File("${file.baseFile.path}.bak")
         if (!file.baseFile.isFile && !backupFile.isFile) return emptyList()
         return run {
+            val initialCapacity = file.baseFile.length()
+                .coerceIn(8L * 1024L, MaxHistoryFileBytes.toLong())
+                .toInt()
             val bytes = file.openRead().use { input ->
-                val output = ByteArrayOutputStream()
+                val output = ByteArrayOutputStream(initialCapacity)
                 val buffer = ByteArray(8 * 1024)
                 while (true) {
                     val count = input.read(buffer)
@@ -198,41 +240,74 @@ class NotificationHistoryStore(
                 }
                 output.toByteArray()
             }
-            val document = json.decodeFromString<NotificationHistoryDocument>(bytes.decodeToString())
+            val rawText = bytes.decodeToString()
+            val document = json.decodeFromString<StoredNotificationHistoryDocument>(rawText)
             require(document.version == HistoryVersion) { "Unsupported notification history version" }
             val seenIds = mutableSetOf<String>()
-            val entries = boundedHistory(
-                document.entries.map { entry ->
-                    val stableId = entry.id.takeIf { candidate ->
-                        runCatching { java.util.UUID.fromString(candidate).toString() == candidate }.getOrDefault(false) && seenIds.add(candidate)
-                    } ?: java.util.UUID.randomUUID().toString().also(seenIds::add)
-                    entry.copy(
-                        id = stableId,
-                        timestampEpochMillis = entry.timestampEpochMillis.coerceAtLeast(0),
-                        notificationOperation = entry.notificationOperation
-                            .takeIf(AllowedOperations::contains)
-                            ?: NotificationOperation.UNKNOWN.name,
-                        endpointHost = sanitizeNotificationHost(entry.endpointHost),
-                        failureCode = entry.failureCode
-                            ?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-                            ?.take(MaxFailureCodeLength)
-                            ?.takeIf(String::isNotEmpty),
-                        profileName = sanitizeHistoryLabel(entry.profileName),
-                        providerName = sanitizeHistoryLabel(entry.providerName),
-                        eid = sanitizeNotificationEid(entry.eid),
-                        iccid = sanitizeNotificationIccid(entry.iccid),
-                        redactedIccid = sanitizeRedactedIccid(entry.redactedIccid),
-                        notificationAddress = sanitizeNotificationAddress(entry.notificationAddress),
-                        sequenceNumber = entry.sequenceNumber?.takeIf { it >= 0 },
-                        pendingNotificationPayload = sanitizePendingNotificationPayload(
-                            entry.pendingNotificationPayload,
-                        ),
-                    )
-                },
-            )
-            // Persist generated legacy IDs once, including IDs repaired after malformed input.
-            val normalized = json.encodeToString(NotificationHistoryDocument(HistoryVersion, entries))
-            if (normalized != bytes.decodeToString()) writeToDisk(entries)
+            var needsRewrite = document.entries.size > MaxNotificationHistoryEntries
+            val normalizedEntries = document.entries.map { raw ->
+                val stableId = raw.id?.takeIf { candidate ->
+                    runCatching { java.util.UUID.fromString(candidate).toString() == candidate }.getOrDefault(false) &&
+                        seenIds.add(candidate)
+                } ?: java.util.UUID.randomUUID().toString().also {
+                    seenIds.add(it)
+                    needsRewrite = true
+                }
+                val timestamp = raw.timestampEpochMillis.coerceAtLeast(0)
+                val operation = raw.notificationOperation
+                    .takeIf(AllowedOperations::contains)
+                    ?: NotificationOperation.UNKNOWN.name
+                val endpointHost = sanitizeNotificationHost(raw.endpointHost)
+                val failureCode = raw.failureCode
+                    ?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                    ?.take(MaxFailureCodeLength)
+                    ?.takeIf(String::isNotEmpty)
+                val profileName = sanitizeHistoryLabel(raw.profileName)
+                val providerName = sanitizeHistoryLabel(raw.providerName)
+                val eid = sanitizeNotificationEid(raw.eid)
+                val iccid = sanitizeNotificationIccid(raw.iccid)
+                val redactedIccid = sanitizeRedactedIccid(raw.redactedIccid)
+                val notificationAddress = sanitizeNotificationAddress(raw.notificationAddress)
+                val sequenceNumber = raw.sequenceNumber?.takeIf { it >= 0 }
+                val payload = sanitizePendingNotificationPayload(raw.pendingNotificationPayload)
+                if (
+                    timestamp != raw.timestampEpochMillis ||
+                    operation != raw.notificationOperation ||
+                    endpointHost != raw.endpointHost ||
+                    failureCode != raw.failureCode ||
+                    profileName != raw.profileName ||
+                    providerName != raw.providerName ||
+                    eid != raw.eid ||
+                    iccid != raw.iccid ||
+                    redactedIccid != raw.redactedIccid ||
+                    notificationAddress != raw.notificationAddress ||
+                    sequenceNumber != raw.sequenceNumber ||
+                    payload != raw.pendingNotificationPayload
+                ) {
+                    needsRewrite = true
+                }
+                NotificationHistoryEntry(
+                    timestampEpochMillis = timestamp,
+                    action = raw.action,
+                    status = raw.status,
+                    trigger = raw.trigger,
+                    notificationOperation = operation,
+                    endpointHost = endpointHost,
+                    failureCode = failureCode,
+                    profileName = profileName,
+                    providerName = providerName,
+                    eid = eid,
+                    iccid = iccid,
+                    redactedIccid = redactedIccid,
+                    notificationAddress = notificationAddress,
+                    sequenceNumber = sequenceNumber,
+                    pendingNotificationPayload = payload,
+                    id = stableId,
+                )
+            }
+            val entries = boundedHistory(normalizedEntries)
+            // Persist generated legacy IDs or sanitized fields once without re-encoding clean files.
+            if (needsRewrite) writeToDisk(entries)
             entries
         }
     }
@@ -265,6 +340,32 @@ class NotificationHistoryStore(
 private data class NotificationHistoryDocument(
     val version: Int,
     val entries: List<NotificationHistoryEntry>,
+)
+
+@Serializable
+private data class StoredNotificationHistoryDocument(
+    val version: Int,
+    val entries: List<StoredNotificationHistoryEntry>,
+)
+
+@Serializable
+private data class StoredNotificationHistoryEntry(
+    val timestampEpochMillis: Long,
+    val action: NotificationHistoryAction,
+    val status: NotificationHistoryStatus,
+    val trigger: NotificationHistoryTrigger,
+    val notificationOperation: String,
+    val endpointHost: String? = null,
+    val failureCode: String? = null,
+    val profileName: String? = null,
+    val providerName: String? = null,
+    val eid: String? = null,
+    val iccid: String? = null,
+    val redactedIccid: String? = null,
+    val notificationAddress: String? = null,
+    val sequenceNumber: Long? = null,
+    val pendingNotificationPayload: String? = null,
+    val id: String? = null,
 )
 
 internal const val MaxNotificationHistoryEntries = 1_000

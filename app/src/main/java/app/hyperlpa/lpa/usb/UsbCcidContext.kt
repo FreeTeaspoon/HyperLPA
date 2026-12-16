@@ -7,6 +7,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -23,7 +24,7 @@ class UsbCcidContext private constructor(
     private val bulkIn: UsbEndpoint,
     private val bulkOut: UsbEndpoint,
     val verboseLoggingFlow: Flow<Boolean>,
-    val useTpdu: Boolean
+    private val forceTpdu: Boolean,
 ) {
     companion object {
         fun createFromUsbDevice(
@@ -50,7 +51,7 @@ class UsbCcidContext private constructor(
                 bulkIn,
                 bulkOut,
                 verboseLoggingFlow,
-                useTpdu
+                useTpdu,
             )
         }.getOrNull()
     }
@@ -64,13 +65,18 @@ class UsbCcidContext private constructor(
     private var closed = false
     lateinit var transceiver: UsbCcidTransceiver
     var atr: ByteArray? = null
+    var ccidDescription: UsbCcidDescription? = null
+        private set
+    var useTpdu: Boolean = forceTpdu
+        private set
     var hasAutomaticPps: Boolean = false
         private set
 
     val isConnected: Boolean
         get() = initialized && !closed
 
-    fun isVerboseLoggingEnabled(): Boolean = runBlocking { verboseLoggingFlow.first() }
+    fun isVerboseLoggingEnabled(): Boolean =
+        (verboseLoggingFlow as? StateFlow<Boolean>)?.value ?: runBlocking { verboseLoggingFlow.first() }
 
     @Synchronized
     fun connect() {
@@ -79,15 +85,17 @@ class UsbCcidContext private constructor(
         }
         check(!closed) { "USB CCID connection is already closed" }
 
-        val ccidDescription = UsbCcidDescription.fromRawDescriptors(conn.rawDescriptors)
+        val description = UsbCcidDescription.fromRawDescriptors(conn.rawDescriptors)
             ?: throw IllegalArgumentException("USB device has no valid CCID descriptor")
 
-        if (!ccidDescription.hasT0Protocol) {
+        if (!description.hasT0Protocol) {
             throw IllegalArgumentException("Unsupported card reader; T=0 support is required")
         }
-        hasAutomaticPps = ccidDescription.hasAutomaticPps
+        ccidDescription = description
+        useTpdu = forceTpdu || description.isTpduExchangeLevel
+        hasAutomaticPps = description.hasAutomaticPps
 
-        transceiver = UsbCcidTransceiver(conn, bulkIn, bulkOut, ccidDescription, verboseLoggingFlow)
+        transceiver = UsbCcidTransceiver(conn, bulkIn, bulkOut, description, verboseLoggingFlow)
 
         try {
             // 6.1.1.1 PC_to_RDR_IccPowerOn (Page 20 of 40)
@@ -95,6 +103,8 @@ class UsbCcidContext private constructor(
             atr = transceiver.iccPowerOn().data
         } catch (e: Exception) {
             atr = null
+            ccidDescription = null
+            useTpdu = forceTpdu
             hasAutomaticPps = false
             initialized = false
             if (allowDisconnect) closeConnection()
@@ -106,9 +116,24 @@ class UsbCcidContext private constructor(
 
     @Synchronized
     fun disconnect() {
-        if (allowDisconnect) closeConnection()
+        if (allowDisconnect) {
+            closeConnection()
+            initialized = false
+            atr = null
+            ccidDescription = null
+            useTpdu = forceTpdu
+            hasAutomaticPps = false
+        }
+    }
+
+    @Synchronized
+    fun forceClose() {
+        allowDisconnect = true
+        closeConnection()
         initialized = false
         atr = null
+        ccidDescription = null
+        useTpdu = forceTpdu
         hasAutomaticPps = false
     }
 

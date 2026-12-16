@@ -28,7 +28,6 @@ import app.hyperlpa.data.metadata.ProfileMetadataStore
 import app.hyperlpa.data.metadata.normalizeReminderLabel
 import app.hyperlpa.data.settings.AppSettingsStore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
 import java.nio.charset.StandardCharsets
@@ -58,7 +57,7 @@ class ProfileReminderWorker(
         val currentState = try {
             val storedReminder = metadataStore.reminderDeliveryRecord(iccid)
             ReminderDeliveryState(
-                scheduledRemindersEnabled = settingsStore.settings.first().scheduledReminders,
+                scheduledRemindersEnabled = settingsStore.readScheduledReminders(),
                 storedReminderEpochMillis = storedReminder?.epochMillis,
                 expectedReminderEpochMillis = expectedEpochMillis,
                 storedReminderLabel = storedReminder?.label,
@@ -83,7 +82,7 @@ class ProfileReminderWorker(
         val delivered = try {
             // Re-check the global setting after claiming so disabling reminders while the worker
             // starts does not intentionally post. Permission is checked again by the notifier.
-            settingsStore.settings.first().scheduledReminders &&
+            settingsStore.readScheduledReminders() &&
                 metadataStore.isReminderDeliveryClaimCurrent(
                     iccid,
                     expectedEpochMillis,
@@ -219,6 +218,7 @@ fun scheduleProfileReminder(
     val request = OneTimeWorkRequestBuilder<ProfileReminderWorker>()
         .addTag(ProfileReminderWorker.WorkTag)
         .addTag(reminderWorkIdentityTag(iccid))
+        .addTag(reminderWorkScheduleTag(iccid, dateOnlyReminderAt.toEpochMilli(), label))
         .setInitialDelay(delay, TimeUnit.MILLISECONDS)
         .setInputData(
             workDataOf(
@@ -231,11 +231,17 @@ fun scheduleProfileReminder(
     return manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, request)
 }
 
-internal fun reminderWorkIdentityTag(iccid: String): String {
+internal fun reminderWorkIdentityTag(iccid: String): String =
+    digestTag(ReminderIdentityTagPrefix, iccid)
+
+internal fun reminderWorkScheduleTag(iccid: String, epochMillis: Long, label: String): String =
+    digestTag(ReminderScheduleTagPrefix, "$iccid|$epochMillis|$label")
+
+private fun digestTag(prefix: String, input: String): String {
     val digest = MessageDigest.getInstance("SHA-256")
-        .digest(iccid.toByteArray(StandardCharsets.UTF_8))
-    return buildString(ReminderIdentityTagPrefix.length + ReminderIdentityDigestBytes * 2) {
-        append(ReminderIdentityTagPrefix)
+        .digest(input.toByteArray(StandardCharsets.UTF_8))
+    return buildString(prefix.length + ReminderIdentityDigestBytes * 2) {
+        append(prefix)
         repeat(ReminderIdentityDigestBytes) { index ->
             append(HexDigits[(digest[index].toInt() ushr 4) and 0x0f])
             append(HexDigits[digest[index].toInt() and 0x0f])
@@ -245,5 +251,6 @@ internal fun reminderWorkIdentityTag(iccid: String): String {
 
 private const val TestNotificationId = 0x48595045
 private const val ReminderIdentityTagPrefix = "profile-reminder-id-"
+private const val ReminderScheduleTagPrefix = "profile-reminder-spec-"
 private const val ReminderIdentityDigestBytes = 16
 private const val HexDigits = "0123456789abcdef"

@@ -3,10 +3,12 @@
 package app.hyperlpa.data.metadata
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.WorkInfo
 import androidx.work.await
 import androidx.work.WorkManager
 import app.hyperlpa.R
@@ -14,6 +16,7 @@ import app.hyperlpa.domain.model.takeUnicodeCodePoints
 import app.hyperlpa.reminders.ProfileReminderWorker
 import app.hyperlpa.reminders.normalizeReminderInstant
 import app.hyperlpa.reminders.reminderWorkIdentityTag
+import app.hyperlpa.reminders.reminderWorkScheduleTag
 import app.hyperlpa.reminders.scheduleProfileReminder
 import app.hyperlpa.reminders.withProfileReminderIsolation
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,7 @@ data class StoredProfileMetadata(
     val isProviderIconHidden: Boolean = false,
 )
 
+@Immutable
 @Serializable
 data class ProfileMetadata(
     val tags: Set<String> = emptySet(),
@@ -85,37 +89,37 @@ class ProfileMetadataStore(context: Context) {
     private val dataStore = appContext.profileMetadataDataStore
     private val json = Json { ignoreUnknownKeys = true }
     private val iconStorage = ProfileIconStorage(appContext)
+    private val decodeCacheLock = Any()
+    private var cachedMetadataRaw: String? = null
+    private var cachedMetadataInitialized = false
+    private var cachedStoredMetadata: Map<String, StoredProfileMetadata> = emptyMap()
+    private var cachedDomainMetadata: Map<String, ProfileMetadata> = emptyMap()
+    private var cachedProviderIconsRaw: String? = null
+    private var cachedProviderIconsInitialized = false
+    private var cachedProviderIcons: Map<String, String> = emptyMap()
+    private var cachedEuiccNamesRaw: String? = null
+    private var cachedEuiccNamesInitialized = false
+    private var cachedEuiccNames: Map<String, String> = emptyMap()
 
     val metadata: Flow<Map<String, ProfileMetadata>> = dataStore.data
         .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
-        .map { preferences ->
-            readStored(preferences[MetadataJson])
-                .mapValues { (_, value) -> value.toDomain() }
-        }
+        .map { preferences -> decodeDomainMetadataCached(preferences[MetadataJson]) }
 
     val providerIcons: Flow<Map<String, String>> = dataStore.data
         .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
-        .map { preferences ->
-            preferences[ProviderIconsJson]
-                ?.let { raw -> runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull() }
-                .orEmpty()
-        }
+        .map { preferences -> decodeProviderIconsCached(preferences[ProviderIconsJson]) }
 
     val euiccNames: Flow<Map<String, String>> = dataStore.data
         .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
-        .map { preferences -> readEuiccNames(preferences[EuiccNamesJson]) }
+        .map { preferences -> decodeEuiccNamesCached(preferences[EuiccNamesJson]) }
 
     /** Reads metadata and provider icons from one coherent DataStore preferences emission. */
     suspend fun snapshot(): ProfileMetadataSnapshot {
         val preferences = dataStore.data.first()
         return ProfileMetadataSnapshot(
-            metadata = readStored(preferences[MetadataJson]),
-            providerIcons = preferences[ProviderIconsJson]
-                ?.let { raw ->
-                    runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull()
-                }
-                .orEmpty(),
-            euiccNames = readEuiccNames(preferences[EuiccNamesJson]),
+            metadata = decodeStoredMetadataCached(preferences[MetadataJson]),
+            providerIcons = decodeProviderIconsCached(preferences[ProviderIconsJson]),
+            euiccNames = decodeEuiccNamesCached(preferences[EuiccNamesJson]),
         )
     }
 
@@ -298,10 +302,9 @@ class ProfileMetadataStore(context: Context) {
             // display labels only; they must never exclude a disconnected or search-hidden
             // profile from repair.
             val fallbackLabel = appContext.getString(R.string.profile_reminder_profile_fallback)
-            var stored = emptyMap<String, StoredProfileMetadata>()
-            dataStore.edit { preferences ->
-                val rawCurrent = readStoredStrict(preferences[MetadataJson])
-                val current = (rawCurrent ?: readStored(preferences[MetadataJson]))
+            fun normalizeMetadataMap(raw: String?): Pair<Map<String, StoredProfileMetadata>, Boolean> {
+                val rawCurrent = readStoredStrict(raw)
+                val current = (rawCurrent ?: readStored(raw))
                     .mapValues { (_, value) -> value.toDateOnlyReminder() }
                     .toMutableMap()
                 var changed = rawCurrent != null && current != rawCurrent
@@ -325,12 +328,51 @@ class ProfileMetadataStore(context: Context) {
                         changed = true
                     }
                 }
-                if (changed) preferences[MetadataJson] = json.encodeToString(current)
-                stored = current
+                return current to changed
+            }
+
+            val initialRaw = dataStore.data.first()[MetadataJson]
+            val (initialNormalized, initialChanged) = normalizeMetadataMap(initialRaw)
+            var stored = initialNormalized
+            if (initialChanged) {
+                dataStore.edit { preferences ->
+                    val (updated, changed) = normalizeMetadataMap(preferences[MetadataJson])
+                    if (changed) preferences[MetadataJson] = json.encodeToString(updated)
+                    stored = updated
+                }
             }
 
             val schedules = buildPersistedReminderSchedules(stored, fallbackLabel)
+            val existingWorkInfos = try {
+                withContext(Dispatchers.IO) {
+                    WorkManager.getInstance(appContext)
+                        .getWorkInfosByTag(ProfileReminderWorker.WorkTag)
+                        .get()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+            val activeWorkByIdentityTag = existingWorkInfos
+                ?.filter { info ->
+                    info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.RUNNING
+                }
+                ?.groupBy { info -> info.tags.firstOrNull { it.startsWith("profile-reminder-id-") } }
+
             val schedulingFailure = collectReminderOperationFailures(schedules) { schedule ->
+                if (enabled && activeWorkByIdentityTag != null) {
+                    val idTag = reminderWorkIdentityTag(schedule.iccid)
+                    val specTag = reminderWorkScheduleTag(
+                        iccid = schedule.iccid,
+                        epochMillis = schedule.reminderAt.toEpochMilli(),
+                        label = schedule.label,
+                    )
+                    val matchingInfos = activeWorkByIdentityTag[idTag].orEmpty()
+                    if (matchingInfos.size == 1 && specTag in matchingInfos[0].tags) {
+                        return@collectReminderOperationFailures
+                    }
+                }
                 scheduleProfileReminder(
                     context = appContext,
                     iccid = schedule.iccid,
@@ -345,13 +387,15 @@ class ProfileMetadataStore(context: Context) {
             try {
                 val activeIdentityTags = schedules
                     .mapTo(mutableSetOf()) { schedule -> reminderWorkIdentityTag(schedule.iccid) }
-                withContext(Dispatchers.IO) {
+                val workInfosToCheck = existingWorkInfos ?: withContext(Dispatchers.IO) {
                     WorkManager.getInstance(appContext)
                         .getWorkInfosByTag(ProfileReminderWorker.WorkTag)
                         .get()
                 }
+                workInfosToCheck
                     .filter { info ->
-                        !enabled || info.tags.none(activeIdentityTags::contains)
+                        !info.state.isFinished &&
+                            (!enabled || info.tags.none(activeIdentityTags::contains))
                     }
                     .forEach { info ->
                         WorkManager.getInstance(appContext).cancelWorkById(info.id).await()
@@ -616,6 +660,65 @@ class ProfileMetadataStore(context: Context) {
         }
     }
 
+    private fun decodeStoredMetadataCached(raw: String?): Map<String, StoredProfileMetadata> {
+        synchronized(decodeCacheLock) {
+            if (cachedMetadataInitialized && cachedMetadataRaw == raw) {
+                return cachedStoredMetadata
+            }
+        }
+        val stored = readStored(raw)
+        val domain = stored.mapValues { (_, value) -> value.toDomainAlreadyNormalized() }
+        synchronized(decodeCacheLock) {
+            cachedMetadataRaw = raw
+            cachedStoredMetadata = stored
+            cachedDomainMetadata = domain
+            cachedMetadataInitialized = true
+        }
+        return stored
+    }
+
+    private fun decodeDomainMetadataCached(raw: String?): Map<String, ProfileMetadata> {
+        synchronized(decodeCacheLock) {
+            if (cachedMetadataInitialized && cachedMetadataRaw == raw) {
+                return cachedDomainMetadata
+            }
+        }
+        decodeStoredMetadataCached(raw)
+        return synchronized(decodeCacheLock) { cachedDomainMetadata }
+    }
+
+    private fun decodeProviderIconsCached(raw: String?): Map<String, String> {
+        synchronized(decodeCacheLock) {
+            if (cachedProviderIconsInitialized && cachedProviderIconsRaw == raw) {
+                return cachedProviderIcons
+            }
+        }
+        val decoded = raw
+            ?.let { value -> runCatching { json.decodeFromString<Map<String, String>>(value) }.getOrNull() }
+            .orEmpty()
+        synchronized(decodeCacheLock) {
+            cachedProviderIconsRaw = raw
+            cachedProviderIcons = decoded
+            cachedProviderIconsInitialized = true
+        }
+        return decoded
+    }
+
+    private fun decodeEuiccNamesCached(raw: String?): Map<String, String> {
+        synchronized(decodeCacheLock) {
+            if (cachedEuiccNamesInitialized && cachedEuiccNamesRaw == raw) {
+                return cachedEuiccNames
+            }
+        }
+        val decoded = readEuiccNames(raw)
+        synchronized(decodeCacheLock) {
+            cachedEuiccNamesRaw = raw
+            cachedEuiccNames = decoded
+            cachedEuiccNamesInitialized = true
+        }
+        return decoded
+    }
+
     private fun readStored(raw: String?): Map<String, StoredProfileMetadata> =
         readStoredStrict(raw)
             .orEmpty()
@@ -636,6 +739,19 @@ class ProfileMetadataStore(context: Context) {
     private fun readEuiccNames(raw: String?): Map<String, String> = sanitizeEuiccNames(
         raw?.let { value -> runCatching { json.decodeFromString<Map<String, String>>(value) }.getOrNull() }
             .orEmpty(),
+    )
+
+    private fun StoredProfileMetadata.toDomainAlreadyNormalized(): ProfileMetadata = ProfileMetadata(
+        tags = tags,
+        reminderAt = reminderEpochMillis?.let(Instant::ofEpochMilli),
+        reminderLabel = normalizeReminderLabel(reminderLabel),
+        iconUri = iconUri,
+        smdpAddress = smdpAddress,
+        installedBytes = installedBytes,
+        installedEid = installedEid,
+        providerKey = providerKey,
+        isPinned = isPinned,
+        isProviderIconHidden = isProviderIconHidden,
     )
 
     private fun StoredProfileMetadata.toDomain(): ProfileMetadata = ProfileMetadata(

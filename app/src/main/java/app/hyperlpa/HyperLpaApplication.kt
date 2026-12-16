@@ -11,10 +11,10 @@ import app.hyperlpa.data.settings.AppSettingsStore
 import app.hyperlpa.data.support.SupportReportBuilder
 import app.hyperlpa.provisioning.ProvisioningCoordinator
 import app.hyperlpa.ui.components.ProfileArtworkSnapshots
+import com.google.i18n.phonenumbers.PhoneNumberUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -42,10 +42,18 @@ class HyperLpaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Prewarm onboarding wordmark UDF and language globe atlas in parallel off the main thread
+        // so both are ready before MainActivity draws frame 0.
+        applicationScope.launch(Dispatchers.Default) {
+            runCatching { app.hyperlpa.ui.screens.OnboardingWordmarkCache.obtain(getString(R.string.app_name)) }
+        }
+        applicationScope.launch(Dispatchers.Default) {
+            runCatching { app.hyperlpa.ui.screens.preloadOnboardingGlobe(resources) }
+        }
         // A restore spans two DataStores. If the process died between their commits, recover the
         // previous complete generation before any repository, worker, or UI can observe it.
-        runBlocking(Dispatchers.IO) {
-            if (HyperLpaBackupManager.hasInterruptedRestore(this@HyperLpaApplication)) {
+        if (HyperLpaBackupManager.hasInterruptedRestore(this@HyperLpaApplication)) {
+            runBlocking(Dispatchers.IO) {
                 try {
                     backupManager.recoverInterruptedRestore()
                 } catch (error: Exception) {
@@ -55,6 +63,13 @@ class HyperLpaApplication : Application() {
                     Log.e(RestoreLogTag, "Interrupted restore recovery will be retried", error)
                 }
             }
+        }
+        if (BuildConfig.HAS_PRIVILEGED_TELEPHONY) {
+            runCatching {
+                HiddenApiBypass.addHiddenApiExemptions("Landroid/telephony/", "Lcom/android/internal/telephony/")
+            }
+        }
+        applicationScope.launch {
             if (!HyperLpaBackupManager.hasInterruptedRestore(this@HyperLpaApplication)) {
                 // A process can stop after an icon is copied or promoted but before its metadata
                 // transaction commits. Do not run this while a valid restore journal still needs
@@ -62,10 +77,8 @@ class HyperLpaApplication : Application() {
                 runCatching { metadataStore.cleanupOrphanedIconFiles() }
             }
         }
-        if (BuildConfig.HAS_PRIVILEGED_TELEPHONY) {
-            runCatching {
-                HiddenApiBypass.addHiddenApiExemptions("Landroid/telephony/", "Lcom/android/internal/telephony/")
-            }
+        applicationScope.launch(Dispatchers.Default) {
+            runCatching { PhoneNumberUtil.getInstance() }
         }
         applicationScope.launch { ProfileArtworkSnapshots.prewarm(this@HyperLpaApplication) }
         applicationScope.launch {
@@ -80,7 +93,7 @@ class HyperLpaApplication : Application() {
             runCatching {
                 metadataStore.syncReminders(
                     reminders = emptyMap(),
-                    enabled = settingsStore.settings.first().scheduledReminders,
+                    enabled = settingsStore.readScheduledReminders(),
                 )
             }
         }

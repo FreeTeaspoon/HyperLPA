@@ -22,7 +22,12 @@ data class PhoneNotificationEntry(
     val timestamp: Long,
     val notificationKey: String = "",
     val appLabel: String = "",
-)
+) {
+    @kotlinx.serialization.Transient
+    internal val cachedInboxVersion: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        computeInboxVersion(this)
+    }
+}
 
 @Serializable
 private data class PhoneNotificationDocument(val entries: List<PhoneNotificationEntry> = emptyList())
@@ -31,24 +36,45 @@ internal class PhoneNotificationStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "phone-notifications.v1"))
     private val alias = "${context.packageName}.phone-notifications.v1"
     private val aad = "HyperLPA phone notification history v1".toByteArray()
+    @Volatile private var cachedKey: SecretKey? = null
+    private var cachedEntries: List<PhoneNotificationEntry>? = null
 
     private fun key(): SecretKey {
+        cachedKey?.let { return it }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256).build())
-            generateKey()
-        }
+        val resolved = (store.getKey(alias, null) as? SecretKey)
+            ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build())
+                generateKey()
+            }
+        cachedKey = resolved
+        return resolved
     }
 
     @Synchronized
     fun list(): List<PhoneNotificationEntry> {
+        val now = System.currentTimeMillis()
+        val stored = cachedEntries ?: loadFromDisk()
+        val current = stored.filter {
+            it.timestamp > now - RetentionMillis &&
+                (it.title.isNotBlank() || it.text.isNotBlank())
+        }.takeLast(MaxEntries)
+        if (stored.size != current.size) {
+            write(current)
+        } else if (cachedEntries == null) {
+            cachedEntries = current
+        }
+        return current
+    }
+
+    private fun loadFromDisk(): List<PhoneNotificationEntry> {
         if (!file.baseFile.exists() && !File("${file.baseFile.path}.bak").exists()) return emptyList()
+        val initialCapacity = file.baseFile.length().toInt().coerceIn(256, MaxBytes)
         val bytes = file.openRead().use { input ->
-            val output = java.io.ByteArrayOutputStream()
+            val output = java.io.ByteArrayOutputStream(initialCapacity)
             val buffer = ByteArray(8192)
             while (true) {
                 val count = input.read(buffer)
@@ -62,15 +88,9 @@ internal class PhoneNotificationStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(aad)
-        val stored = DeviceJson.decodeFromString(
+        return DeviceJson.decodeFromString(
             PhoneNotificationDocument.serializer(), cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString(),
         ).entries
-        val current = stored.filter {
-            it.timestamp > System.currentTimeMillis() - RetentionMillis &&
-                (it.title.isNotBlank() || it.text.isNotBlank())
-        }.takeLast(MaxEntries)
-        if (stored.size != current.size) write(current)
-        return current
     }
 
     @Synchronized
@@ -99,6 +119,7 @@ internal class PhoneNotificationStore(context: Context) {
         val output = file.startWrite()
         try { output.write(cipher.iv + cipher.doFinal(plaintext)); file.finishWrite(output) }
         catch (error: Throwable) { file.failWrite(output); throw error }
+        cachedEntries = entries
     }
 
     private companion object {

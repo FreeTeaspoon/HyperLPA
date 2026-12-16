@@ -274,9 +274,9 @@ internal fun boundSupportReport(lines: List<String>): String {
     return output.toString()
 }
 
-private fun Instant.asUtcText(): String = DateTimeFormatter.ISO_INSTANT
-    .withZone(ZoneOffset.UTC)
-    .format(this)
+private val UtcInstantFormatter: DateTimeFormatter = DateTimeFormatter.ISO_INSTANT.withZone(ZoneOffset.UTC)
+
+private fun Instant.asUtcText(): String = UtcInstantFormatter.format(this)
 
 internal const val MaxSupportReportChars = 64 * 1024
 internal const val MaxSupportLogEntries = 50

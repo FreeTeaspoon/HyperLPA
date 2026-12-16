@@ -1,9 +1,12 @@
 package app.hyperlpa.lpa.platform
 
+import android.content.ContentProviderClient
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.os.Bundle
+import android.os.DeadObjectException
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.core.os.BundleCompat
 import app.hyperlpa.R
@@ -37,6 +40,8 @@ internal class NBridgeReaderProvider(context: Context) : ReaderProvider {
             )
         }
     }
+
+    override fun close() = client.close()
 }
 
 private class NBridgeClient(private val context: Context) {
@@ -56,8 +61,19 @@ private class NBridgeClient(private val context: Context) {
     }
 
     private val providerUri = "content://$NBridgeAuthority".toUri()
+    private val clientLock = Any()
+    private var providerClient: ContentProviderClient? = null
+    private var trustedVerifiedAtElapsedMs: Long = 0L
 
     fun isAvailable(): Boolean = trustedProvider() != null
+
+    fun close() {
+        synchronized(clientLock) {
+            runCatching { providerClient?.close() }
+            providerClient = null
+            trustedVerifiedAtElapsedMs = 0L
+        }
+    }
 
     fun listSlots(): List<Bundle> {
         val response = call("listSlots")
@@ -116,9 +132,53 @@ private class NBridgeClient(private val context: Context) {
         )
     }
 
+    private fun acquireTrustedClient(): ContentProviderClient = synchronized(clientLock) {
+        val now = SystemClock.elapsedRealtime()
+        val existing = providerClient
+        if (existing != null && now - trustedVerifiedAtElapsedMs < TrustCacheTtlMs) {
+            return existing
+        }
+        if (trustedProvider() == null) {
+            runCatching { existing?.close() }
+            providerClient = null
+            trustedVerifiedAtElapsedMs = 0L
+            error("The trusted OTBridge provider is not installed")
+        }
+        trustedVerifiedAtElapsedMs = now
+        existing ?: context.contentResolver.acquireUnstableContentProviderClient(NBridgeAuthority)
+            ?.also { providerClient = it }
+            ?: error("Unable to acquire the OTBridge provider client")
+    }
+
+    private fun invalidateClient(failed: ContentProviderClient) {
+        synchronized(clientLock) {
+            if (providerClient === failed) {
+                runCatching { failed.close() }
+                providerClient = null
+                trustedVerifiedAtElapsedMs = 0L
+            }
+        }
+    }
+
     private fun call(method: String, extras: Bundle? = null): Bundle {
-        check(trustedProvider() != null) { "The trusted OTBridge provider is not installed" }
-        val response = context.contentResolver.call(providerUri, method, null, extras) ?: Bundle.EMPTY
+        val response = try {
+            val client = acquireTrustedClient()
+            try {
+                client.call(method, null, extras) ?: Bundle.EMPTY
+            } catch (dead: DeadObjectException) {
+                invalidateClient(client)
+                acquireTrustedClient().call(method, null, extras) ?: Bundle.EMPTY
+            }
+        } catch (error: IllegalStateException) {
+            throw error
+        } catch (error: SecurityException) {
+            synchronized(clientLock) {
+                runCatching { providerClient?.close() }
+                providerClient = null
+                trustedVerifiedAtElapsedMs = 0L
+            }
+            throw error
+        }
         if (response.containsKey("ok") && !response.getBoolean("ok")) {
             val code = response.getString("errorCode").orEmpty()
             val message = response.getString("errorMessage").orEmpty()
@@ -169,6 +229,7 @@ private class NBridgeClient(private val context: Context) {
 
 private const val NBridgeAuthority = "ee.nekoko.nbridge.provider"
 private const val NBridgeTrustedPackage = "ee.nekoko.nbridge"
+private const val TrustCacheTtlMs = 30_000L
 
 internal fun matchesNBridgeTrustPolicy(
     packageName: String?,

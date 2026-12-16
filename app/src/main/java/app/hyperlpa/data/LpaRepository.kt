@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.collect
 import app.hyperlpa.data.cloud.decodeMccMnc
 import app.hyperlpa.data.history.NotificationHistoryAction
 import app.hyperlpa.data.history.NotificationHistoryEntry
+import app.hyperlpa.data.history.NotificationHistoryRecord
 import app.hyperlpa.data.history.NotificationHistoryStatus
 import app.hyperlpa.data.history.NotificationHistoryStore
 import app.hyperlpa.data.history.NotificationHistoryTrigger
@@ -226,6 +227,8 @@ class LpaRepository(
     private val initialNotificationJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
     private val initialEuiccMetadataJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
     private val postSwitchFollowUpJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+    private val slowDiscoveryJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+    private val discoveryGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private val readerSnapshots = object : LinkedHashMap<String, ReaderSnapshot>(4, 0.75f, true) {
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<String, ReaderSnapshot>,
@@ -348,8 +351,9 @@ class LpaRepository(
     suspend fun discoverReaders(
         autoConnect: Boolean = true,
         includeRemoteReaders: Boolean = settings.autoLoadRemoteReaders,
+        providerKinds: Set<ReaderKind>? = null,
     ) {
-        deviceController.value?.discover()
+        if (providerKinds == null) deviceController.value?.discover()
         cancelDeferredCardFollowUp()
         operationMutex.withLock {
             // Discovery also runs after SIM broadcasts and permission results, so it must not
@@ -358,7 +362,7 @@ class LpaRepository(
                 LpaOperation.DiscoveringReaders(appContext.getString(R.string.reader_loading)),
                 clearFailure = false,
             ) {
-                discoverReadersInternal(autoConnect, includeRemoteReaders)
+                discoverReadersInternal(autoConnect, includeRemoteReaders, providerKinds = providerKinds)
             }
         }
     }
@@ -422,16 +426,32 @@ class LpaRepository(
         autoConnect: Boolean,
         includeRemoteReaders: Boolean,
         preserveSelectedSession: Boolean = false,
+        providerKinds: Set<ReaderKind>? = null,
     ) {
+            val generation = discoveryGeneration.incrementAndGet()
+            slowDiscoveryJob.getAndSet(null)?.cancel()
             val previouslySelectedId = mutableState.value.selectedReaderId ?: selectedReaderTargetId
             val previouslySelectedEndpoint = previouslySelectedId?.let(endpointById::get)
             endpointById.clear()
             val enabledProviders = providers
                 .filter { (kind, _) ->
-                    kind.enabledBy(settings) && (kind != ReaderKind.REMOTE || includeRemoteReaders)
+                    (providerKinds == null || kind in providerKinds) &&
+                        kind.enabledBy(settings) &&
+                        (kind != ReaderKind.REMOTE || includeRemoteReaders)
                 }
+            val preferredSlowReader = listOfNotNull(previouslySelectedId, settings.lastReaderId)
+                .any { id -> id.startsWith("ble:") || id.startsWith("remote:") }
+            val (slowProviders, fastProviders) = enabledProviders.partition { (kind, _) ->
+                kind == ReaderKind.BLE || kind == ReaderKind.REMOTE
+            }
+            val deferSlowProviders = providerKinds == null &&
+                autoConnect &&
+                fastProviders.isNotEmpty() &&
+                slowProviders.isNotEmpty() &&
+                !preferredSlowReader
+            val initialProviders = if (deferSlowProviders) fastProviders else enabledProviders
             val discoveredByProvider = supervisorScope {
-                enabledProviders.map { (kind, provider) ->
+                initialProviders.map { (kind, provider) ->
                     async {
                         val result = try {
                             Result.success(provider.listReaders())
@@ -487,6 +507,7 @@ class LpaRepository(
                 initialized = true,
             )
 
+            var connected = false
             if (autoConnect && endpoints.isNotEmpty()) {
                 val available = endpoints.filter { endpoint -> endpoint.info.available }
                 val current = previouslySelectedId
@@ -496,7 +517,6 @@ class LpaRepository(
                     preferredReaderId = settings.lastReaderId,
                     availableReaderIds = available.map { endpoint -> endpoint.info.id },
                 ).mapNotNull(endpointById::get)
-                var connected = false
                 var lastFailure: Throwable? = null
                 if (session != null && current != null) {
                     try {
@@ -547,6 +567,56 @@ class LpaRepository(
                     euiccInfo = null,
                     readerSnapshotPendingRefresh = false,
                 )
+            }
+
+            if (deferSlowProviders) {
+                val slowJob = backgroundScope.launch {
+                    val slowResults = supervisorScope {
+                        slowProviders.map { (kind, provider) ->
+                            async {
+                                val result = try {
+                                    Result.success(provider.listReaders())
+                                } catch (error: Throwable) {
+                                    if (error is CancellationException) throw error
+                                    Result.failure(error)
+                                }
+                                kind to result
+                            }
+                        }.awaitAll()
+                    }
+                    operationMutex.withLock {
+                        if (discoveryGeneration.get() != generation) return@withLock
+                        val addedEndpoints = buildList {
+                            slowResults.forEach { (kind, result) ->
+                                result.onFailure { error ->
+                                    log(
+                                        LogLevel.WARNING,
+                                        "Reader",
+                                        "$kind discovery failed: ${error.message ?: error.javaClass.simpleName}",
+                                    )
+                                }.getOrDefault(emptyList()).forEach { endpoint ->
+                                    if (endpoint.info.id !in endpointById) {
+                                        endpointById[endpoint.info.id] = endpoint
+                                        add(endpoint)
+                                    }
+                                }
+                            }
+                        }
+                        if (addedEndpoints.isEmpty()) return@withLock
+                        mutableState.value = mutableState.value.copy(
+                            readers = (mutableState.value.readers + addedEndpoints.map(ReaderEndpoint::info))
+                                .distinctBy(ReaderInfo::id),
+                        )
+                        if (session == null && autoConnect) {
+                            val candidate = addedEndpoints.firstOrNull { it.info.available }
+                            if (candidate != null) {
+                                runCatching { connectInternal(candidate) }
+                            }
+                        }
+                    }
+                }
+                slowDiscoveryJob.getAndSet(slowJob)?.cancel()
+                slowJob.invokeOnCompletion { slowDiscoveryJob.compareAndSet(slowJob, null) }
             }
     }
 
@@ -864,7 +934,7 @@ class LpaRepository(
 
     private suspend fun renameProfileLocal(iccid: String, nickname: String) = operationMutex.withLock {
         withOperation(LpaOperation.Renaming(iccid)) {
-            prepareMutationSession()
+            prepareProfileSwitchSession(iccid)
             val trimmedNickname = nickname.trim()
             requireSession().assistant.setNickname(iccid, trimmedNickname)
             mutableState.value = mutableState.value.copy(
@@ -872,7 +942,7 @@ class LpaRepository(
                     if (profile.iccid == iccid) profile.copy(nickname = trimmedNickname) else profile
                 },
             )
-            refreshAfterMutation("Profile rename")
+            refreshAfterProfileSwitch(reconnectFirst = false)
         }
     }
 
@@ -917,7 +987,7 @@ class LpaRepository(
             }
             onReady()
             BoundProfileDownloadResult.Attempted(
-                downloadProfileLocked(request, confirmBeforeInstall),
+                downloadProfileLocked(request, confirmBeforeInstall, sessionPrepared = true),
             )
         }
     }
@@ -931,6 +1001,7 @@ class LpaRepository(
     private suspend fun downloadProfileLocked(
         request: DownloadRequest,
         confirmBeforeInstall: Boolean,
+        sessionPrepared: Boolean = false,
     ): OperationOutcome {
         downloadCancellationRequested.set(false)
         mutableState.value = mutableState.value.copy(completedProfileDownload = null)
@@ -950,7 +1021,7 @@ class LpaRepository(
                 }
                 val downloadJob = currentCoroutineContext()[Job]
                 val smdpAddress = normalizeRspServerAddress(request.smdpAddress)
-                prepareMutationSession()
+                if (!sessionPrepared) prepareMutationSession()
                 if (settings.notificationBeforeDownload) {
                     processNotificationsSafely("profile download preparation")
                 }
@@ -958,14 +1029,16 @@ class LpaRepository(
                 val downloadAffinity = currentReaderAffinity()
                     ?: throw IllegalStateException(appContext.getString(R.string.failure_select_reader))
                 val profilesBeforeDownload = mutableState.value.profiles.map(ProfileInfo::iccid).toSet()
-                val initialFreeMemory = try {
-                    assistant.euiccInfo2?.freeNvram
-                } catch (error: Throwable) {
-                    if (error is CancellationException) throw error
-                    mutableState.value.euiccInfo?.freeNonVolatileMemory
-                }
+                val initialFreeMemory = mutableState.value.euiccInfo?.freeNonVolatileMemory
+                    ?: try {
+                        assistant.euiccInfo2?.freeNvram
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        null
+                    }
                 var remoteProfile: RemoteProfileInfo? = null
                 var latestStage = DownloadStage.PREPARING
+                var lastProgressEmitNanos = 0L
                 var reconciledInstalledIccid: String? = null
                 try {
                     assistant.downloadProfile(
@@ -1028,14 +1101,22 @@ class LpaRepository(
                         }
                         confirmed
                     } else {
-                        mutableState.value = mutableState.value.copy(
-                            operation = LpaOperation.Downloading(
-                                stage = mapped,
-                                profileName = metadata?.name ?: remoteProfile?.name,
-                                sentBytes = installProgress?.sentBytes,
-                                totalBytes = installProgress?.totalBytes,
-                            ),
-                        )
+                        val nowNanos = System.nanoTime()
+                        val shouldEmit = installProgress == null ||
+                            installProgress.sentBytes == 0L ||
+                            installProgress.sentBytes >= installProgress.totalBytes ||
+                            nowNanos - lastProgressEmitNanos >= 50_000_000L
+                        if (shouldEmit) {
+                            lastProgressEmitNanos = nowNanos
+                            mutableState.value = mutableState.value.copy(
+                                operation = LpaOperation.Downloading(
+                                    stage = mapped,
+                                    profileName = metadata?.name ?: remoteProfile?.name,
+                                    sentBytes = installProgress?.sentBytes,
+                                    totalBytes = installProgress?.totalBytes,
+                                ),
+                            )
+                        }
                         true
                     }
                     }
@@ -1074,12 +1155,6 @@ class LpaRepository(
                         }
                     }
                 }
-                val postInstallFreeMemory = try {
-                    assistant.euiccInfo2?.freeNvram
-                } catch (error: Throwable) {
-                    if (error is CancellationException) throw error
-                    null
-                }
                 if (settings.notificationAfterDownload) processNotificationsSafely("profile download")
                 refreshAfterMutation("Profile download", guardFutureDownloads = true)
                 val installedIccid = reconciledInstalledIccid ?: remoteProfile
@@ -1088,8 +1163,7 @@ class LpaRepository(
                     ?: mutableState.value.profiles
                         .firstOrNull { it.iccid !in profilesBeforeDownload }
                         ?.iccid
-                val finalFreeMemory =
-                    postInstallFreeMemory ?: mutableState.value.euiccInfo?.freeNonVolatileMemory
+                val finalFreeMemory = mutableState.value.euiccInfo?.freeNonVolatileMemory
                 val installedBytes = if (initialFreeMemory != null && finalFreeMemory != null) {
                     (initialFreeMemory - finalFreeMemory).toLong().takeIf { it > 0 }
                 } else {
@@ -1148,13 +1222,13 @@ class LpaRepository(
 
     private suspend fun processNotificationLocal(sequenceNumber: Long) = operationMutex.withLock {
         withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
-            prepareMutationSession()
+            prepareNotificationSession()
             val assistant = requireSession().assistant
             val notification = mutableState.value.notifications
                 .firstOrNull { it.sequenceNumber == sequenceNumber }
                 ?.withCapturedPayload(assistant)
             val sent = try {
-                assistant.handleNotification(sequenceNumber)
+                deliverNotification(assistant, sequenceNumber, notification)
             } catch (error: Throwable) {
                 recordNotificationOutcomeSafely(
                     action = NotificationHistoryAction.SEND,
@@ -1204,7 +1278,7 @@ class LpaRepository(
                 check(removed) { appContext.getString(R.string.failure_notification_sent_remove) }
                 removeNotification(sequenceNumber)
             }
-            refreshAfterMutation("Notification processing")
+            refreshNotificationsSafely("Notification processing")
         }
     }
 
@@ -1213,7 +1287,7 @@ class LpaRepository(
 
     private suspend fun deleteNotificationLocal(sequenceNumber: Long) = operationMutex.withLock {
         withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
-            prepareMutationSession()
+            prepareNotificationSession()
             val notification = mutableState.value.notifications
                 .firstOrNull { it.sequenceNumber == sequenceNumber }
                 ?.withCapturedPayload(requireSession().assistant)
@@ -1242,7 +1316,7 @@ class LpaRepository(
             )
             check(removed) { appContext.getString(R.string.failure_notification_remove) }
             removeNotification(sequenceNumber)
-            refreshAfterMutation("Notification removal")
+            refreshNotificationsSafely("Notification removal")
         }
     }
 
@@ -1259,11 +1333,20 @@ class LpaRepository(
             val sequenceNumber = entry.sequenceNumber
                 ?: throw IllegalStateException(appContext.getString(R.string.failure_notification_resend_unavailable))
             withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
-                prepareMutationSession()
+                val payload = entry.pendingNotificationPayload
+                if (payload != null) {
+                    prepareOperationSession()
+                } else {
+                    prepareNotificationSession()
+                }
                 val assistant = requireSession().assistant
-                val pending = mutableState.value.notifications.firstOrNull { notification ->
-                    notification.sequenceNumber == sequenceNumber &&
-                        (entry.iccid.isNullOrBlank() || notification.iccid == entry.iccid)
+                val pending = if (payload == null) {
+                    mutableState.value.notifications.firstOrNull { notification ->
+                        notification.sequenceNumber == sequenceNumber &&
+                            (entry.iccid.isNullOrBlank() || notification.iccid == entry.iccid)
+                    }
+                } else {
+                    null
                 }
                 val operation = notificationHistoryOperation(entry.notificationOperation)
                 val rawAddress = entry.endpointHost
@@ -1277,9 +1360,8 @@ class LpaRepository(
                         operation = operation,
                         address = serverAddress.orEmpty(),
                         iccid = entry.iccid.orEmpty(),
-                        pendingNotificationPayload = entry.pendingNotificationPayload,
+                        pendingNotificationPayload = payload,
                     )
-                val payload = entry.pendingNotificationPayload
                 val sent = try {
                     when {
                         payload != null -> {
@@ -1288,7 +1370,7 @@ class LpaRepository(
                             }
                             assistant.replayNotification(serverAddress, payload)
                         }
-                        pending != null -> assistant.handleNotification(sequenceNumber)
+                        pending != null -> deliverNotification(assistant, sequenceNumber, notification)
                         else -> throw IllegalStateException(
                             appContext.getString(R.string.failure_notification_resend_unavailable),
                         )
@@ -1875,6 +1957,47 @@ class LpaRepository(
      * Establishes authoritative state immediately before a card-changing command. A live
      * transport is not sufficient: a removable card may have changed since the previous read.
      */
+    /**
+     * Verifies card identity and refreshes only notifications before a notification command,
+     * avoiding a full profile-and-icon inventory.
+     */
+    private suspend fun prepareNotificationSession() {
+        val expectedAffinity = currentReaderAffinity()
+        if (session == null || expectedAffinity == null) {
+            prepareMutationSession()
+            return
+        }
+        val eid = try {
+            requireSession().assistant.eID.takeIf(String::isNotBlank)
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            null
+        }
+        if (eid == null) {
+            reconnectSelectedWithRetry(attempts = 3)
+            return
+        }
+        if (eid != expectedAffinity.eid) {
+            refreshInternal()
+            throw IllegalStateException(appContext.getString(R.string.failure_selected_euicc_changed))
+        }
+        refreshNotificationsInternal()
+    }
+
+    private fun deliverNotification(
+        assistant: LocalProfileAssistant,
+        sequenceNumber: Long,
+        notification: LpaNotification?,
+    ): Boolean {
+        val payload = notification?.pendingNotificationPayload
+        val address = notification?.address?.takeIf(String::isNotBlank)
+        return if (payload != null && address != null) {
+            assistant.replayNotification(address, payload)
+        } else {
+            assistant.handleNotification(sequenceNumber)
+        }
+    }
+
     private suspend fun prepareMutationSession() {
         if (session == null) {
             reconnectSelectedWithRetry(attempts = 3)
@@ -2260,55 +2383,18 @@ class LpaRepository(
         val assistant = requireSession().assistant
         var changed = false
         val notifications = readValidatedNotifications(assistant)
-        notifications.forEach { notification ->
-            // A cancelled background delivery leaves the remaining notifications for later.
-            currentCoroutineContext().ensureActive()
-            val mapped = mapNotification(notification).withCapturedPayload(assistant)
-            val sent = try {
-                assistant.handleNotification(notification.seqNumber)
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                recordNotificationOutcomeSafely(
-                    action = NotificationHistoryAction.SEND,
-                    status = NotificationHistoryStatus.FAILED,
-                    trigger = NotificationHistoryTrigger.AUTOMATIC,
-                    operation = mapped.operation,
-                    endpointAddress = mapped.address,
-                    notification = mapped,
-                    failureCode = "exception",
-                )
-                log(
-                    LogLevel.WARNING,
-                    "Notifications",
-                    "Notification ${notification.seqNumber} failed: " +
-                        (error.message ?: error.javaClass.simpleName),
-                )
-                return@forEach
-            }
-            recordNotificationOutcomeSafely(
-                action = NotificationHistoryAction.SEND,
-                status = if (sent) NotificationHistoryStatus.SUCCEEDED else NotificationHistoryStatus.FAILED,
-                trigger = NotificationHistoryTrigger.AUTOMATIC,
-                operation = mapped.operation,
-                endpointAddress = mapped.address,
-                notification = mapped,
-                failureCode = if (sent) null else "rejected",
-            )
-            if (!sent) {
-                log(
-                    LogLevel.WARNING,
-                    "Notifications",
-                    "Notification ${notification.seqNumber} could not be sent",
-                )
-                return@forEach
-            }
-            if (settings.notificationAutoRemove) {
-                val removed = try {
-                    assistant.deleteNotification(notification.seqNumber)
+        val pendingHistory = mutableListOf<NotificationHistoryRecord>()
+        try {
+            notifications.forEach { notification ->
+                // A cancelled background delivery leaves the remaining notifications for later.
+                currentCoroutineContext().ensureActive()
+                val mapped = mapNotification(notification).withCapturedPayload(assistant)
+                val sent = try {
+                    deliverNotification(assistant, notification.seqNumber, mapped)
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
-                    recordNotificationOutcomeSafely(
-                        action = NotificationHistoryAction.DELETE,
+                    pendingHistory += buildNotificationHistoryRecord(
+                        action = NotificationHistoryAction.SEND,
                         status = NotificationHistoryStatus.FAILED,
                         trigger = NotificationHistoryTrigger.AUTOMATIC,
                         operation = mapped.operation,
@@ -2319,32 +2405,76 @@ class LpaRepository(
                     log(
                         LogLevel.WARNING,
                         "Notifications",
-                        "Notification ${notification.seqNumber} was sent but removal failed: " +
+                        "Notification ${notification.seqNumber} failed: " +
                             (error.message ?: error.javaClass.simpleName),
                     )
                     return@forEach
                 }
-                recordNotificationOutcomeSafely(
-                    action = NotificationHistoryAction.DELETE,
-                    status = if (removed) NotificationHistoryStatus.SUCCEEDED else NotificationHistoryStatus.FAILED,
+                pendingHistory += buildNotificationHistoryRecord(
+                    action = NotificationHistoryAction.SEND,
+                    status = if (sent) NotificationHistoryStatus.SUCCEEDED else NotificationHistoryStatus.FAILED,
                     trigger = NotificationHistoryTrigger.AUTOMATIC,
                     operation = mapped.operation,
                     endpointAddress = mapped.address,
                     notification = mapped,
-                    failureCode = if (removed) null else "rejected",
+                    failureCode = if (sent) null else "rejected",
                 )
-                if (removed) {
-                    changed = true
-                    // The delete command is authoritative. Update the live queue before the
-                    // best-effort refresh so a transient reader error cannot leave stale UI.
-                    removeNotification(notification.seqNumber)
-                } else {
+                if (!sent) {
                     log(
                         LogLevel.WARNING,
                         "Notifications",
-                        "Notification ${notification.seqNumber} was sent but could not be removed",
+                        "Notification ${notification.seqNumber} could not be sent",
                     )
+                    return@forEach
                 }
+                if (settings.notificationAutoRemove) {
+                    val removed = try {
+                        assistant.deleteNotification(notification.seqNumber)
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        pendingHistory += buildNotificationHistoryRecord(
+                            action = NotificationHistoryAction.DELETE,
+                            status = NotificationHistoryStatus.FAILED,
+                            trigger = NotificationHistoryTrigger.AUTOMATIC,
+                            operation = mapped.operation,
+                            endpointAddress = mapped.address,
+                            notification = mapped,
+                            failureCode = "exception",
+                        )
+                        log(
+                            LogLevel.WARNING,
+                            "Notifications",
+                            "Notification ${notification.seqNumber} was sent but removal failed: " +
+                                (error.message ?: error.javaClass.simpleName),
+                        )
+                        return@forEach
+                    }
+                    pendingHistory += buildNotificationHistoryRecord(
+                        action = NotificationHistoryAction.DELETE,
+                        status = if (removed) NotificationHistoryStatus.SUCCEEDED else NotificationHistoryStatus.FAILED,
+                        trigger = NotificationHistoryTrigger.AUTOMATIC,
+                        operation = mapped.operation,
+                        endpointAddress = mapped.address,
+                        notification = mapped,
+                        failureCode = if (removed) null else "rejected",
+                    )
+                    if (removed) {
+                        changed = true
+                        // The delete command is authoritative. Update the live queue before the
+                        // best-effort refresh so a transient reader error cannot leave stale UI.
+                        removeNotification(notification.seqNumber)
+                    } else {
+                        log(
+                            LogLevel.WARNING,
+                            "Notifications",
+                            "Notification ${notification.seqNumber} was sent but could not be removed",
+                        )
+                    }
+                }
+            }
+        } finally {
+            if (pendingHistory.isNotEmpty()) {
+                recordNotificationOutcomesSafely(pendingHistory)
             }
         }
         return changed
@@ -2386,6 +2516,44 @@ class LpaRepository(
         }
     }
 
+    private fun buildNotificationHistoryRecord(
+        action: NotificationHistoryAction,
+        status: NotificationHistoryStatus,
+        trigger: NotificationHistoryTrigger,
+        operation: NotificationOperation,
+        endpointAddress: String?,
+        notification: LpaNotification?,
+        failureCode: String?,
+    ): NotificationHistoryRecord {
+        val profile = notification?.iccid?.let { iccid ->
+            mutableState.value.profiles.firstOrNull { it.iccid == iccid }
+        }
+        return NotificationHistoryRecord(
+            action = action,
+            status = status,
+            trigger = trigger,
+            notificationOperation = operation,
+            endpointAddress = endpointAddress,
+            failureCode = failureCode,
+            profileName = profile?.nickname?.trim()?.takeIf(String::isNotEmpty)
+                ?: profile?.name?.trim()?.takeIf(String::isNotEmpty),
+            providerName = profile?.providerName?.trim()?.takeIf(String::isNotEmpty),
+            eid = mutableState.value.euiccInfo?.eid,
+            iccid = notification?.iccid,
+            sequenceNumber = notification?.sequenceNumber,
+            pendingNotificationPayload = notification?.pendingNotificationPayload,
+        )
+    }
+
+    private suspend fun recordNotificationOutcomesSafely(records: List<NotificationHistoryRecord>) =
+        withContext(NonCancellable) {
+            try {
+                notificationHistoryStore.recordAll(records)
+            } catch (_: Throwable) {
+                log(LogLevel.WARNING, "Notification history", "The notification outcome could not be saved")
+            }
+        }
+
     private suspend fun recordNotificationOutcomeSafely(
         action: NotificationHistoryAction,
         status: NotificationHistoryStatus,
@@ -2394,32 +2562,19 @@ class LpaRepository(
         endpointAddress: String?,
         notification: LpaNotification?,
         failureCode: String?,
-    ) = withContext(NonCancellable) {
-        try {
-            val profile = notification?.iccid?.let { iccid ->
-                mutableState.value.profiles.firstOrNull { it.iccid == iccid }
-            }
-            notificationHistoryStore.record(
+    ) = recordNotificationOutcomesSafely(
+        listOf(
+            buildNotificationHistoryRecord(
                 action = action,
                 status = status,
                 trigger = trigger,
-                notificationOperation = operation,
+                operation = operation,
                 endpointAddress = endpointAddress,
+                notification = notification,
                 failureCode = failureCode,
-                profileName = profile?.nickname?.trim()?.takeIf(String::isNotEmpty)
-                    ?: profile?.name?.trim()?.takeIf(String::isNotEmpty),
-                providerName = profile?.providerName?.trim()?.takeIf(String::isNotEmpty),
-                eid = mutableState.value.euiccInfo?.eid,
-                iccid = notification?.iccid,
-                sequenceNumber = notification?.sequenceNumber,
-                pendingNotificationPayload = notification?.pendingNotificationPayload,
-            )
-        } catch (_: Throwable) {
-            // History is diagnostic only. A storage problem must never change the
-            // notification command's success/failure semantics on the eUICC.
-            log(LogLevel.WARNING, "Notification history", "The notification outcome could not be saved")
-        }
-    }
+            ),
+        ),
+    )
 
     private suspend fun clearProfileMetadataAfterCardMutation(
         iccids: Collection<String>,
@@ -2526,13 +2681,17 @@ class LpaRepository(
 
     private fun log(level: LogLevel, tag: String, message: String) {
         val entry = ActivityLogEntry(Instant.now(), level, tag, message)
-        mutableState.value = mutableState.value.copy(
-            logs = (mutableState.value.logs + entry).takeLast(500),
-        )
+        val current = mutableState.value.logs
+        val drop = (current.size + 1 - 500).coerceAtLeast(0)
+        val next = ArrayList<ActivityLogEntry>(current.size - drop + 1)
+        for (index in drop until current.size) next.add(current[index])
+        next.add(entry)
+        mutableState.value = mutableState.value.copy(logs = next)
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        slowDiscoveryJob.getAndSet(null)?.cancel()
         cancelProfileDownload()
         cancelDeferredCardFollowUp()
         backgroundScope.cancel()

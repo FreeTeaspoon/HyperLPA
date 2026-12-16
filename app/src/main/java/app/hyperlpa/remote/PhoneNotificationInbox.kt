@@ -16,7 +16,9 @@ internal data class PhoneInboxDevice(
     val dispositions: Map<String, PhoneInboxDisposition> = emptyMap(),
 ) {
     @kotlinx.serialization.Transient
-    private val versions = entries.associate { it.id to it.inboxVersion() }
+    private val versions: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        entries.associate { it.id to it.inboxVersion() }
+    }
 
     fun isArchived(entry: PhoneNotificationEntry): Boolean =
         dispositions[entry.id]?.let { it.state == PhoneInboxMessageState.ARCHIVED && it.version == entry.inboxVersion() } == true
@@ -28,14 +30,15 @@ internal data class PhoneInboxDevice(
         if (!available) return PhoneInboxDevice()
         val source = incoming.distinctBy { it.id }.filter { it.timestamp > now - PhoneInboxRetentionMillis }
             .sortedByDescending { it.timestamp }.take(150).map { it.copy(notificationKey = "") }
-        val sourceIds = source.map { it.id }.toSet()
+        val sourceIds = source.mapTo(hashSetOf()) { it.id }
         val retained = dispositions.filterValues { it.timestamp > now - PhoneInboxRetentionMillis }
             .entries.sortedByDescending { it.value.timestamp }.take(150).associate { it.toPair() }
         val archived = entries.filter { it.id !in sourceIds && isArchived(it) && it.timestamp > now - PhoneInboxRetentionMillis }
         val saved = (source + archived).filter { entry ->
             retained[entry.id]?.let { it.state == PhoneInboxMessageState.DELETED && it.version == entry.inboxVersion() } != true
         }.sortedByDescending { it.timestamp }.take(150)
-        return copy(entries = saved, acknowledgedVersions = acknowledgedVersions.filterKeys { it in sourceIds || saved.any { entry -> entry.id == it } },
+        val savedIds = saved.mapTo(hashSetOf()) { it.id }
+        return copy(entries = saved, acknowledgedVersions = acknowledgedVersions.filterKeys { it in sourceIds || it in savedIds },
             seenVersions = source.associate { it.id to it.inboxVersion() }, available = true, loaded = true,
             dispositions = retained)
     }
@@ -75,9 +78,11 @@ internal data class PhoneInboxDisposition(val state: PhoneInboxMessageState, val
 
 internal const val PhoneInboxRetentionMillis = 7 * 24 * 60 * 60 * 1000L
 
-internal fun PhoneNotificationEntry.inboxVersion(): String = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
+internal fun PhoneNotificationEntry.inboxVersion(): String = cachedInboxVersion
+
+internal fun computeInboxVersion(entry: PhoneNotificationEntry): String = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
     .digest(DeviceJson.encodeToString(PhoneNotificationEntry.serializer(),
-        copy(timestamp = 0, notificationKey = "")).toByteArray()))
+        entry.copy(timestamp = 0, notificationKey = "")).toByteArray()))
 
 /** Bound the encrypted journal even when a controller is paired with many busy phones. */
 internal fun boundedPhoneInbox(inbox: Map<String, PhoneInboxDevice>, now: Long): Map<String, PhoneInboxDevice> {
@@ -88,7 +93,7 @@ internal fun boundedPhoneInbox(inbox: Map<String, PhoneInboxDevice>, now: Long):
     return inbox.mapValues { (id, history) ->
         val entries = retained[id].orEmpty()
         // Arrival receipts and dispositions survive eviction of older message bodies.
-        history.copy(entries = entries)
+        if (entries == history.entries) history else history.copy(entries = entries)
     }
 }
 

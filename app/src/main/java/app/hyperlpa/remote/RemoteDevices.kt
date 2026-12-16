@@ -24,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
@@ -106,6 +107,11 @@ internal class RemoteDevices(
     @Volatile private var initialized = false
     @Volatile private var connected = false
     @Volatile private var running = false
+    private val connectedFlow = MutableStateFlow(false)
+    private val livePeerVersion = MutableStateFlow(0L)
+    private val pendingVersion = MutableStateFlow(0L)
+    private val artworkCacheLock = Any()
+    private var artworkCacheCount = -1
     private val ready = CompletableDeferred<Unit>()
     private val mutableUi = MutableStateFlow(RemoteDevicesUiState())
     val ui = mutableUi.asStateFlow()
@@ -194,8 +200,11 @@ internal class RemoteDevices(
     private fun update(transform: (StoredDevices) -> StoredDevices) = synchronized(configLock) {
         check(initialized) { context.getString(R.string.remote_storage_unavailable) }
         val next = transform(config)
-        if (next !== config) store.write(next)
+        if (next == config) return@synchronized
+        val pendingChanged = next.pending != config.pending
+        store.write(next)
         config = next
+        if (pendingChanged) pendingVersion.value += 1L
         publishUi()
     }
 
@@ -400,7 +409,7 @@ internal class RemoteDevices(
                     mutableInboxRefreshFailure.value = null
                     return@launch
                 }
-                refresh()
+                refresh(targetPeerIds = sources.mapTo(hashSetOf()) { it.id }, discoverCatalogs = false)
                 if (!connected) {
                     mutableInboxRefreshFailure.value = PhoneInboxRefreshFailure(deviceId,
                         context.getString(R.string.remote_disconnected))
@@ -485,20 +494,26 @@ internal class RemoteDevices(
         } else requestPhoneNotifications(deviceId, clear = true, userInitiated = false)
     }
 
-    suspend fun refresh() = withContext(Dispatchers.IO) {
+    suspend fun refresh(
+        targetPeerIds: Set<String>? = null,
+        discoverCatalogs: Boolean = true,
+    ) = withContext(Dispatchers.IO) {
         ready.await()
         if (!initialized || !config.enabled || config.relay.isBlank()) return@withContext
         val reconnecting = actionMutex.withLock {
             (running && !connected).also { if (it) connection.start(config) }
         }
-        if (reconnecting) withTimeoutOrNull(5_000) { while (!connected) delay(100) }
+        if (reconnecting) withTimeoutOrNull(5_000) { connectedFlow.first { it } }
         if (!connected) { publishUi(); return@withContext }
         val started = System.currentTimeMillis()
-        val approved = config.peers.filter { it.approved }
+        val approved = config.peers.filter { it.approved && (targetPeerIds == null || it.id in targetPeerIds) }
         approved.forEach { send(it, DeviceMessage("hello", name = config.name)) }
-        discover()
-        withTimeoutOrNull(3_000) {
-            while (approved.any { (livePeers[it.id] ?: 0) < started }) delay(100)
+        if (discoverCatalogs) discover()
+        val waitTargets = if (targetPeerIds != null) approved else approved.filter(::canReceiveNotifications)
+        if (waitTargets.isNotEmpty()) {
+            withTimeoutOrNull(3_000) {
+                livePeerVersion.first { waitTargets.all { (livePeers[it.id] ?: 0) >= started } }
+            }
         }
         publishUi()
         updateAvailability()
@@ -562,29 +577,47 @@ internal class RemoteDevices(
     }
 
     private fun removePeer(id: String) {
+        val ids = linkedSetOf(id)
         if (config.groupOwnerId == id) {
-            val managed = config.peers.filter { it.managedBy == id }.map { it.id }
-            update { it.copy(groupOwnerId = "", groupRevision = 0) }
-            managed.forEach(::removePeer)
+            config.peers.filter { it.managedBy == id }.mapTo(ids) { it.id }
         }
-        if (agent.isBusyWith(id)) agent.cancelPendingConfirmation()
-        config.pending.filter { it.peer == id }.forEach { pending ->
+        val clearOwner = config.groupOwnerId in ids
+        var pendingForRemoved = emptyList<PendingDeviceRequest>()
+        update { saved ->
+            pendingForRemoved = saved.pending.filter { it.peer in ids }
+            saved.copy(
+                groupOwnerId = if (clearOwner) "" else saved.groupOwnerId,
+                groupRevision = if (clearOwner) 0 else saved.groupRevision,
+                peers = saved.peers.filterNot { p -> p.id in ids },
+                pending = saved.pending.filterNot { p -> p.peer in ids },
+                refreshRequired = saved.refreshRequired.filterNot { key -> ids.any { removed -> key.startsWith("$removed/") } }.toSet(),
+                notificationPeers = saved.notificationPeers - ids,
+                phoneInbox = saved.phoneInbox - ids,
+            )
+        }
+        cleanupRemovedPeersState(ids, pendingForRemoved)
+    }
+
+    private fun cleanupRemovedPeersState(ids: Set<String>, pendingForRemoved: List<PendingDeviceRequest>) {
+        if (ids.any(agent::isBusyWith)) agent.cancelPendingConfirmation()
+        pendingForRemoved.forEach { pending ->
             requestResults[pending.id]?.complete(DeviceMessage("result", requestId = pending.id,
                 done = true, outcome = unknownOutcome()))
         }
-        update { it.copy(peers = it.peers.filterNot { p -> p.id == id }, pending = it.pending.filterNot { p -> p.peer == id },
-            refreshRequired = it.refreshRequired.filterNot { key -> key.startsWith("$id/") }.toSet(),
-            notificationPeers = it.notificationPeers - id, phoneInbox = it.phoneInbox - id) }
         synchronized(phoneRequestLock) {
-            phoneRequests.remove(id)
-            phoneRequestJobs.remove(id)?.cancel()
-            phoneChangesPending.remove(id)
+            ids.forEach { id ->
+                phoneRequests.remove(id)
+                phoneRequestJobs.remove(id)?.cancel()
+                phoneChangesPending.remove(id)
+            }
         }
         notificationAlerts.reconcile(config.phoneInbox)
-        livePeers.remove(id)
-        synchronized(readerSnapshots) { readerSnapshots.keys.removeAll { it.startsWith("device:$id:") } }
-        mutableReaders.value = mutableReaders.value.filterNot { it.deviceId == id }
-        if (mutableView.value?.lpa?.selectedReader?.deviceId == id) mutableView.value = null
+        ids.forEach(livePeers::remove)
+        synchronized(readerSnapshots) {
+            readerSnapshots.keys.removeAll { key -> ids.any { id -> key.startsWith("device:$id:") } }
+        }
+        mutableReaders.value = mutableReaders.value.filterNot { it.deviceId in ids }
+        if (mutableView.value?.lpa?.selectedReader?.deviceId in ids) mutableView.value = null
     }
 
     fun unregister() = action {
@@ -610,6 +643,7 @@ internal class RemoteDevices(
     private fun peer(id: String): PairedDevice? = config.peers.firstOrNull { it.id == id }
     private fun onConnection(value: Boolean) {
         connected = value
+        connectedFlow.value = value
         if (!value) synchronized(phoneRequestLock) {
             phoneRequestJobs.values.forEach { it.cancel() }
             phoneRequestJobs.clear()
@@ -686,7 +720,9 @@ internal class RemoteDevices(
                 }
                 "unpair" -> removePeer(existing.id)
                 else -> if (existing.approved) {
+                    val wasOffline = now - (livePeers[existing.id] ?: 0L) >= 60_000
                     livePeers[existing.id] = now
+                    livePeerVersion.value += 1L
                     when (message.kind) {
                         "hello" -> {
                             if (message.name.length in 1..80 && message.name != existing.name) {
@@ -699,20 +735,31 @@ internal class RemoteDevices(
                             }
                             send(existing, DeviceMessage("hello_reply", name = config.name, groupVersion = 1))
                             if (mutableReaders.value.none { it.deviceId == existing.id }) requestCatalog(existing)
-                            if (canReceiveNotifications(existing) && config.phoneInbox[existing.id]?.loaded != true)
+                            if (canReceiveNotifications(existing) && (config.phoneInbox[existing.id]?.loaded != true || wasOffline))
                                 requestPhoneNotifications(existing.id)
                         }
-                        "hello_reply" -> if (canReceiveNotifications(existing)) requestPhoneNotifications(existing.id)
+                        "hello_reply" -> if (canReceiveNotifications(existing) && (config.phoneInbox[existing.id]?.loaded != true || wasOffline))
+                            requestPhoneNotifications(existing.id)
                         "group_sync" -> {
                             val sync = requireNotNull(message.groupSync)
-                            val previous = config.peers.filter { it.managedBy == existing.id }.map { it.id }.toSet()
-                            val next = TrustedGroup.apply(config, existing.id, sync)
-                            (previous - next.peers.map { it.id }.toSet()).forEach(::removePeer)
-                            update { saved -> TrustedGroup.apply(saved, existing.id, sync).let { next ->
-                                next.copy(phoneInbox = next.phoneInbox.filterKeys { id ->
-                                    next.peers.any { it.id == id && canReceiveNotifications(it) }
-                                })
-                            } }
+                            val previous = config.peers.filter { it.managedBy == existing.id }.mapTo(hashSetOf()) { it.id }
+                            var removedIds = emptySet<String>()
+                            var pendingForRemoved = emptyList<PendingDeviceRequest>()
+                            update { saved ->
+                                val applied = TrustedGroup.apply(saved, existing.id, sync)
+                                val retainedIds = applied.peers.mapTo(hashSetOf()) { it.id }
+                                removedIds = previous - retainedIds
+                                pendingForRemoved = if (removedIds.isEmpty()) emptyList() else applied.pending.filter { it.peer in removedIds }
+                                applied.copy(
+                                    pending = if (removedIds.isEmpty()) applied.pending else applied.pending.filterNot { it.peer in removedIds },
+                                    refreshRequired = if (removedIds.isEmpty()) applied.refreshRequired else applied.refreshRequired.filterNot { key -> removedIds.any { id -> key.startsWith("$id/") } }.toSet(),
+                                    notificationPeers = if (removedIds.isEmpty()) applied.notificationPeers else applied.notificationPeers - removedIds,
+                                    phoneInbox = applied.phoneInbox.filterKeys { id ->
+                                        id !in removedIds && applied.peers.any { it.id == id && canReceiveNotifications(it) }
+                                    },
+                                )
+                            }
+                            if (removedIds.isNotEmpty()) cleanupRemovedPeersState(removedIds, pendingForRemoved)
                             synchronized(phoneRequestLock) {
                                 config.peers.filterNot(::canReceiveNotifications).forEach {
                                     phoneRequests.remove(it.id)
@@ -886,16 +933,25 @@ internal class RemoteDevices(
             }))
         }
         val directory = File(context.noBackupFilesDir, "remote-artwork").apply { mkdirs() }
-        // Bound this cache independently of peer-controlled names or history length.
-        directory.listFiles()?.sortedByDescending { it.lastModified() }?.drop(256)?.forEach { it.delete() }
+        val now = System.currentTimeMillis()
+        var wroteNewFile = false
         val uris = snapshot.images.mapNotNull { (key, encoded) ->
-            if (!key.matches(Regex("[A-Za-z0-9_-]{43}")) || encoded.length > 350_000) return@mapNotNull null
-            val bytes = DeviceCrypto.decode(encoded)
-            if (DeviceCrypto.fingerprint(DeviceCrypto.encode(bytes)) != key) return@mapNotNull null
+            if (!ArtworkKeyRegex.matches(key) || encoded.length > 350_000) return@mapNotNull null
             val file = File(directory, key)
-            if (!file.exists()) file.writeBytes(bytes) else file.setLastModified(System.currentTimeMillis())
+            if (file.exists()) {
+                if (DeviceCrypto.fingerprint(encoded) != key) return@mapNotNull null
+                if (now - file.lastModified() > 60_000L) file.setLastModified(now)
+            } else {
+                val bytes = DeviceCrypto.decode(encoded)
+                if (DeviceCrypto.fingerprint(DeviceCrypto.encode(bytes)) != key) return@mapNotNull null
+                file.writeBytes(bytes)
+                wroteNewFile = true
+            }
             key to android.net.Uri.fromFile(file).toString()
         }.toMap()
+        if (wroteNewFile) {
+            pruneRemoteArtworkDirectory(directory)
+        }
         // Never treat a remote file/content URI as a URI on this phone.
         return snapshot.copy(metadata = snapshot.metadata.mapValues { (_, value) -> value.copy(iconUri = value.iconUri?.let(uris::get)) },
             providerIcons = snapshot.providerIcons.mapNotNull { (key, icon) -> uris[icon]?.let { key to it } }.toMap(), images = emptyMap())
@@ -1095,7 +1151,9 @@ internal class RemoteDevices(
         val waiting = config.pending.filter { it.peer == device.id }
         if (waiting.isEmpty()) return true
         waiting.forEach { send(device, DeviceMessage("status", requestId = it.id)) }
-        return withTimeoutOrNull(4_000) { while (config.pending.any { it.peer == device.id }) delay(100) } != null
+        return withTimeoutOrNull(4_000) {
+            pendingVersion.first { config.pending.none { it.peer == device.id } }
+        } != null
     }
 
     /** Re-reads the selected card after a change whose final state did not arrive with its result. */
@@ -1162,5 +1220,26 @@ internal class RemoteDevices(
             check(retained.size < 1024) { context.getString(R.string.remote_operation_limit) }
             current.copy(operations = retained + record)
         }
+    }
+
+    private fun pruneRemoteArtworkDirectory(directory: File) = synchronized(artworkCacheLock) {
+        if (artworkCacheCount < 0) {
+            artworkCacheCount = directory.list()?.size ?: 0
+        } else {
+            artworkCacheCount += 1
+        }
+        if (artworkCacheCount <= 256) return@synchronized
+        val files = directory.listFiles() ?: return@synchronized
+        if (files.size <= 256) {
+            artworkCacheCount = files.size
+            return@synchronized
+        }
+        val byMtime = files.map { it to it.lastModified() }.sortedByDescending { it.second }
+        byMtime.drop(256).forEach { (file, _) -> file.delete() }
+        artworkCacheCount = 256
+    }
+
+    private companion object {
+        private val ArtworkKeyRegex = Regex("[A-Za-z0-9_-]{43}")
     }
 }

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.typeblog.lpac_jni.HttpInterface
@@ -36,9 +37,13 @@ class HttpInterfaceImpl(
         private const val NOTIFICATION_DEADLINE_MS = 20_000L
         private const val MAX_HTTP_BODY_BYTES = 32 * 1024 * 1024
         private val HTTP_HEADER_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+        private val sharedRandom = SecureRandom()
     }
 
     private lateinit var trustManagers: Array<TrustManager>
+    @Volatile
+    private var cachedSocketFactory: SSLSocketFactory? = null
+    private var configuredPkids: List<String>? = null
 
     override fun transmit(
         url: String,
@@ -48,14 +53,18 @@ class HttpInterfaceImpl(
         val parsedUrl = validateRspRequestUrl(url)
         require(tx.size <= MAX_HTTP_BODY_BYTES) { "HTTP request body is too large" }
 
-        val verbose = runBlocking { verboseLoggingFlow.first() }
+        val verbose = (verboseLoggingFlow as? StateFlow<Boolean>)?.value
+            ?: runBlocking { verboseLoggingFlow.first() }
         if (verbose) {
             Log.d(TAG, "transmit(host = ${parsedUrl.host}, path = ${parsedUrl.path})")
             Log.d(TAG, "HTTP request body: ${tx.size} bytes")
         }
 
-        val proxy = runBlocking { httpProxyFlow.first().toUri().normalizeScheme() }
+        val rawProxy = (httpProxyFlow as? StateFlow<String>)?.value
+            ?: runBlocking { httpProxyFlow.first() }
+        val proxy = rawProxy.toUri().normalizeScheme()
         val conn = parsedUrl.openConnection(proxy) as HttpsURLConnection
+        var completedCleanly = false
         try {
             val isNotificationRequest = parsedUrl.path.contains("handleNotification", ignoreCase = true)
             val deadlineNanos = System.nanoTime() +
@@ -96,21 +105,28 @@ class HttpInterfaceImpl(
 
             val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
             val bytes = stream?.use { input ->
-                input.readLimited(MAX_HTTP_BODY_BYTES, deadlineNanos)
+                input.readLimited(MAX_HTTP_BODY_BYTES, deadlineNanos, declaredLength)
             } ?: byteArrayOf()
+            completedCleanly = stream != null
             if (verbose) {
                 Log.d(TAG, "HTTP response body: ${bytes.size} bytes")
             }
             return HttpInterface.HttpResponse(responseCode, bytes)
         } finally {
-            conn.disconnect()
+            // Closing a drained response stream returns the socket to Android's keep-alive pool.
+            // Only force-disconnect when the response could not be drained cleanly.
+            if (!completedCleanly) conn.disconnect()
         }
     }
 
     private fun getSocketFactory(): SSLSocketFactory {
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, trustManagers, SecureRandom())
-        return sslContext.socketFactory
+        cachedSocketFactory?.let { return it }
+        synchronized(this) {
+            cachedSocketFactory?.let { return it }
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, trustManagers, sharedRandom)
+            return sslContext.socketFactory.also { cachedSocketFactory = it }
+        }
     }
 
     private fun URL.openConnection(proxy: Uri): URLConnection {
@@ -126,15 +142,30 @@ class HttpInterfaceImpl(
     }
 
     override fun usePublicKeyIds(pkids: Array<String>) {
-        val trustManagerFactory = TrustManagerFactory.getInstance("PKIX").apply {
-            init(keyIdToKeystore(pkids))
+        val normalized = pkids.asList()
+        synchronized(this) {
+            if (configuredPkids == normalized && cachedSocketFactory != null) return
+            val trustManagerFactory = TrustManagerFactory.getInstance("PKIX").apply {
+                init(keyIdToKeystore(pkids))
+            }
+            trustManagers = trustManagerFactory.trustManagers
+            configuredPkids = normalized
+            cachedSocketFactory = null
         }
-        trustManagers = trustManagerFactory.trustManagers
     }
 }
 
-private fun InputStream.readLimited(maxBytes: Int, deadlineNanos: Long): ByteArray {
-    val output = ByteArrayOutputStream(minOf(DEFAULT_BUFFER_SIZE, maxBytes))
+private fun InputStream.readLimited(
+    maxBytes: Int,
+    deadlineNanos: Long,
+    declaredLength: Long = -1L,
+): ByteArray {
+    val initialCapacity = if (declaredLength in 1..maxBytes) {
+        declaredLength.toInt()
+    } else {
+        minOf(DEFAULT_BUFFER_SIZE, maxBytes)
+    }
+    val output = ByteArrayOutputStream(initialCapacity)
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = 0
     while (true) {

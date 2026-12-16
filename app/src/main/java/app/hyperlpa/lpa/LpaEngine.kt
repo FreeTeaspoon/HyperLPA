@@ -64,52 +64,84 @@ internal class LpaSession(
 }
 
 internal object LpaSessionFactory {
+    private val lastSuccessfulAidByReaderId = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     suspend fun open(
         endpoint: ReaderEndpoint,
         settings: AppSettings,
         verboseLoggingFlow: Flow<Boolean> = flowOf(settings.developerMode && settings.apduLogging),
     ): LpaSession {
+        val candidateAids = prioritizedAids(endpoint.info.id, settings.isdrAids)
         var lastFailure: Throwable? = null
-        for (rawAid in settings.isdrAids) {
-            var apdu: ApduInterface? = null
-            var assistant: LocalProfileAssistantImpl? = null
-            try {
-                val aid = rawAid.trim().uppercase()
-                val aidBytes = decodeIsdrAid(aid)
-                apdu = endpoint.openApduInterface()
-                assistant = LocalProfileAssistantImpl(
-                    aidBytes,
-                    apdu,
-                    HttpInterfaceImpl(
-                        verboseLoggingFlow = verboseLoggingFlow,
-                        httpProxyFlow = flowOf(""),
-                    ),
-                )
-                assistant.setEs10xMss(settings.es10xMss.toByte())
-                return LpaSession(
-                    reader = endpoint.info,
-                    aid = aid,
-                    assistant = assistant,
-                    requiresProfileSwitchRefresh = endpoint.requiresProfileSwitchRefresh,
-                    initialEuiccInfo2 = assistant.initialEuiccInfo2,
-                    apduInterface = apdu,
-                )
-            } catch (error: Throwable) {
-                lastFailure = error
-                val assistantClosed = assistant?.let { opened ->
-                    runCatching { opened.close() }.isSuccess
-                } ?: false
-                if (!assistantClosed) runCatching { apdu?.disconnect() }
-                // Cancellation can arrive after the transport or native context has
-                // opened. Release those resources before preserving coroutine
-                // cancellation semantics.
-                if (error is CancellationException) throw error
+        val rawApdu = endpoint.openApduInterface()
+        val reusableApdu = ReusableTransportApduInterface(rawApdu)
+        val httpInterface = HttpInterfaceImpl(
+            verboseLoggingFlow = verboseLoggingFlow,
+            httpProxyFlow = flowOf(""),
+        )
+        var sessionOpened = false
+        try {
+            for (aid in candidateAids) {
+                var assistant: LocalProfileAssistantImpl? = null
+                try {
+                    val aidBytes = decodeIsdrAid(aid)
+                    assistant = LocalProfileAssistantImpl(
+                        aidBytes,
+                        reusableApdu,
+                        httpInterface,
+                    )
+                    assistant.setEs10xMss(settings.es10xMss.toByte())
+                    reusableApdu.allowDisconnect = true
+                    lastSuccessfulAidByReaderId[endpoint.info.id] = aid
+                    sessionOpened = true
+                    return LpaSession(
+                        reader = endpoint.info,
+                        aid = aid,
+                        assistant = assistant,
+                        requiresProfileSwitchRefresh = endpoint.requiresProfileSwitchRefresh,
+                        initialEuiccInfo2 = assistant.initialEuiccInfo2,
+                        apduInterface = rawApdu,
+                    )
+                } catch (error: Throwable) {
+                    lastFailure = error
+                    assistant?.let { opened -> runCatching { opened.close() } }
+                    // Cancellation can arrive after the transport or native context has
+                    // opened. Release those resources before preserving coroutine
+                    // cancellation semantics.
+                    if (error is CancellationException) throw error
+                }
+            }
+        } finally {
+            if (!sessionOpened) {
+                reusableApdu.allowDisconnect = true
+                runCatching { rawApdu.disconnect() }
             }
         }
         throw IllegalStateException(
             "None of the configured ISD-R AIDs could be opened on ${endpoint.info.name}",
             lastFailure,
         )
+    }
+
+    internal fun prioritizedAids(readerId: String, rawAids: List<String>): List<String> {
+        val normalized = rawAids.map { it.trim().uppercase() }.distinct()
+        val cached = lastSuccessfulAidByReaderId[readerId]
+        return if (cached != null && cached in normalized) {
+            listOf(cached) + normalized.filterNot { it == cached }
+        } else {
+            normalized
+        }
+    }
+}
+
+private class ReusableTransportApduInterface(
+    private val delegate: ApduInterface,
+) : ApduInterface by delegate {
+    @Volatile
+    var allowDisconnect: Boolean = false
+
+    override fun disconnect() {
+        if (allowDisconnect) delegate.disconnect()
     }
 }
 
