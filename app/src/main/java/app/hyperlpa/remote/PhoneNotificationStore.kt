@@ -37,6 +37,7 @@ internal class PhoneNotificationStore(context: Context) {
     private val alias = "${context.packageName}.phone-notifications.v1"
     private val aad = "HyperLPA phone notification history v1".toByteArray()
     @Volatile private var cachedKey: SecretKey? = null
+    private var cachedCiphertext: ByteArray? = null
     private var cachedEntries: List<PhoneNotificationEntry>? = null
 
     private fun key(): SecretKey {
@@ -57,21 +58,19 @@ internal class PhoneNotificationStore(context: Context) {
     @Synchronized
     fun list(): List<PhoneNotificationEntry> {
         val now = System.currentTimeMillis()
-        val stored = cachedEntries ?: loadFromDisk()
+        val stored = loadEntries()
         val current = stored.filter {
             it.timestamp > now - RetentionMillis &&
                 (it.title.isNotBlank() || it.text.isNotBlank())
         }.takeLast(MaxEntries)
         if (stored.size != current.size) {
             write(current)
-        } else if (cachedEntries == null) {
-            cachedEntries = current
         }
         return current
     }
 
-    private fun loadFromDisk(): List<PhoneNotificationEntry> {
-        if (!file.baseFile.exists() && !File("${file.baseFile.path}.bak").exists()) return emptyList()
+    private fun readRawBytes(): ByteArray? {
+        if (!file.baseFile.exists() && !File("${file.baseFile.path}.bak").exists()) return null
         val initialCapacity = file.baseFile.length().toInt().coerceIn(256, MaxBytes)
         val bytes = file.openRead().use { input ->
             val output = java.io.ByteArrayOutputStream(initialCapacity)
@@ -85,12 +84,36 @@ internal class PhoneNotificationStore(context: Context) {
             output.toByteArray()
         }
         require(bytes.size in 29..MaxBytes) { "Invalid phone notification history" }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        cipher.updateAAD(aad)
-        return DeviceJson.decodeFromString(
-            PhoneNotificationDocument.serializer(), cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString(),
-        ).entries
+        return bytes
+    }
+
+    private fun loadEntries(): List<PhoneNotificationEntry> {
+        val bytes = readRawBytes() ?: run {
+            cachedCiphertext = null
+            cachedEntries = null
+            return emptyList()
+        }
+        val cachedBytes = cachedCiphertext
+        val cachedList = cachedEntries
+        if (cachedBytes != null && cachedList != null && bytes.contentEquals(cachedBytes)) {
+            return cachedList
+        }
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            cipher.updateAAD(aad)
+            val decoded = DeviceJson.decodeFromString(
+                PhoneNotificationDocument.serializer(),
+                cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString(),
+            ).entries
+            cachedCiphertext = bytes
+            cachedEntries = decoded
+            decoded
+        } catch (error: Throwable) {
+            cachedCiphertext = null
+            cachedEntries = null
+            throw error
+        }
     }
 
     @Synchronized
@@ -116,9 +139,11 @@ internal class PhoneNotificationStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(aad)
+        val ciphertext = cipher.iv + cipher.doFinal(plaintext)
         val output = file.startWrite()
-        try { output.write(cipher.iv + cipher.doFinal(plaintext)); file.finishWrite(output) }
+        try { output.write(ciphertext); file.finishWrite(output) }
         catch (error: Throwable) { file.failWrite(output); throw error }
+        cachedCiphertext = ciphertext
         cachedEntries = entries
     }
 
