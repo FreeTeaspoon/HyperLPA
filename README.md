@@ -4,7 +4,17 @@
 
 <h1 align="center">HyperLPA</h1>
 
-**English** · [简体中文](readme/zh-Hans.md)
+<p align="center">
+  <strong>English</strong> ·
+  <a href="readme/zh-Hans.md">简体中文</a> ·
+  <a href="readme/zh-Hant.md">繁體中文</a> ·
+  <a href="readme/ja.md">日本語</a> ·
+  <a href="readme/ko.md">한국어</a> ·
+  <a href="readme/de.md">Deutsch</a> ·
+  <a href="readme/es.md">Español</a> ·
+  <a href="readme/fr.md">Français</a> ·
+  <a href="readme/pt-BR.md">Português (Brasil)</a>
+</p>
 
 <p align="center">
   A native Android Local Profile Assistant for managing eSIM profiles through compatible eUICC readers.
@@ -35,9 +45,26 @@ Connect through a compatible phone, USB or Bluetooth reader, or a paired Android
   </thead>
   <tbody>
     <tr>
-      <td align="center"><a href="screenshots/profiles.png"><img src="screenshots/profiles.png" alt="Profiles"></a></td>
-      <td align="center"><a href="screenshots/profile-details.png"><img src="screenshots/profile-details.png" alt="Profile details"></a></td>
-      <td align="center"><a href="screenshots/download.png"><img src="screenshots/download.png" alt="Download confirmation"></a></td>
+      <td align="center"><a href="screenshots/en/profiles.webp"><img src="screenshots/en/profiles.webp" alt="Profiles"></a></td>
+      <td align="center"><a href="screenshots/en/profile-details.webp"><img src="screenshots/en/profile-details.webp" alt="Profile details"></a></td>
+      <td align="center"><a href="screenshots/en/download.webp"><img src="screenshots/en/download.webp" alt="Download confirmation"></a></td>
+    </tr>
+  </tbody>
+</table>
+
+<table>
+  <thead>
+    <tr>
+      <th width="33%" align="center">Appearance</th>
+      <th width="33%" align="center">Settings</th>
+      <th width="33%" align="center">Dark mode</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><a href="screenshots/en/appearance.webp"><img src="screenshots/en/appearance.webp" alt="Appearance editor"></a></td>
+      <td align="center"><a href="screenshots/en/settings.webp"><img src="screenshots/en/settings.webp" alt="Settings"></a></td>
+      <td align="center"><a href="screenshots/en/profiles-dark.webp"><img src="screenshots/en/profiles-dark.webp" alt="Profiles in dark mode"></a></td>
     </tr>
   </tbody>
 </table>
@@ -47,21 +74,21 @@ Connect through a compatible phone, USB or Bluetooth reader, or a paired Android
     <tr>
       <th width="33%" align="center">Alerts</th>
       <th width="33%" align="center">Tools</th>
-      <th width="33%" align="center">Dark mode</th>
+      <th width="33%" align="center">Onboarding</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td align="center"><a href="screenshots/notifications.png"><img src="screenshots/notifications.png" alt="Notifications"></a></td>
-      <td align="center"><a href="screenshots/tools.png"><img src="screenshots/tools.png" alt="Tools"></a></td>
-      <td align="center"><a href="screenshots/profiles-dark.png"><img src="screenshots/profiles-dark.png" alt="Profiles in dark mode"></a></td>
+      <td align="center"><a href="screenshots/en/notifications.webp"><img src="screenshots/en/notifications.webp" alt="Notifications"></a></td>
+      <td align="center"><a href="screenshots/en/tools.webp"><img src="screenshots/en/tools.webp" alt="Tools"></a></td>
+      <td align="center"><a href="screenshots/en/onboarding.webp"><img src="screenshots/en/onboarding.webp" alt="Onboarding"></a></td>
     </tr>
   </tbody>
 </table>
 
 </div>
 
-Screenshots show the Miuix OS4 Glass interface with the Miuix floating bottom bar.
+Screenshots show HyperLPA v0.1.8 with Miuix OS4 Glass and the floating bottom bar.
 Profiles, identifiers, and messages are fictional. Carrier names are illustrative
 and do not imply affiliation.
 
@@ -98,10 +125,10 @@ Strings without a translation appear in English.
 
 - Enable, disable, rename, delete, and organise profiles with tags, reminders, and provider artwork.
 - Download from activation codes, QR codes, or `lpa:` links, with batch queues and foreground progress.
-- Inspect eUICC storage and profile details, process pending notifications, and view operation history.
+- Inspect eUICC storage, compatibility status, and profile details, process pending notifications, and view operation history.
 - Manage readers on paired Android devices and view shared phone notifications through an encrypted relay.
-- Back up settings and profile metadata with password encryption. Installed eSIM profiles stay on the card.
-- Export redacted support reports and choose light, dark, or system themes with configurable colours and navigation.
+- Customise light, dark, or system themes, Monet palettes, effects, and card layouts in a live zoom-out Appearance editor.
+- Back up settings and profile metadata with password encryption, search settings inline, and export redacted support reports. Installed eSIM profiles stay on the card.
 
 ## Remote access
 
@@ -154,5 +181,4 @@ When preparing a release, add a Markdown file named after the tag in
 including new features and fixes. GitHub publishes that file as the release notes.
 
 HyperLPA uses Kotlin, Jetpack Compose, Miuix, and `lpac-jni`.
-Licensed under [GPL-3.0](LICENSE). See [NOTICE](NOTICE) for third-party attribution
-and the [reference audit](docs/reference-audit.md) for source and licensing decisions.
+Licensed under [GPL-3.0](LICENSE). See [NOTICE](NOTICE) for third-party attribution.
