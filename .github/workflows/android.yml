@@ -51,17 +51,17 @@ jobs:
       - name: Run instrumentation tests (shard 1/2)
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           profile: pixel_2
           cores: 4
           ram-size: 4096M
           heap-size: 512M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           # The suite inspects intermediate frames of Compose transitions.
           disable-animations: false
           # Live relay tests need a test relay and enrollment credentials.
-          # Shard across two fresh API 34 emulator sessions to avoid SwiftShader ColorBuffer crashes on headless CI.
+          # Use bundled Lavapipe software Vulkan instead of SwiftShader to avoid ColorBuffer crashes on headless CI.
           script: >-
             ./gradlew --no-daemon --dependency-verification strict
             -Dorg.gradle.jvmargs=-Xmx2g
@@ -72,14 +72,14 @@ jobs:
       - name: Run instrumentation tests (shard 2/2)
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           profile: pixel_2
           cores: 4
           ram-size: 4096M
           heap-size: 512M
           force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: false
           script: >-
             ./gradlew --no-daemon --dependency-verification strict
