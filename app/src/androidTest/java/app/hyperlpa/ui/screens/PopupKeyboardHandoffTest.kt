@@ -142,11 +142,20 @@ class PopupKeyboardHandoffTest {
     }
 
     private fun awaitKeyboard(visible: Boolean) {
-        compose.waitUntil(timeoutMillis = 20_000) {
-            compose.runOnUiThread {
-                ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-                    ?.isVisible(WindowInsetsCompat.Type.ime()) == visible
+        try {
+            compose.waitUntil(timeoutMillis = 20_000) {
+                compose.runOnUiThread {
+                    ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == visible
+                }
             }
+        } catch (e: Throwable) {
+            val details = compose.runOnUiThread {
+                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                "expectedVisible=$visible actualVisible=${insets?.isVisible(WindowInsetsCompat.Type.ime())} " +
+                    "hasWindowFocus=${compose.activity.hasWindowFocus()}"
+            }
+            throw AssertionError("Keyboard wait timed out ($details)", e)
         }
     }
 }

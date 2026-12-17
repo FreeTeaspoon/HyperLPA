@@ -267,6 +267,8 @@ private class HyperOSGlowNode(
     private var latestFrameNanos = 0L
     private var lastDoFrameUptimeMs = 0L
     private var lastDrawEndUptimeMs = 0L
+    private var lastScheduledDelayMs = 0L
+    private var slowFrameCostMs = 0L
     private var callbackPosted = false
     private var logoShaderWarmed = false
 
@@ -286,15 +288,25 @@ private class HyperOSGlowNode(
 
     private fun shouldTick(): Boolean = active && !frozen && animateDrift
 
-    private fun scheduleNextTick(frameCostMs: Long) {
+    private fun scheduleNextTick(frameCostMs: Long, overdueMs: Long) {
         if (callbackPosted || !isAttached || !shouldTick()) return
         callbackPosted = true
         // Keep full native display refresh rate (120 Hz on K90) whenever frames complete on time.
-        // If a software renderer (e.g. emulator SwiftShader) falls behind (> 20 ms), schedule the
-        // next ambient drift tick after draw finishes so touch input and tests always get idle gaps.
+        // If a software renderer (e.g. emulator SwiftShader/Lavapipe) falls behind (> 20 ms),
+        // pace ambient drift past the observed render cost so touch input and tests get idle gaps,
+        // then decay back to native cadence once frames land on schedule.
         if (frameCostMs > 20L) {
-            Choreographer.getInstance().postFrameCallbackDelayed(frameCallback, 80L)
+            slowFrameCostMs = max(slowFrameCostMs, frameCostMs).coerceAtMost(500L)
+        } else if (slowFrameCostMs > 0L && overdueMs <= 16L) {
+            slowFrameCostMs = (slowFrameCostMs * 3L) / 4L
+            if (slowFrameCostMs <= 20L) slowFrameCostMs = 0L
+        }
+        if (slowFrameCostMs > 20L) {
+            val delayMs = (slowFrameCostMs + 120L).coerceIn(80L, 600L)
+            lastScheduledDelayMs = delayMs
+            Choreographer.getInstance().postFrameCallbackDelayed(frameCallback, delayMs)
         } else {
+            lastScheduledDelayMs = 0L
             Choreographer.getInstance().postFrameCallback(frameCallback)
         }
     }
@@ -306,6 +318,8 @@ private class HyperOSGlowNode(
         }
         lastDoFrameUptimeMs = 0L
         lastDrawEndUptimeMs = 0L
+        lastScheduledDelayMs = 0L
+        slowFrameCostMs = 0L
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -377,6 +391,8 @@ private class HyperOSGlowNode(
             engine.resetClock()
             lastDoFrameUptimeMs = 0L
             lastDrawEndUptimeMs = 0L
+            lastScheduledDelayMs = 0L
+            slowFrameCostMs = 0L
         } else if (!nowTicking && wasTicking) {
             stopTicker()
         }
@@ -466,10 +482,21 @@ private class HyperOSGlowNode(
             val sinceCallback = if (lastDoFrameUptimeMs == 0L) 0L else nowMs - lastDoFrameUptimeMs
             val drawMs = nowMs - drawStartMs
             val sinceLastDraw = if (lastDrawEndUptimeMs == 0L) 0L else nowMs - lastDrawEndUptimeMs
+            val overdueMs = if (lastDoFrameUptimeMs == 0L || lastDrawEndUptimeMs == 0L) {
+                0L
+            } else {
+                (lastDoFrameUptimeMs - (lastDrawEndUptimeMs + lastScheduledDelayMs)).coerceAtLeast(0L)
+            }
+            val measuredRenderMs = when {
+                lastDoFrameUptimeMs == 0L -> 0L
+                lastScheduledDelayMs == 0L -> sinceLastDraw
+                overdueMs > 20L -> lastScheduledDelayMs + overdueMs
+                else -> 0L
+            }
             lastDrawEndUptimeMs = nowMs
             // Count both UI draw time and RenderThread back-pressure between consecutive draws.
-            val frameCostMs = max(drawMs, if (lastDoFrameUptimeMs == 0L) 0L else max(sinceCallback, sinceLastDraw))
-            scheduleNextTick(frameCostMs)
+            val frameCostMs = max(drawMs, max(sinceCallback, measuredRenderMs))
+            scheduleNextTick(frameCostMs, overdueMs)
         }
     }
 }
