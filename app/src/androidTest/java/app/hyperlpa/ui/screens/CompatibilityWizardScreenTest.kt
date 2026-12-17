@@ -4,14 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollToNode
 import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.ThemeMode
@@ -69,7 +69,7 @@ class CompatibilityWizardScreenTest {
         compose.onNodeWithText("No readers found").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         compose.onNodeWithText("BRAND:", substring = true).assertDoesNotExist()
-        compose.onRoot().performTouchInput { swipeUp() }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Continue"))
         compose.onNodeWithText("Continue").performClick()
         assertTrue(continued)
     }
@@ -128,17 +128,21 @@ class CompatibilityWizardScreenTest {
         compose.onNodeWithText("USB CCID, no eUICC detected").assertIsDisplayed()
         compose.onNodeWithText("Supported, disabled in Reader types").assertIsDisplayed()
 
-        compose.onRoot().performTouchInput { swipeUp() }
-        compose.waitForIdle()
-
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Hardware support"))
         compose.onNodeWithText("Hardware support").assertIsDisplayed()
+        list.performScrollToNode(hasText("Device"))
         compose.onNodeWithText("Device").assertIsDisplayed()
+        list.performScrollToNode(hasText("Codename"))
         compose.onNodeWithText("Codename").assertIsDisplayed()
+        list.performScrollToNode(hasText("Reader setup"))
         compose.onNodeWithText("Reader setup").assertIsDisplayed()
         compose.onNodeWithText("Back").assertDoesNotExist()
         compose.onNodeWithText("Continue").assertDoesNotExist()
 
+        list.performScrollToNode(hasText("Reader types"))
         compose.onNodeWithText("Reader types").performClick()
+        list.performScrollToNode(hasText("Remote devices"))
         compose.onNodeWithText("Remote devices").performClick()
         assertTrue(openedReaders)
         assertTrue(openedRemote)

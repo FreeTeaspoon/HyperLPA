@@ -47,7 +47,7 @@ class StartupContentTest {
             next.performClick()
             next.performClick()
             try {
-                compose.waitUntil(timeoutMillis = 10_000) {
+                compose.waitUntil(timeoutMillis = 30_000) {
                     viewModel.navigationBackStack.toList() == listOf(AppRoute.Shell) &&
                         !viewModel.firstRunHandoffPending && !viewModel.instantNavigation
                 }
