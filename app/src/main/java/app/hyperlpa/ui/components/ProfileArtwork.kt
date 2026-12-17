@@ -165,28 +165,41 @@ internal fun rememberProfileArtworkBitmaps(
             var current = value
             var lastPublish = 0L
             var pendingUpdates = false
+            val groups = missing.groupBy { profile ->
+                val input = inputs.getValue(profile.iccid)
+                if (input.hasSharedSource) input else profile.iccid
+            }
             coroutineScope {
-                missing.map { profile ->
+                groups.values.map { group ->
                     async {
-                        val input = inputs.getValue(profile.iccid)
+                        val representative = group.first()
+                        val input = inputs.getValue(representative.iccid)
                         val artwork = decodeSemaphore.withPermit {
                             withContext(Dispatchers.IO) {
-                                val useSnapshot = cloudIconLookupEnabled || profile.customIconUri != null || profile.iconBase64 != null
+                                val useSnapshot = cloudIconLookupEnabled ||
+                                    representative.customIconUri != null ||
+                                    representative.iconBase64 != null
                                 ProfileArtworkCache.get(input) ?: run {
-                                    val snapshot = if (useSnapshot) ProfileArtworkSnapshots.load(context, readerId, profile) else null
-                                    val loaded = snapshot?.takeIf { it.isCustom || cloudIcons[profile.iccid] == null }
+                                    val snapshot = if (useSnapshot) {
+                                        group.firstNotNullOfOrNull { ProfileArtworkSnapshots.load(context, readerId, it) }
+                                    } else null
+                                    val loaded = snapshot?.takeIf { it.isCustom || cloudIcons[representative.iccid] == null }
                                         ?.let { CachedProfileArtwork(it.bitmap, isCustom = it.isCustom, isSnapshot = true) } ?: loadProfileArtwork(
-                                        context, profile, cloudIcons[profile.iccid], ProfileThumbnailDimension,
+                                        context, representative, cloudIcons[representative.iccid], ProfileThumbnailDimension,
                                     ).also { artwork ->
-                                        artwork.bitmap?.let {
-                                            ProfileArtworkSnapshots.put(context, readerId, profile, it, isCustom = artwork.isCustom)
+                                        artwork.bitmap?.let { bitmap ->
+                                            for (profile in group) {
+                                                ProfileArtworkSnapshots.put(context, readerId, profile, bitmap, isCustom = artwork.isCustom)
+                                            }
                                         }
                                     }
                                     loaded.also { ProfileArtworkCache.put(input, it) }
                                 }
                             }
                         }
-                        current = current + (profile.iccid to artwork)
+                        for (profile in group) {
+                            current = current + (profile.iccid to artwork)
+                        }
                         pendingUpdates = true
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastPublish >= 48L) {
@@ -315,7 +328,10 @@ private data class ProfileArtworkInput(
     val customIconUri: String?,
     val embeddedIcon: String?,
     val cloudIcon: ProfileArtworkBytes?,
-)
+) {
+    val hasSharedSource: Boolean
+        get() = customIconUri != null || embeddedIcon != null || cloudIcon != null
+}
 
 /** Hash collisions must not make different profiles share the wrong operator image. */
 private class ProfileArtworkBytes(private val bytes: ByteArray) {
@@ -349,7 +365,7 @@ private object ProfileArtworkCache {
     }
 
     fun get(input: ProfileArtworkInput): CachedProfileArtwork? {
-        if (input.customIconUri == null && input.embeddedIcon == null && input.cloudIcon == null) return null
+        if (!input.hasSharedSource) return null
         return input.customIconUri?.let { cached.get(input.copy(embeddedIcon = null, cloudIcon = null)) }
             ?.takeIf { it.isCustom } ?: cached.get(input)
     }
@@ -358,9 +374,7 @@ private object ProfileArtworkCache {
 
     fun put(input: ProfileArtworkInput, artwork: CachedProfileArtwork) {
         // Snapshots belong to a reader and ICCID, not to a shared unresolved cloud source.
-        if (artwork.isSnapshot ||
-            (input.customIconUri == null && input.embeddedIcon == null && input.cloudIcon == null)
-        ) return
+        if (artwork.isSnapshot || !input.hasSharedSource) return
         // A valid custom icon wins over both other sources. Cloud refreshes can reuse it.
         val key = if (artwork.isCustom) input.copy(embeddedIcon = null, cloudIcon = null) else input
         cached.put(key, artwork)
