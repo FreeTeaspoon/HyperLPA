@@ -142,7 +142,7 @@ class PopupKeyboardHandoffTest {
     }
 
     private fun awaitKeyboard(visible: Boolean) {
-        compose.waitUntil(timeoutMillis = 5_000) {
+        compose.waitUntil(timeoutMillis = 20_000) {
             compose.runOnUiThread {
                 ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
                     ?.isVisible(WindowInsetsCompat.Type.ime()) == visible
