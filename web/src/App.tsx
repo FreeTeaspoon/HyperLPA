@@ -291,7 +291,11 @@ export function App() {
   const refreshing = state.activities.some(a => a.peer === phone?.id && ["Sending", "Running"].includes(a.status) && Date.now() - a.time < 60_000);
   const phonePicker = <Choose value={phone?.id ?? ""} onChange={selectPhone} label={t("Phone")}>{eligiblePhones.filter(p => p.approved).map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</Choose>;
   return <><a className="skip-link" href="#main">{t("Skip to content")}</a><header className="app-header"><div className="header-inner">
-    <a href="#" className="brand" onClick={event => { event.preventDefault(); navigate("devices"); }}><RadioTower /><span>HyperLPA</span></a>
+    <a href="/" className="brand" onClick={event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      navigate("devices");
+    }}><RadioTower /><span>HyperLPA</span></a>
     <div className="header-actions">{identity && <span className="connection-state"><span className={cn("connection-dot", state.connected && "connected")} /><span>{state.connected ? t("Connected") : t("Disconnected")}</span></span>}
       <LanguageButton /><AppearanceButton />{identity && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={t("Browser settings")}><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem onSelect={() => showForm({ type: "recovery" })}><KeyRound />{t("Recovery export")}</DropdownMenuItem>
