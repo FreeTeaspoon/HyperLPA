@@ -25,7 +25,7 @@
 }
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html { @apply font-sans; font-feature-settings: "tnum" 0; scrollbar-gutter: stable; scroll-padding-top: 72px; }
+  html { @apply font-sans; font-feature-settings: "tnum" 0; scrollbar-gutter: stable; scrollbar-width: auto; scroll-padding-top: 72px; }
   body { @apply bg-background text-foreground antialiased; margin: 0; font-size: 16px; line-height: 1.5; }
   button:not(:disabled), [role=button]:not(:disabled) { cursor: pointer; }
   svg { width: 16px; height: 16px; stroke-width: 2; flex-shrink: 0; }
@@ -177,9 +177,9 @@
 .spin { animation: hyperlpa-spin 1s linear infinite; }
 @keyframes hyperlpa-spin { to { transform: rotate(360deg); } }
 @supports (scrollbar-gutter: stable) {
-  html:has(> body[data-scroll-locked]) { overflow: hidden; }
+  html:has(> body[data-scroll-locked]) { overflow: hidden; scrollbar-gutter: auto; }
   /* Lock scrolling at the root without making body the sticky header's scroll container. */
-  html > body[data-scroll-locked] { overflow: clip !important; margin-right: 0 !important; }
+  html > body[data-scroll-locked] { overflow: clip !important; margin-right: var(--gutter, 0px) !important; }
 }
 @media (min-width: 640px) {
   .shell, .header-inner { padding-inline: 32px; }
