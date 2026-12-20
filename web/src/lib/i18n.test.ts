@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { languages } from "./i18n";
 import german from "./locales/de.json";
 import spanish from "./locales/es.json";
 import french from "./locales/fr.json";
@@ -34,6 +35,20 @@ describe("web localization catalogs", () => {
         expect(placeholders(value), `${locale} placeholders for ${key}`).toEqual(placeholders(key));
       }
     }
+  });
+
+  it("orders language options with English first, then Latin alphabetical, then CJK", () => {
+    expect(Object.keys(languages)).toEqual([
+      "en",
+      "de",
+      "es",
+      "fr",
+      "pt-BR",
+      "zh-Hans",
+      "zh-Hant",
+      "ja",
+      "ko",
+    ]);
   });
 
   it("keeps Traditional Chinese free of Mainland leakage and broken replacements", () => {

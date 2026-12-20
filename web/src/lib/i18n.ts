@@ -14,18 +14,18 @@ export const languages = {
   de: "Deutsch",
   es: "Español",
   fr: "Français",
-  ja: "日本語",
-  ko: "한국어",
   "pt-BR": "Português (Brasil)",
   "zh-Hans": "简体中文",
   "zh-Hant": "繁體中文",
+  ja: "日本語",
+  ko: "한국어",
 } as const;
 
 type Language = keyof typeof languages;
 type LanguagePreference = Language | "system";
 const catalogs: Record<Language, Readonly<Record<string, string>>> = {
-  en: {}, de: german, es: spanish, fr: french, ja: japanese, ko: korean,
-  "pt-BR": portuguese, "zh-Hans": simplifiedChinese, "zh-Hant": traditionalChinese,
+  en: {}, de: german, es: spanish, fr: french, "pt-BR": portuguese,
+  "zh-Hans": simplifiedChinese, "zh-Hant": traditionalChinese, ja: japanese, ko: korean,
 };
 const preferenceKey = "hyperlpa-language";
 const listeners = new Set<() => void>();

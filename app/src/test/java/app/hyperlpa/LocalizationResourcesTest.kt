@@ -1,9 +1,11 @@
 package app.hyperlpa
 
+import app.hyperlpa.ui.buildAppLanguageOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
@@ -136,5 +138,19 @@ class LocalizationResourcesTest {
             }
         }
         assertEquals("Traditional Chinese regional terminology violations", emptyList<String>(), violations)
+    }
+
+    @Test
+    fun localeConfigUsesCanonicalDisplayOrder() {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File(resDir, "xml/locales_config.xml"))
+        val localeNodes = doc.getElementsByTagName("locale")
+        val declaredTags = List(localeNodes.length) { index ->
+            (localeNodes.item(index) as Element).getAttribute("android:name")
+        }
+        val expectedTags = buildAppLanguageOptions(declaredTags.map(Locale::forLanguageTag))
+            .map { it.locale.toLanguageTag() }
+
+        assertEquals(expectedTags, declaredTags)
     }
 }

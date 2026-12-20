@@ -13,6 +13,18 @@ test("language follows the browser, can be overridden, and persists after reload
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
     await expect(page.getByRole("tab", { name: "建立群組", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "語言", exact: true }).click();
+    await expect(page.getByRole("menuitemradio")).toHaveText([
+      "跟隨瀏覽器語言",
+      "English",
+      "Deutsch",
+      "Español",
+      "Français",
+      "Português (Brasil)",
+      "简体中文",
+      "繁體中文",
+      "日本語",
+      "한국어",
+    ]);
     await page.getByRole("menuitemradio", { name: "Español", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Crear grupo", exact: true })).toBeVisible();
     await page.reload();

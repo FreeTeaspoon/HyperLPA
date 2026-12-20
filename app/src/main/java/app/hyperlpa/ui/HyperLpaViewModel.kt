@@ -90,6 +90,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.text.Collator
 import java.time.Instant
 import java.util.Locale
 
@@ -2275,14 +2276,72 @@ data class AppLanguageState(
 
 internal fun loadAppLanguageOptions(context: Context): List<AppLanguageOption> {
     val supported = LocaleConfig(context).supportedLocales ?: LocaleList.getEmptyLocaleList()
-    return List(supported.size()) { index ->
-        val locale = supported[index]
-        AppLanguageOption(
-            locale = locale,
-            displayName = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) },
-        )
+    return buildAppLanguageOptions(List(supported.size()) { supported[it] })
+}
+
+internal fun buildAppLanguageOptions(locales: List<Locale>): List<AppLanguageOption> =
+    sortAppLanguageOptions(
+        locales.map { locale ->
+            AppLanguageOption(
+                locale = locale,
+                displayName = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) },
+            )
+        },
+    )
+
+internal fun sortAppLanguageOptions(options: List<AppLanguageOption>): List<AppLanguageOption> {
+    val collator = Collator.getInstance(Locale.ROOT)
+    return options.sortedWith { a, b ->
+        val groupComparison = languageOrderGroup(a).compareTo(languageOrderGroup(b))
+        if (groupComparison != 0) return@sortedWith groupComparison
+
+        val subRankComparison = languageSubRank(a.locale).compareTo(languageSubRank(b.locale))
+        if (subRankComparison != 0) return@sortedWith subRankComparison
+
+        val nameComparison = collator.compare(a.displayName, b.displayName)
+        if (nameComparison != 0) return@sortedWith nameComparison
+
+        a.locale.toLanguageTag().compareTo(b.locale.toLanguageTag())
     }
 }
+
+private fun languageOrderGroup(option: AppLanguageOption): Int = when {
+    option.locale.language.equals("en", ignoreCase = true) -> 0
+    option.locale.language.equals("zh", ignoreCase = true) -> 2
+    option.locale.language.equals("ja", ignoreCase = true) -> 3
+    option.locale.language.equals("ko", ignoreCase = true) -> 4
+    isLatinDisplayName(option.displayName) -> 1
+    else -> 5
+}
+
+private fun isLatinDisplayName(displayName: String): Boolean {
+    var index = 0
+    while (index < displayName.length) {
+        val codePoint = displayName.codePointAt(index)
+        if (Character.isLetter(codePoint)) {
+            return Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.LATIN
+        }
+        index += Character.charCount(codePoint)
+    }
+    return false
+}
+
+private fun languageSubRank(locale: Locale): Int = when {
+    locale.language.equals("en", ignoreCase = true) -> {
+        if (locale.country.isEmpty() && locale.script.isEmpty()) 0 else 1
+    }
+    locale.language.equals("zh", ignoreCase = true) -> when {
+        locale.script.equals("Hans", ignoreCase = true) -> 0
+        locale.script.equals("Hant", ignoreCase = true) -> 1
+        locale.script.isEmpty() && locale.country.uppercase(Locale.ROOT) in SimplifiedChineseCountries -> 0
+        locale.script.isEmpty() && locale.country.uppercase(Locale.ROOT) in TraditionalChineseCountries -> 1
+        else -> 2
+    }
+    else -> 0
+}
+
+private val SimplifiedChineseCountries = setOf("CN", "SG")
+private val TraditionalChineseCountries = setOf("TW", "HK", "MO")
 
 internal fun resolveSelectedLanguageIndex(
     options: List<AppLanguageOption>,
