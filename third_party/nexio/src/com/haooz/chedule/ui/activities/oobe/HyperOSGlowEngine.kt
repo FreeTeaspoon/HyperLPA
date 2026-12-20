@@ -575,6 +575,7 @@ private class HyperOSGlowEngine(
 
     private val postShader = if (isRuntimeShaderSupported()) RuntimeShader(POST_SHADER) else null
     private val postBrush = postShader?.asBrush()
+    private var recordedShadowAlpha = 0f
     private val logoShader = udfBitmap?.let {
         RuntimeShader(LOGO_SHADER).apply {
             setInputShader("uMainLogo", ImageShader(logoBitmap))
@@ -651,34 +652,40 @@ private class HyperOSGlowEngine(
             field = it
             fieldCanvas = BitmapCanvas(it)
         }
-        if (!frozen || cached == null) {
+        val refreshMesh = !frozen || cached == null
+        if (refreshMesh) {
             tick(frame, state, settingProgress)
             mesh.update(meshPositions, meshW, meshH, lights, lightColors, uPower, uLightness)
             fieldCanvas.drawVertices(mesh.vertices, BlendMode.Modulate, meshPaint)
-            if (postShader != null && postBrush != null) {
+        }
+        // Back reveals the button before navigation unfreezes the mesh. Keep the shadow
+        // in sync with the circle without restarting drift or rebuilding the gradient.
+        if (postShader != null && postBrush != null && (refreshMesh || buttonShadowAlpha != recordedShadowAlpha)) {
+            if (refreshMesh) {
                 val background = ImageShader(bitmap)
                 postShader.setInputShader("uMeshGradient", background)
                 logoShader?.setInputShader("uBackground", background)
-                updateUniforms(
-                    postShader = postShader,
-                    meshW = meshW,
-                    meshH = meshH,
-                    lowW = w,
-                    lowH = h,
-                    state = state,
-                    buttonCenterX = buttonCenterX,
-                    buttonCenterY = buttonCenterY,
-                    buttonHalfX = buttonHalfX,
-                    buttonHalfY = buttonHalfY,
-                    buttonShadowAlpha = buttonShadowAlpha,
-                    buttonDragDistance = buttonDragDistance,
-                    buttonPressProgress = buttonPressProgress,
-                )
-                postLayer.compositingStrategy = CompositingStrategy.Offscreen
-                postLayer.record(size = IntSize(w, h)) {
-                    drawRect(postBrush)
-                }
             }
+            updateUniforms(
+                postShader = postShader,
+                meshW = meshW,
+                meshH = meshH,
+                lowW = w,
+                lowH = h,
+                state = state,
+                buttonCenterX = buttonCenterX,
+                buttonCenterY = buttonCenterY,
+                buttonHalfX = buttonHalfX,
+                buttonHalfY = buttonHalfY,
+                buttonShadowAlpha = buttonShadowAlpha,
+                buttonDragDistance = buttonDragDistance,
+                buttonPressProgress = buttonPressProgress,
+            )
+            postLayer.compositingStrategy = CompositingStrategy.Offscreen
+            postLayer.record(size = IntSize(w, h)) {
+                drawRect(postBrush)
+            }
+            recordedShadowAlpha = buttonShadowAlpha
         }
         if (postShader == null) {
             drawImage(

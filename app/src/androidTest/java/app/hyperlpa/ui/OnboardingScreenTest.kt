@@ -4,7 +4,9 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
@@ -48,7 +50,9 @@ import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.screens.OnboardingScreen
 import app.hyperlpa.ui.screens.ProfileCard
+import app.hyperlpa.ui.screens.WelcomeGlowHero
 import app.hyperlpa.ui.theme.HyperLpaTheme
+import com.haooz.nexioui.interaction.InteractiveHighlight
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
@@ -168,6 +172,45 @@ class OnboardingScreenTest {
             assertTrue("Expected bright welcome backdrop on Back, got $corner", corner.red + corner.green + corner.blue > 1.5f)
         }
         compose.runOnIdle { assertFalse("Check this phone" in textMotionLabels) }
+    }
+
+    @Test fun welcomeShadowReturnsWhileBackTransitionStillFreezesTheGlow() {
+        val alpha = mutableFloatStateOf(0f)
+        compose.setContent {
+            HyperLpaTheme(AppSettings()) {
+                CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                    Box(Modifier.size(320.dp, 480.dp).testTag("glow")) {
+                        WelcomeGlowHero(
+                            accessibilityLabel = "Welcome",
+                            playIntro = false,
+                            animate = false,
+                            active = true,
+                            frozen = true,
+                            buttonBottomPadding = 96.dp,
+                            buttonAlpha = { alpha.floatValue },
+                            buttonHighlight = InteractiveHighlight(rememberCoroutineScope()),
+                        )
+                    }
+                }
+            }
+        }
+        val glow = compose.onNodeWithTag("glow")
+        val covered = glow.captureToImage().toPixelMap()
+        compose.runOnIdle { alpha.floatValue = 1f }
+        val revealed = glow.captureToImage().toPixelMap()
+        // Sample just outside the 48 px radius, down and right of the button centre.
+        val cx = covered.width / 2
+        val cy = covered.height - 96 - 48
+        var changed = 0
+        for (x in cx + 36 until cx + 56) {
+            for (y in cy + 36 until cy + 56) {
+                val a = covered[x, y]
+                val b = revealed[x, y]
+                if (abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) > 0.02f) changed++
+            }
+        }
+        assertTrue("Expected the shadow before the glow resumes, changed pixels=$changed", changed > 100)
+        assertEquals(covered[24, 24], revealed[24, 24])
     }
 
     @Test fun pressedContinueDrawsBeyondItsRestingBoundsAndReturnsOnRelease() {
