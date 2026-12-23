@@ -1,91 +1,62 @@
 package app.hyperlpa.ui.components
 
+import dev.hyperkit.motion.HyperDisclosureChevron
+import dev.hyperkit.ui.HyperLoadingState
+import dev.hyperkit.ui.HyperEmptyState
+import dev.hyperkit.ui.HyperSubmitButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hyperlpa.R
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Bluetooth
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.ECard
 import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.NoCardSelected
 import top.yukonga.miuix.kmp.icon.symbol.NoContent
-import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -133,27 +104,10 @@ fun DisclosurePreference(
     onClick: () -> Unit,
     summary: String? = null,
 ) {
-    val rotation = animateFloatAsState(
-        targetValue = if (expanded) -90f else 90f,
-        animationSpec = tween(200),
-        label = "Disclosure chevron",
-    )
-    val layoutDirection = LocalLayoutDirection.current
     BasicComponent(
         title = title,
         summary = summary,
-        endActions = {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp).graphicsLayer {
-                    val rtl = layoutDirection == LayoutDirection.Rtl
-                    rotationZ = if (rtl) -rotation.value else rotation.value
-                    scaleX = if (rtl) -1f else 1f
-                },
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-        },
+        endActions = { HyperDisclosureChevron(expanded) },
         onClick = onClick,
         onClickLabel = stringResource(if (expanded) R.string.accessibility_show_less else R.string.accessibility_show_more),
         role = Role.Button,
@@ -183,23 +137,12 @@ fun PrimaryPageButton(
     enabled: Boolean = true,
     busy: Boolean = false,
 ) {
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
-        contentAlignment = Alignment.Center) {
-        TextButton(
-            text = if (busy) "" else text,
-            onClick = onClick,
-            enabled = enabled && !busy,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth().semantics {
-                if (busy) {
-                    contentDescription = text
-                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-                }
-            },
+    WithoutTextMotion {
+        HyperSubmitButton(
+            text = text, onClick = onClick, enabled = enabled, busy = busy,
+            modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
+            submittingContentDescription = text,
         )
-        if (busy) {
-            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
-        }
     }
 }
 
@@ -251,33 +194,10 @@ val ProfilesStateIcon: VariableSymbol get() = MiuixIcons.Symbol.ECard
 
 val ReaderStateIcon: VariableSymbol get() = MiuixIcons.Symbol.NoCardSelected
 
-object EmptyStateSpec {
-    val IconSize = 56.dp
-    val IconSpacing = 14.dp
-    val TextSize = 17.sp
-    val TextWeight = FontWeight.Normal
-    const val TextAlpha = 0.7f
-    val SubtitleSpacing = 6.dp
-    val SubtitleSize = 13.sp
-    const val SubtitleAlpha = 0.5f
-    val ActionSpacing = 16.dp
-}
+const val PageStateFadeInMillis = dev.hyperkit.ui.HyperPageStateFadeInMillis
+const val PageStateFadeOutMillis = dev.hyperkit.ui.HyperPageStateFadeOutMillis
 
-private fun emptyStateIconWeight(icon: VariableSymbol): Float = when (icon) {
-    MiuixIcons.Symbol.Search,
-    MiuixIcons.Symbol.Bluetooth,
-    -> SymbolWeights.Medium
-    else -> icon.defaultWeight
-}
-
-const val PageStateFadeInMillis = 150
-const val PageStateFadeOutMillis = 120
-
-fun pageStateTransition(): ContentTransform = ContentTransform(
-    targetContentEnter = fadeIn(tween(PageStateFadeInMillis)),
-    initialContentExit = fadeOut(tween(PageStateFadeOutMillis)),
-    sizeTransform = null,
-)
+fun pageStateTransition(): ContentTransform = dev.hyperkit.ui.hyperPageStateTransition()
 
 @Composable
 internal fun MutationVisibility(
@@ -361,25 +281,8 @@ fun LoadingState(
     message: String,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 56.dp)
-            .semantics(mergeDescendants = true) { contentDescription = message },
-        contentAlignment = PageStateAlignment,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            InfiniteProgressIndicator(size = 20.dp)
-            Spacer(Modifier.height(10.dp))
-            CompositionLocalProvider(LocalPlainTextMotion provides null) {
-                Text(
-                    text = message,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body1,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+    WithoutTextMotion {
+        HyperLoadingState(message, modifier, alignment = PageStateAlignment)
     }
 }
 
@@ -399,99 +302,11 @@ fun EmptyState(
         title,
         visibleMessage,
     )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 28.dp),
-        contentAlignment = PageStateAlignment,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 280.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = stateDescription
-                },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    painter = rememberSymbolPainter(
-                        symbol = icon,
-                        weight = emptyStateIconWeight(icon),
-                        defaultSize = EmptyStateSpec.IconSize,
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(EmptyStateSpec.IconSize),
-                    tint = MiuixTheme.colorScheme.disabledOnSecondaryVariant,
-                )
-                Spacer(Modifier.height(EmptyStateSpec.IconSpacing))
-                Text(
-                    text = title,
-                    fontSize = EmptyStateSpec.TextSize,
-                    fontWeight = EmptyStateSpec.TextWeight,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = EmptyStateSpec.TextAlpha),
-                    textAlign = TextAlign.Center,
-                )
-                if (visibleMessage != null) {
-                    Spacer(Modifier.height(EmptyStateSpec.SubtitleSpacing))
-                    Text(
-                        text = visibleMessage,
-                        fontSize = EmptyStateSpec.SubtitleSize,
-                        fontWeight = FontWeight.Normal,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = EmptyStateSpec.SubtitleAlpha),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (actionText != null && onAction != null) {
-                Spacer(Modifier.height(EmptyStateSpec.ActionSpacing))
-                EmptyStateActionButton(text = actionText, onClick = onAction)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyStateActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressedAlpha by animateFloatAsState(
-        targetValue = if (pressed) 0.72f else 1f,
-        animationSpec = tween(90),
-        label = "empty-state-action-alpha",
+    HyperEmptyState(
+        title = title, message = message, modifier = modifier, icon = icon,
+        showMessage = showMessage, actionText = actionText, onAction = onAction,
+        alignment = PageStateAlignment, description = stateDescription,
     )
-    val containerColor = GlassDialogButtonDefaults.buttonColors(GlassDialogButtonRole.Normal).color
-    Box(
-        modifier = modifier
-            .glassPress(interactionSource)
-            .graphicsLayer { alpha = pressedAlpha }
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .defaultMinSize(minWidth = 72.dp, minHeight = 36.dp)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-        )
-    }
 }
 
 @Composable

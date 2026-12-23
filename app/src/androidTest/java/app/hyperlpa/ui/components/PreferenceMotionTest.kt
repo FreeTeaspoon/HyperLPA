@@ -51,7 +51,7 @@ class PreferenceMotionTest {
                 val rows = rememberRevealList(entries.value) { it }
                 LazyColumn {
                     if (rows.entries.isNotEmpty()) {
-                        item("heading") { rows.Heading { Box(Modifier.size(32.dp).testTag("heading")) } }
+                        item("heading") { rows.Group { Box(Modifier.size(32.dp).testTag("heading")) } }
                     }
                     lazyGroup(rows.entries, key = { it }, contentType = "fixture",
                         rowModifier = { Modifier }, wrapRow = { name, content -> rows.Row(name, content = content) },

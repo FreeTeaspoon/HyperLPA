@@ -1499,7 +1499,7 @@ index a070608b..731c9ec7 100644
  
  /**
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
-index a836de70..c043290d 100644
+index a836de70..c7e2e244 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
 +++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
 @@ -6,6 +6,7 @@ package top.yukonga.miuix.kmp.layout
@@ -1510,7 +1510,7 @@ index a836de70..c043290d 100644
  import androidx.compose.foundation.gestures.detectTapGestures
  import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.Column
-@@ -37,17 +38,19 @@ import androidx.compose.runtime.mutableStateOf
+@@ -37,10 +38,12 @@ import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
  import androidx.compose.runtime.rememberCoroutineScope
  import androidx.compose.runtime.rememberUpdatedState
@@ -1523,14 +1523,6 @@ index a836de70..c043290d 100644
  import androidx.compose.ui.graphics.Color
  import androidx.compose.ui.graphics.graphicsLayer
  import androidx.compose.ui.input.pointer.pointerInput
- import androidx.compose.ui.layout.layout
- import androidx.compose.ui.layout.onSizeChanged
- import androidx.compose.ui.platform.LocalDensity
--import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-+import androidx.compose.ui.platform.LocalFocusManager
- import androidx.compose.ui.platform.LocalWindowInfo
- import androidx.compose.ui.semantics.onClick
- import androidx.compose.ui.semantics.semantics
 @@ -148,7 +151,6 @@ internal fun DialogContentLayout(
      val backProgress = remember { Animatable(0f) }
      val dimAlpha = remember { mutableFloatStateOf(1f) }
@@ -1549,19 +1541,21 @@ index a836de70..c043290d 100644
              val exitSpec = motionAtStart.exitSpec(largeScreen = largeAtStart, interrupted = !enterSettled.value)
              val offScreenTarget = if (!largeAtStart && dialogHeightPx.intValue > 0) {
                  val insetBottom = if (defaultWindowInsetsPadding) {
-@@ -279,6 +278,11 @@ internal fun DialogContentLayout(
+@@ -279,6 +278,13 @@ internal fun DialogContentLayout(
      }
  
      popupHost(internalVisible.value) {
 +        var hasFocus by remember { mutableStateOf(false) }
-+        val focusManager = LocalFocusManager.current
++        val keyboard = LocalSoftwareKeyboardController.current
 +        LaunchedEffect(show) {
-+            if (!show && hasFocus) focusManager.clearFocus()
++            // Retain the editor's input connection throughout the exit, as in Miuix.
++            // A dialog that handed focus to another editor must leave its keyboard alone.
++            if (!show && hasFocus) keyboard?.hide()
 +        }
          val navigationEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
          NavigationBackHandler(
              state = navigationEventState,
-@@ -332,7 +336,7 @@ internal fun DialogContentLayout(
+@@ -332,7 +338,7 @@ internal fun DialogContentLayout(
              dialogWidthPx = dialogWidthPx,
              onDismissRequest = requestDismiss,
              isLargeScreen = isLargeScreen,

@@ -1,0 +1,412 @@
+{
+  "version": "2.0.0",
+  "groupId": "dev.hyperkit",
+  "artifacts": [
+    "hyperos-ui-motion",
+    "hyperos-ui-core",
+    "hyperos-ui-mod",
+    "hyperos-ui-test"
+  ],
+  "files": {
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0-sources.jar": {
+      "size": 12915,
+      "sha256": "d1151bf51c6ee245a7b7cc3b1b35ab191202a79d6237f23bbcf080c8b4168682"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0-sources.jar.md5": {
+      "size": 32,
+      "sha256": "f0df0640771fc7f035849ec95b73646e4f62f30c0f6128785a542b17ef1a9642"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0-sources.jar.sha1": {
+      "size": 40,
+      "sha256": "2b2fc716fb581bbf2fac28fdec1793a4a37d87250330a1a12b9d0e8dae93eef2"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0-sources.jar.sha256": {
+      "size": 64,
+      "sha256": "182436f20fe821d3c9e11a41cedce42734dd8b6bed452e1bf85656c71eb24d17"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0-sources.jar.sha512": {
+      "size": 128,
+      "sha256": "e1ed342c0d5db75ded74142de47ad186e788bf1ecd6c0dfc9f95aad24fbe9b39"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.aar": {
+      "size": 134680,
+      "sha256": "a27da1fa35eabc49bd6052da163183f15caa8962fb462632810a84b4af64a32e"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.aar.md5": {
+      "size": 32,
+      "sha256": "46d77351e11f49b0763da39313c507964cce29f1b27c089daffba375454cf530"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.aar.sha1": {
+      "size": 40,
+      "sha256": "6ec609d68296d4ff8dd68140ee0474a5bf74c6c30658517a5cfa7848535c958a"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.aar.sha256": {
+      "size": 64,
+      "sha256": "89d1dfaac02f902a9f67609680454f459c84fb1ba57024b77eaeaaf0baaf5dca"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.aar.sha512": {
+      "size": 128,
+      "sha256": "574766e332bee5358d311248c6b326d0f117e7c87f4adace61c01085566d3fab"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.module": {
+      "size": 6209,
+      "sha256": "c4032d49667c5458beda327eda7679f63edb0086c36a2f446933358ae72325c1"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.module.md5": {
+      "size": 32,
+      "sha256": "a417d104613b04a42b510a137492461efeadbb28af751c99f1fef4a7c8be7a8b"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.module.sha1": {
+      "size": 40,
+      "sha256": "bb5db57640c1081a10bca584c00050a971f9ec4baa9d5a6dcfcd81daed00288b"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.module.sha256": {
+      "size": 64,
+      "sha256": "2a7024cc017353f9d725ebb010d9630b4668f1ff307d8068f9aa36ec64d495b0"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.module.sha512": {
+      "size": 128,
+      "sha256": "92728a54f0dce502207e61e806c0d21c9c7c7fd125f38b162d206787f18d6517"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.pom": {
+      "size": 2939,
+      "sha256": "86b412c34764aa324915c8b826435e918c04cba227fc66a9008c366a91476310"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.pom.md5": {
+      "size": 32,
+      "sha256": "8da59c3d7bd1fc5144b5f69818d436b0d48852e40eeaf99342d9d62eeee044a1"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.pom.sha1": {
+      "size": 40,
+      "sha256": "07f82a5743b49a0b54b62661e8e03e71dda98507d73585794862771391e36bb1"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.pom.sha256": {
+      "size": 64,
+      "sha256": "989ee8f3cd1e132a456652bd2a7b13609b9d3baac3c74ef531034a654968fb60"
+    },
+    "dev/hyperkit/hyperos-ui-core/2.0.0/hyperos-ui-core-2.0.0.pom.sha512": {
+      "size": 128,
+      "sha256": "e739d6d966f434d870c1854b132b8dffe85e7e7824c249492390f06c0af0684f"
+    },
+    "dev/hyperkit/hyperos-ui-core/maven-metadata.xml": {
+      "size": 334,
+      "sha256": "eb4439de26fff65acfb35ad0a539ffdfc90c27a62801b5b758d193395a31f4fc"
+    },
+    "dev/hyperkit/hyperos-ui-core/maven-metadata.xml.md5": {
+      "size": 32,
+      "sha256": "f72aae7089468c914c0c1d4e8b894668f1cc814bf2c8ea187e2cc7f04391fe36"
+    },
+    "dev/hyperkit/hyperos-ui-core/maven-metadata.xml.sha1": {
+      "size": 40,
+      "sha256": "a5ef5b0e124ee80e64c6d1adf1ff6e75d39331f121642f98acd87e9efb53efb8"
+    },
+    "dev/hyperkit/hyperos-ui-core/maven-metadata.xml.sha256": {
+      "size": 64,
+      "sha256": "f8bda6bbb439765340da8d93c7b5463463bd9e4f8e7b7cddfd0de4081e33a45a"
+    },
+    "dev/hyperkit/hyperos-ui-core/maven-metadata.xml.sha512": {
+      "size": 128,
+      "sha256": "723bacfee0dfa74c8944f17663925010424d3d076ad8f1c840a62632c7225bc9"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0-sources.jar": {
+      "size": 1816,
+      "sha256": "0225d2f06c566b2ed08ce7a5139241f5025b2dc970701079e52434c211715a44"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0-sources.jar.md5": {
+      "size": 32,
+      "sha256": "66bf0f9166ebb62cd6fc316cd8fb39cf77227beac9111b870ef8229ae2cc24e6"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0-sources.jar.sha1": {
+      "size": 40,
+      "sha256": "d4c08ff68a7338e28eceb4104bec513ab757e88ef586f00f5bc553ec13d23541"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0-sources.jar.sha256": {
+      "size": 64,
+      "sha256": "9b22d71936c326fe6a55e5b16bdb5038b0fe587aa7b5ee8fee5d0d2887acec78"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0-sources.jar.sha512": {
+      "size": 128,
+      "sha256": "fa14ba4a206c002b19ba1d26d20705a95145c94af439c39c0826d5f3d73c6436"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.aar": {
+      "size": 11567,
+      "sha256": "15f8ea56b519b96556e79fa24846f3d6589e11b4162131804c8509ccba367b13"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.aar.md5": {
+      "size": 32,
+      "sha256": "fc11ec60f8208d5ad61b3e40b780908f098ab90e5a5cd34ccfe77666e06811be"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.aar.sha1": {
+      "size": 40,
+      "sha256": "235affe2183b00ddfe639c88b10c9a6c8810b2dcb3ebca1801e07c274e09221c"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.aar.sha256": {
+      "size": 64,
+      "sha256": "4b768833a57e3d6a97f5c4e2e9d234df0c55191c429af893135eca98374e9c37"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.aar.sha512": {
+      "size": 128,
+      "sha256": "47ed354b1bcc4de9d30acaf64fab0d62e5011a6eac636a1ef774997873e8076f"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.module": {
+      "size": 3761,
+      "sha256": "8fe49615c03e19b2478c3028f9c8806c9d595f1fa046fdea9c31760ffeee030f"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.module.md5": {
+      "size": 32,
+      "sha256": "625385bdeef8c58644d34ef2b42f422528a28b2ff9d20e3cb3a5229a7aeed4a4"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.module.sha1": {
+      "size": 40,
+      "sha256": "d0d0dae3537c6ce3b89dca9111b95bdff8198210ab6c3d902bfafce92b0332c8"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.module.sha256": {
+      "size": 64,
+      "sha256": "132e1784b7c45305b4c38b8975368f17a043fe52a182f8473e2002b1f6b260cf"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.module.sha512": {
+      "size": 128,
+      "sha256": "9cf8cf769fc0b73d8be4783143e0b8910b605fa938ea6ff8f84e1a1b325a6849"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.pom": {
+      "size": 1593,
+      "sha256": "85a82209c839d5cdeade49cc89acdb6dea06f2883ec1da032b19f9931d9e3b3e"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.pom.md5": {
+      "size": 32,
+      "sha256": "ea1d887a9e1036ec6265fac93cc1e049a30ec6b9ebad16bd3e91c5335fddf4fc"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.pom.sha1": {
+      "size": 40,
+      "sha256": "11021819fc35de23fb1b3bf2780e3a3a4860af50c3e35d5ac02f43f9179ce410"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.pom.sha256": {
+      "size": 64,
+      "sha256": "889924733210c9773fd4d0dca771f8979fd450aef6da5ac9969502238bdd524f"
+    },
+    "dev/hyperkit/hyperos-ui-mod/2.0.0/hyperos-ui-mod-2.0.0.pom.sha512": {
+      "size": 128,
+      "sha256": "115fa96db115b0cbd4e20e54fb5fc1ea4e8bec4f10ab67eb6544bde075061d1e"
+    },
+    "dev/hyperkit/hyperos-ui-mod/maven-metadata.xml": {
+      "size": 333,
+      "sha256": "a956f98ebc137229310d0e7ccd85dc89ddcf6b57e55ae92bdb8b9aad473c0965"
+    },
+    "dev/hyperkit/hyperos-ui-mod/maven-metadata.xml.md5": {
+      "size": 32,
+      "sha256": "38c9f482f1d6ae6278a56e8b82b28e173ef87a62d2448948987dfe6aeaea2118"
+    },
+    "dev/hyperkit/hyperos-ui-mod/maven-metadata.xml.sha1": {
+      "size": 40,
+      "sha256": "cad51c2440262bc9d8ae9f74ee03c02817c3e8ee87f47676cdc60cfbdbcf3425"
+    },
+    "dev/hyperkit/hyperos-ui-mod/maven-metadata.xml.sha256": {
+      "size": 64,
+      "sha256": "dcd7db13edd49f971ee92947255af444eef640df6e46607b9172cd66f6c78376"
+    },
+    "dev/hyperkit/hyperos-ui-mod/maven-metadata.xml.sha512": {
+      "size": 128,
+      "sha256": "7367aa3ad266088a82300325b977ec9845168514a6e557ea97b56ac0deb0880d"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0-sources.jar": {
+      "size": 6800,
+      "sha256": "40ca6245705b922d572b40849c2334332d1f40a5e11df1c6795dfa91e194669e"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0-sources.jar.md5": {
+      "size": 32,
+      "sha256": "e7d0595cb63d87c75b69bd05690a063e3bffbcc994361edbf46f7e807c6f814a"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0-sources.jar.sha1": {
+      "size": 40,
+      "sha256": "8a0510290d082e54ff94090cf91510f1ec548d371fe2067191ece7d503bc2396"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0-sources.jar.sha256": {
+      "size": 64,
+      "sha256": "2656a5869e0bb7e2d65dd619748fd2f19ad4c21d32e29d2d8181cda90e6152ee"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0-sources.jar.sha512": {
+      "size": 128,
+      "sha256": "e5e2bce86e3052e520ebefeaf7ef1e6dab180a5e7112873579ea05b4a5372078"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.aar": {
+      "size": 77553,
+      "sha256": "413894cb77d4f7c6d5ea4b9aa235ec232591b592d2b485d85a162a69584c5471"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.aar.md5": {
+      "size": 32,
+      "sha256": "d19d472b2bfb29588dd312a33fe53c54641b2000f2b0de2879af7285821d2d0e"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.aar.sha1": {
+      "size": 40,
+      "sha256": "79706d92a842ec21037ed6a2955fa1473b7dca7969f42d18b191ef113428e786"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.aar.sha256": {
+      "size": 64,
+      "sha256": "d96bced19edadcb0166e5576fe5ce5e57019cb788ae42230c7903265b3a5fd9b"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.aar.sha512": {
+      "size": 128,
+      "sha256": "220dfbe364a23755224e24b5234c3ac9a8c9392695ad439bc246fd4a4191c76e"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.module": {
+      "size": 4502,
+      "sha256": "a81689bbc2efa1f4dc24923105c9cdb42676f332578105b30cb99dcf4a9e8050"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.module.md5": {
+      "size": 32,
+      "sha256": "c8a96f2d572be4a8bd62a1442211cf80ac554a28ef96372fb9d6288e5a0a31e1"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.module.sha1": {
+      "size": 40,
+      "sha256": "23cb9de1368cde2c005d6f479c3fc60e323b1833891be995c9497f6051cd84fb"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.module.sha256": {
+      "size": 64,
+      "sha256": "e81d95883aefa281907e9f0aa387aab771c74f50ab0b02217549b5fc12c9ee82"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.module.sha512": {
+      "size": 128,
+      "sha256": "c34756cc4b8f2fbb4f724de698dda095f2e3d34ad7f49a14832d117a1d875f94"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.pom": {
+      "size": 1992,
+      "sha256": "2d0e4d92502292bd6288fa2a98198d3d7ea93d910397edad2aecceddef6838d1"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.pom.md5": {
+      "size": 32,
+      "sha256": "f073d76842f7f07135dc8e70456edfaa61cff48fdc6641a20049a8d29404cd17"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.pom.sha1": {
+      "size": 40,
+      "sha256": "60be0d11e3af98447e4a0137f683dc58fdbd17bb34e0ea4bd8fe9679137c62ed"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.pom.sha256": {
+      "size": 64,
+      "sha256": "ead67ad4f56af8095e53247dff400f6f48358ee2f89d81e1ef4646ff69f298c6"
+    },
+    "dev/hyperkit/hyperos-ui-motion/2.0.0/hyperos-ui-motion-2.0.0.pom.sha512": {
+      "size": 128,
+      "sha256": "04b2c70d83c0fc8ffe0afa4155250c69c8fdc3e7eea419c3904ce8aceb8c30ec"
+    },
+    "dev/hyperkit/hyperos-ui-motion/maven-metadata.xml": {
+      "size": 336,
+      "sha256": "0a77726b894fb07ef38c534cb9abfd44f405f359b99fd90f09de70b1a9c0a102"
+    },
+    "dev/hyperkit/hyperos-ui-motion/maven-metadata.xml.md5": {
+      "size": 32,
+      "sha256": "05339d7861ab78ad071a22c85e5f1462a7b0c21fe1a680b7f071eba646294822"
+    },
+    "dev/hyperkit/hyperos-ui-motion/maven-metadata.xml.sha1": {
+      "size": 40,
+      "sha256": "5994ab9ad66180ca7cf176903e44615c0bcf10259b458862b5f003f6e871a08e"
+    },
+    "dev/hyperkit/hyperos-ui-motion/maven-metadata.xml.sha256": {
+      "size": 64,
+      "sha256": "44a09f8a94ba11fa479acb5044555de3e1ca06de33e0e493647a78f4d7de307c"
+    },
+    "dev/hyperkit/hyperos-ui-motion/maven-metadata.xml.sha512": {
+      "size": 128,
+      "sha256": "f53e420482c51513f476f69df544ca76731310a78a90eb603f9dd838dbd422cc"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0-sources.jar": {
+      "size": 1785,
+      "sha256": "add522b3beda3ce0a2e07e08a403bea91eb29694214be321a60119eba2b75dc8"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0-sources.jar.md5": {
+      "size": 32,
+      "sha256": "bd04b66b03330ed5916794d7579eb74dc3a68ebe95f140fe561817646f491fc8"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0-sources.jar.sha1": {
+      "size": 40,
+      "sha256": "13f24d2c02ae226fbb36e3aaf88beb21a3f4161910a5079cb76a6d7833a47e31"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0-sources.jar.sha256": {
+      "size": 64,
+      "sha256": "e2320224a60d825f7894efce3e82de3e9229cb64199189aa7b879ca43ca4dffc"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0-sources.jar.sha512": {
+      "size": 128,
+      "sha256": "739b8ed09fcba67ec33ca43af4ff4f7425c2a0bd82c89e8f19bfa31d6a673bd7"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.aar": {
+      "size": 6692,
+      "sha256": "fe7db6b433e950a62d7cf9b2e62efb3b763815ca0aef7011e9aee38f140d254f"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.aar.md5": {
+      "size": 32,
+      "sha256": "9eb6425ac76951a418f660148ce930186371fc77df7d36b67f13b7f089d3fe1f"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.aar.sha1": {
+      "size": 40,
+      "sha256": "457bf36d180c38e683c64c26682afc2d543bffe73a0a9509c0e0a4be79e6a4f7"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.aar.sha256": {
+      "size": 64,
+      "sha256": "0ffcfc42c01f78d8f2db8a68c8b40df1e17468b2a9eda31486b7b25c5a29a4c2"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.aar.sha512": {
+      "size": 128,
+      "sha256": "a732db4ebc64193dc3199145a5016ef57f3e715f4ad06511af4e4bb82c2d5382"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.module": {
+      "size": 3734,
+      "sha256": "295ca450d8497975d91e7da43ded0eafbb5278518fcb148c3ad54e04e9aebc3f"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.module.md5": {
+      "size": 32,
+      "sha256": "361e8c6c8c1837149f2e10d9b62bc5dfbab8522896b0b394d3c84b1097540514"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.module.sha1": {
+      "size": 40,
+      "sha256": "bf29ab18a56f6ab81c35a410cfe2ddafd53ea1e7cb32b9c8ab7dc705b143af9b"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.module.sha256": {
+      "size": 64,
+      "sha256": "748e1b3caeccf79082ac222df244c8c2a5494b841fdf3226160034429141c903"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.module.sha512": {
+      "size": 128,
+      "sha256": "e30e35c1e38cdd71c71c5492096264b763bbe9973e599f65eb350f5788977626"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.pom": {
+      "size": 1578,
+      "sha256": "ad182ceb26763f712358a464844dcbcf90a12b84c9577601913c9f2a474e7b3b"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.pom.md5": {
+      "size": 32,
+      "sha256": "a0903adb55724971168fd5d4499d5169eab32c962d9c5f0b3375d8da02f5639c"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.pom.sha1": {
+      "size": 40,
+      "sha256": "d8e5e737a350f73c779622d7d5f0ef88d9b3b023986a9a3497c0bb0d9ef115f3"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.pom.sha256": {
+      "size": 64,
+      "sha256": "92025522e7d67b7e97a77e141d8bbfe3ace50b85b5d04abc9524bfc22e7b0e91"
+    },
+    "dev/hyperkit/hyperos-ui-test/2.0.0/hyperos-ui-test-2.0.0.pom.sha512": {
+      "size": 128,
+      "sha256": "cfcb861f3442e769ce29f6780aea0d0aa0922b4addb645c15e0bb92c1cd56473"
+    },
+    "dev/hyperkit/hyperos-ui-test/maven-metadata.xml": {
+      "size": 334,
+      "sha256": "736617dd19db5cab8cb1e1cd6717304dcb4ff46a4d0d65f90fd277d82ac142b5"
+    },
+    "dev/hyperkit/hyperos-ui-test/maven-metadata.xml.md5": {
+      "size": 32,
+      "sha256": "2dd810c25e03ea60d3807354a1ce7dae3b2e061fe2c8ab72eabc585250825a20"
+    },
+    "dev/hyperkit/hyperos-ui-test/maven-metadata.xml.sha1": {
+      "size": 40,
+      "sha256": "20d1ce16c4f23357c61c4bf862469deae2ddd963e85764eec5138f111757be31"
+    },
+    "dev/hyperkit/hyperos-ui-test/maven-metadata.xml.sha256": {
+      "size": 64,
+      "sha256": "a7dd8b115e9ab6e576f18c65aa07548ea075c15246d453caa5f5287d0487cc41"
+    },
+    "dev/hyperkit/hyperos-ui-test/maven-metadata.xml.sha512": {
+      "size": 128,
+      "sha256": "066db20966a1d455a74f6a09bf7b0e3bcfc519770df843a50f34d1f1b04e5551"
+    }
+  }
+}

@@ -288,13 +288,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.navigationevent)
 
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.blur)
-    implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons.symbol)
-    implementation(libs.miuix.nav)
-    implementation(libs.miuix.glass)
-    implementation(libs.miuix.material)
+    val hyperKitVersion = "2.0.0"
+    implementation("dev.hyperkit:hyperos-ui-core:$hyperKitVersion")
+    androidTestImplementation("dev.hyperkit:hyperos-ui-test:$hyperKitVersion")
 
     implementation(libs.hiddenapibypass)
     constraints { implementation(libs.androidx.appcompat) }

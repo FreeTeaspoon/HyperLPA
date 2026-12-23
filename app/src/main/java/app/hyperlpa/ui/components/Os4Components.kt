@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.hyperlpa.ui.components
 
+import dev.hyperkit.ui.HyperDialog
+import dev.hyperkit.ui.HyperDialogAction
+import dev.hyperkit.ui.HyperSheetLayout
+import dev.hyperkit.ui.HyperTopBar
+import dev.hyperkit.ui.LocalHyperBackdrop
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -10,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -24,10 +28,9 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.material.*
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Finished page only. The root Scaffold's overlay layer is outside this capture. */
-val LocalDialogBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+val LocalDialogBackdrop = LocalHyperBackdrop
 
 /** The active scroll host reports its actual laid-out range, including lists and grids. */
 class HeaderViewport(
@@ -87,14 +90,12 @@ fun Os4TopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val wide = rememberIsWideWindow()
-    val compact = !wide && !fixed && title.isNotBlank()
     val overlap = remember(viewport) { HeaderBlurState(viewport) }
     val scrolled by remember(overlap) { derivedStateOf { overlap.isContentScrolled } }
-    GlassTopAppBar(
+    HyperTopBar(
         title = title,
         modifier = modifier,
-        expandable = compact,
-        progressiveBlur = backdrop != null,
+        wide = wide || fixed,
         backdrop = backdrop,
         isContentScrolled = scrolled,
         scrollBehavior = scrollBehavior,
@@ -138,10 +139,7 @@ fun Os4Dialog(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    var mounted by remember { mutableStateOf(show) }
-    if (show) mounted = true
-    if (!mounted) return
-    GlassDialog(show = show, onDismissRequest = onDismissRequest,
+    HyperDialog(show = show, onDismissRequest = onDismissRequest,
         backdrop = LocalDialogBackdrop.current, modifier = modifier,
         title = title, summary = summary,
         onDismissFinished = onDismissFinished, content = content)
@@ -150,13 +148,7 @@ fun Os4Dialog(
 @Composable
 fun DialogActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, role: GlassDialogButtonRole = GlassDialogButtonRole.Primary) {
-    val haptic = LocalHapticFeedback.current
-    GlassDialogButton(onClick = {
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        onClick()
-    }, modifier = modifier, enabled = enabled, role = role) {
-        Text(text, style = MiuixTheme.textStyles.button)
-    }
+    HyperDialogAction(text, onClick, modifier, enabled, role)
 }
 
 @Composable
@@ -260,10 +252,7 @@ fun Os4BottomSheet(
     scrollOffset: (() -> Float)? = null,
     onDismissFinished: (() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit,
 ) {
-    var mounted by remember { mutableStateOf(show) }
-    if (show) mounted = true
-    if (!mounted) return
-    GlassBottomSheet(show = show, onDismissRequest = onDismissRequest, backdrop = LocalDialogBackdrop.current,
+    HyperSheetLayout(show = show, onDismissRequest = onDismissRequest, backdrop = LocalDialogBackdrop.current,
         modifier = modifier, title = title, startAction = startAction, endAction = endAction,
         scrollOffset = scrollOffset, progressiveBlur = scrollOffset != null,
         insideMargin = insideMargin,

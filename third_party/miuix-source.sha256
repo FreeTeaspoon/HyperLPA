@@ -1378,7 +1378,7 @@ b06522642cdc9b0b1849734f61596477f70cea091da8f7d3cccb310b6243e560  miuix-ui/src/c
 95c9be60d9b3f30532f01e797e8420a46ed0a61c141034343e28f09ae87343b4  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/BottomSheetSurfaceScope.kt
 9bea89286414373a3c0ca2c07461cc94a00a086d4dfa015af36aa9ae38cf3aad  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/CascadingListPopupLayout.kt
 e14d8cef34e2ac904e58e7ee92da84143905ab665308e64a691329983863773f  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/CascadingMorphContent.kt
-3d5a0a30b316ffbb267c6a6eed050ec8533624f95d62ecc2159b6eea9100ecd1  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
+5d9da1977f8e1448836c968e2771a52fc1122d8b22c660ce5ff5905862aceec3  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt
 910cce56142d80aca0868f9ed14518e8bf5ea43462278f3be25aa8c1d2adda1c  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogMotion.kt
 9dd8ec6303f98d2cf3bffae8cd62ec0da050a3991d7cd3381682a1cdfd6db691  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogSurfaceScope.kt
 960711bf8c3a44414f57e1813928a13db92c8b7cda4f43f7527513a4e1c97ba5  miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/ListPopupLayout.kt

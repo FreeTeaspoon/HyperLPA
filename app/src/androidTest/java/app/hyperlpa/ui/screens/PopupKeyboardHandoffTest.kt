@@ -1,8 +1,11 @@
 package app.hyperlpa.ui.screens
 
+import dev.hyperkit.test.assertNoOverlapWith
+import dev.hyperkit.test.assertSingleLineLabel
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.hyperlpa.data.LpaRepositoryState
@@ -45,6 +49,40 @@ class PopupKeyboardHandoffTest {
     @Before fun configureWindow() = compose.runOnUiThread {
         compose.activity.enableEdgeToEdge()
         compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
+    @Test fun numericEditorReopensDuringDismissalWithItsKeyboard() {
+        var show by mutableStateOf(false)
+        compose.setContent {
+            HyperLpaTheme(settings) {
+                Scaffold {
+                    TextInputDialog(
+                        show = show, title = "IMEI", initialValue = "",
+                        onDismiss = { show = false }, onConfirm = {},
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { show = true }
+        compose.mainClock.advanceTimeBy(160)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.runOnUiThread { show = true }
+        compose.mainClock.autoAdvance = true
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        awaitKeyboard(visible = true)
+        val cancel = compose.onNodeWithText("Cancel", useUnmergedTree = true)
+        val save = compose.onNodeWithText("Save", useUnmergedTree = true)
+        cancel.assertSingleLineLabel()
+        save.assertSingleLineLabel()
+        cancel.assertNoOverlapWith(save)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        awaitKeyboard(visible = false)
     }
 
     @Test fun renameKeepsTheKeyboardAfterTheActionsSheetCloses() {

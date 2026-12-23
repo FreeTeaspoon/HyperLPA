@@ -2,6 +2,11 @@ HyperLPA third-party notices
 
 HyperLPA is licensed under GNU GPL version 3. See LICENSE.
 
+HyperKit 2.0.0 supplies shared Compose UI, motion, Lint checks and test helpers.
+Copyright 2026 HyperKit contributors. Distributed under Apache 2.0.
+See ui-packages/HyperKit-LICENSE and ui-packages/HyperKit-NOTICE.
+Source: https://github.com/FreeTeaspoon/HyperKit/tree/v2.0.0
+
 The LPA engine is derived from the lpac-jni module in OpenEUICC and the lpac
 project. Those components remain under their respective GPL-compatible terms;
 their license files are retained under libs/lpac-jni.

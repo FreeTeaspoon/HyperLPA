@@ -180,5 +180,9 @@ When preparing a release, add a Markdown file named after the tag in
 [`.github/release-notes/`](.github/release-notes/). List what users will notice,
 including new features and fixes. GitHub publishes that file as the release notes.
 
-HyperLPA uses Kotlin, Jetpack Compose, Miuix, and `lpac-jni`.
+HyperLPA uses Kotlin, Jetpack Compose, [HyperKit](https://github.com/FreeTeaspoon/HyperKit),
+Miuix and `lpac-jni`. The versioned HyperKit binaries and sources in `ui-packages/`
+let the app build without a separate library checkout. Gradle resolves Miuix
+through the pinned submodule to retain the app's keyboard, navigation and
+rendering fixes.
 Licensed under [GPL-3.0](LICENSE). See [NOTICE](NOTICE) for third-party attribution.

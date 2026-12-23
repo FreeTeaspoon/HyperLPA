@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -44,13 +45,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -286,7 +285,7 @@ internal fun RemoteDevicesScreen(
                 }
                 if (paired.entries.isNotEmpty()) {
                     item("remote-peers-heading", contentType = PageStart.Heading) {
-                        paired.Heading { SectionHeading(stringResource(R.string.remote_peers)) }
+                        paired.Group { SectionHeading(stringResource(R.string.remote_peers)) }
                     }
                     lazyGroup(paired.entries, key = { it.id }, contentType = "peer",
                         rowModifier = { Modifier }, wrapRow = { peer, content -> paired.Row(peer.id, content = content) },
@@ -374,19 +373,12 @@ internal fun RemoteDevicesScreen(
             editRelay = false
         },
     ) {
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
+        val focusRequester = rememberHyperDialogFocusRequester(editRelay)
         val haptic = LocalHapticFeedback.current
         var submitting by remember { mutableStateOf(false) }
         var wasOpen by remember { mutableStateOf(editRelay) }
         if (editRelay && !wasOpen) submitting = false
         wasOpen = editRelay
-        LaunchedEffect(editRelay) {
-            if (editRelay) {
-                focusRequester.requestFocus()
-                keyboard?.show()
-            }
-        }
         val canSubmit = !state.busy && !submitting && relayDraft.isNotBlank()
         val submitRelay: (Boolean) -> Unit = { performHaptic ->
             if (editRelay && canSubmit) {

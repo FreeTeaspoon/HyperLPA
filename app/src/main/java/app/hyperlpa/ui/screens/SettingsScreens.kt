@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.key
 import app.hyperlpa.ui.components.CheckIcon
@@ -29,7 +30,6 @@ import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,14 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import app.hyperlpa.ui.components.FieldError
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -289,8 +287,7 @@ fun AppearanceSettingsScreen(
         summary = stringResource(R.string.appearance_interface_scale_summary),
         onDismissRequest = { showDensityDialog = false },
     ) {
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
+        val focusRequester = rememberHyperDialogFocusRequester(showDensityDialog)
         var submitted by remember { mutableStateOf(false) }
         var wasOpen by remember { mutableStateOf(showDensityDialog) }
         if (showDensityDialog && !wasOpen) submitted = false
@@ -303,12 +300,6 @@ fun AppearanceSettingsScreen(
                 if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 viewModel.setDensityScale(requireNotNull(percent) / 100f)
                 showDensityDialog = false
-            }
-        }
-        LaunchedEffect(showDensityDialog) {
-            if (showDensityDialog) {
-                focusRequester.requestFocus()
-                keyboard?.show()
             }
         }
         GlassTextField(
@@ -1404,18 +1395,11 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             }
         },
     ) {
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
+        val focusRequester = rememberHyperDialogFocusRequester(showCreate)
         var submitted by remember { mutableStateOf(false) }
         var wasOpen by remember { mutableStateOf(showCreate) }
         if (showCreate && !wasOpen) submitted = false
         wasOpen = showCreate
-        LaunchedEffect(showCreate) {
-            if (showCreate) {
-                focusRequester.requestFocus()
-                keyboard?.show()
-            }
-        }
         val mismatch = confirmation.isNotEmpty() && (!backupPassword.startsWith(confirmation) ||
             confirmation.length >= backupPassword.length) && backupPassword != confirmation
         val canSave = (backupPassword.isEmpty() && confirmation.isEmpty()) ||
@@ -1467,14 +1451,7 @@ fun BackupRestoreSettingsScreen(onBack: () -> Unit, viewModel: HyperLpaViewModel
             if (!showRestore && !restoring) clearRestoreDraft()
         },
     ) {
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(showRestore) {
-            if (showRestore) {
-                focusRequester.requestFocus()
-                keyboard?.show()
-            }
-        }
+        val focusRequester = rememberHyperDialogFocusRequester(showRestore)
         val submitRestore: (Boolean) -> Unit = { performHaptic ->
             val uri = restoreUri
             if (showRestore && !restoring && uri != null) {
@@ -1654,15 +1631,8 @@ private fun TextEditorDialog(
         summary = summary,
         onDismissRequest = onDismiss,
     ) {
-        val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focusRequester = rememberHyperDialogFocusRequester(show)
         var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-        LaunchedEffect(show) {
-            if (show) {
-                focusRequester.requestFocus()
-                keyboard?.show()
-            }
-        }
         Column {
             GlassTextField(value = field, onValueChange = { field = it; onValueChange(it.text) },
                 label = stringResource(R.string.reader_addresses_label), useLabelAsPlaceholder = true,

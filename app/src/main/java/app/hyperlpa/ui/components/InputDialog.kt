@@ -1,7 +1,7 @@
 package app.hyperlpa.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import dev.hyperkit.ui.rememberHyperDialogFocusRequester
+import dev.hyperkit.ui.HyperDialogActions
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,15 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -41,14 +38,15 @@ fun DialogActionRow(
     onConfirm: () -> Unit,
 ) {
     val resolvedCancelText = cancelText ?: stringResource(R.string.common_cancel)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        DialogActionButton(text = resolvedCancelText, onClick = onCancel, modifier = Modifier.weight(1f),
-            role = top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Normal)
-        DialogActionButton(text = confirmText, onClick = onConfirm, enabled = confirmEnabled,
-            role = if (destructive) top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Destructive
-                else top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Primary,
-            modifier = Modifier.weight(1f))
-    }
+    HyperDialogActions(
+        cancelText = resolvedCancelText,
+        confirmText = confirmText,
+        onCancel = onCancel,
+        onConfirm = onConfirm,
+        confirmEnabled = confirmEnabled,
+        confirmRole = if (destructive) top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Destructive
+            else top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Primary,
+    )
 }
 
 @Composable
@@ -72,17 +70,11 @@ fun TextInputDialog(
     onDismissFinished: () -> Unit = {},
     confirmEnabled: Boolean = true,
 ) {
-    var mounted by remember { mutableStateOf(show) }
-    if (show) mounted = true
-    if (!mounted) return
-    var retainedTitle by remember { mutableStateOf(title) }
-    var retainedSummary by remember { mutableStateOf(summary) }
-    if (show) { retainedTitle = title; retainedSummary = summary }
     OverlayDialog(
         show = show,
         modifier = modifier,
-        title = retainedTitle,
-        summary = retainedSummary,
+        title = title,
+        summary = summary,
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
     ) {
@@ -99,14 +91,7 @@ fun TextInputDialog(
         wasOpen = show
         wasConfirmEnabled = confirmEnabled
         lastError = error
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(show) {
-            if (show) {
-                focusRequester.requestFocus()
-                keyboard?.show()
-            }
-        }
+        val focusRequester = rememberHyperDialogFocusRequester(show)
         val validationError = value.text.takeIf { it.isNotBlank() }?.let(validate)
         val shownError = validationError ?: error.takeUnless { editedSinceError }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current

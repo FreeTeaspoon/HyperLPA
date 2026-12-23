@@ -177,7 +177,7 @@ import top.yukonga.miuix.kmp.basic.LocalPlainTextMotion
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import dev.hyperkit.ui.HyperSheetLayout
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
@@ -2141,7 +2141,7 @@ fun EuiccDetailsScreen(
             }
             if (discovered.entries.isNotEmpty()) {
                 item("discovered-profiles-heading", contentType = PageStart.Heading) {
-                    discovered.Heading { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
+                    discovered.Group { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
                 }
                 item("discovered-profiles") {
                     GroupedCard {
@@ -3084,7 +3084,7 @@ internal fun ProfileTagsSheet(
         )
     }
     val scroll = androidx.compose.runtime.key(draftKey) { rememberScrollState() }
-    GlassBottomSheet(
+    HyperSheetLayout(
         show = show,
         title = title,
         backdrop = LocalDialogBackdrop.current,

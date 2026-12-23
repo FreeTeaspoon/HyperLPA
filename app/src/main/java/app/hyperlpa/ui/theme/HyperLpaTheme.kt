@@ -59,7 +59,7 @@ import top.yukonga.miuix.kmp.theme.prewarmPlatformDynamicColors
 import top.yukonga.miuix.kmp.theme.resolveDynamicColors
 
 val LocalBlurEnabled = staticCompositionLocalOf { true }
-internal val LocalMotionBlurEnabled = compositionLocalOf { true }
+internal val LocalMotionBlurEnabled = dev.hyperkit.motion.LocalHyperBlurEnabled
 val LocalPlatformDensity = staticCompositionLocalOf<Density?> { null }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 

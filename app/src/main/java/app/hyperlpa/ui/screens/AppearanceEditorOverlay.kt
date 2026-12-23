@@ -1,5 +1,6 @@
 package app.hyperlpa.ui.screens
 
+import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -64,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,7 +90,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -155,8 +154,8 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDialog
+import dev.hyperkit.ui.HyperSheetLayout
+import dev.hyperkit.ui.HyperDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -757,7 +756,7 @@ private fun AppearanceEditorOverlayContent(
                 if (activeSheet != null) renderedSheet = activeSheet
             }
 
-            GlassBottomSheet(
+            HyperSheetLayout(
                 show = activeSheet != null,
                 onDismissRequest = { activeSheet = null },
                 onDismissFinished = { if (activeSheet == null) renderedSheet = null },
@@ -1935,7 +1934,7 @@ private fun AppearanceScaleDialog(
             densityTextState.setTextAndPlaceCursorAtEnd(initialPercent.toString())
         }
     }
-    GlassDialog(
+    HyperDialog(
         show = show,
         title = stringResource(R.string.appearance_interface_scale),
         summary = stringResource(R.string.appearance_interface_scale_summary),
@@ -1943,8 +1942,7 @@ private fun AppearanceScaleDialog(
         renderInRootScaffold = false,
         onDismissRequest = onDismiss,
     ) {
-        val focusRequester = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
+        val focusRequester = rememberHyperDialogFocusRequester(show)
         var submitted by remember { mutableStateOf(false) }
         var wasOpen by remember { mutableStateOf(show) }
         if (show && !wasOpen) submitted = false
@@ -1956,12 +1954,6 @@ private fun AppearanceScaleDialog(
                 submitted = true
                 if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 onSave(requireNotNull(percent) / 100f)
-            }
-        }
-        LaunchedEffect(show) {
-            if (show) {
-                focusRequester.requestFocus()
-                keyboard?.show()
             }
         }
         GlassTextField(
