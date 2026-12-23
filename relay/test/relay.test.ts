@@ -60,7 +60,9 @@ describe("relay authorization and durable delivery", () => {
     const recipient = await connect(b);
     const live = envelope(a, b);
     sender.ws.send(JSON.stringify({ type: "signal", message: live }));
-    expect((await recipient.next()).message.id).toBe(live.id);
+    const delivered = await recipient.next();
+    expect(delivered.message.id).toBe(live.id);
+    expect(delivered.ephemeral).toBe(true);
     expect((await sender.next()).type).toBe("sent");
     await runInDurableObject(env.RELAY.getByName("hyperlpa-v1"), async (_instance, state) => {
       expect(state.storage.sql.exec("SELECT id FROM messages").toArray()).toHaveLength(0);

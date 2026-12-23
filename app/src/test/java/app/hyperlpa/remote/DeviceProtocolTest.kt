@@ -46,4 +46,47 @@ class DeviceProtocolTest {
         assertEquals(result, DeviceJson.decodeFromString(DeviceMessage.serializer(), encoded))
         assertFalse(encoded.contains("matchingId"))
     }
+
+    @Test fun `delta command and snapshot flags decode safely from older wire peers`() {
+        val legacyCommand = DeviceJson.decodeFromString(DeviceCommand.serializer(), """{"action":"TAGS","iccid":"123"}""")
+        assertTrue(legacyCommand.knownImages.isEmpty())
+        assertFalse(legacyCommand.omitHistory)
+        assertFalse(legacyCommand.omitProfileIcons)
+
+        val legacySnapshot = DeviceJson.decodeFromString(DeviceSnapshot.serializer(), "{}")
+        assertTrue(legacySnapshot.artworkIncluded)
+        assertTrue(legacySnapshot.historyIncluded)
+        assertTrue(legacySnapshot.profileIconsIncluded)
+
+        val legacyFrame = DeviceJson.decodeFromString(RelayFrame.serializer(), """{"type":"message"}""")
+        assertFalse(legacyFrame.ephemeral)
+
+        val deltaCommand = DeviceCommand(
+            action = DeviceAction.PIN,
+            readerId = "omapi:SIM1",
+            eid = "89049032000000000000000000000001",
+            iccid = "89010000000000000001",
+            enabled = true,
+            knownImages = setOf("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            omitHistory = true,
+            omitProfileIcons = true,
+        )
+        assertEquals(deltaCommand, DeviceJson.decodeFromString(DeviceCommand.serializer(),
+            DeviceJson.encodeToString(DeviceCommand.serializer(), deltaCommand)))
+    }
+
+    @Test fun `lan endpoint sanitization allows only private RFC1918 IPv4 endpoints`() {
+        val sanitized = LanPeerTransport.sanitizeEndpoints(listOf(
+            "192.168.50.91:43210",
+            "10.0.0.5:12345",
+            "172.16.4.2:8080",
+            "127.0.0.1:43210",
+            "169.254.169.254:8080",
+            "8.8.8.8:43210",
+            "192.168.50.91:80",
+            "192.168.50.91:43210",
+            "not-an-ip:43210",
+        ))
+        assertEquals(listOf("192.168.50.91:43210", "10.0.0.5:12345", "172.16.4.2:8080"), sanitized)
+    }
 }

@@ -584,6 +584,7 @@
     <string name="operation_renaming_profile">프로필 이름을 변경하는 중…</string>
     <string name="operation_processing_notification">알림을 처리하는 중…</string>
     <string name="operation_resetting_euicc">리셋 eUICC</string>
+    <string name="operation_saving_remote">변경 사항 저장 중</string>
     <string name="install_progress_title">프로필 설치 중</string>
     <string name="install_progress_summary">설치가 완료 될 때까지 eUICC 연결 유지.</string>
     <string name="install_progress_bytes">설치 (%1$d / %2$d 바이트) ...</string>

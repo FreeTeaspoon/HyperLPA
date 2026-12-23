@@ -335,7 +335,7 @@ export class Relay extends DurableObject<Env> {
       if (!this.hasDevice(e.to)) {
         ws.send(JSON.stringify({ type: "error", id: e.id, code: "unknown_device" })); return;
       }
-      const deliveryFrame = `{"type":"message","message":${JSON.stringify(e)}}`;
+      const deliveryFrame = `{"type":"message","ephemeral":true,"message":${JSON.stringify(e)}}`;
       for (const recipient of this.ctx.getWebSockets(e.to))
         if (recipient.readyState === WebSocket.OPEN)
           recipient.send(deliveryFrame);

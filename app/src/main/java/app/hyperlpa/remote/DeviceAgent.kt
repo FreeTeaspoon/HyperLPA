@@ -26,8 +26,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** Owns accepted commands independently of the controller connection and Android Activity. */
@@ -51,11 +53,13 @@ internal class DeviceAgent(
 ) : DeviceHost {
     private val repository = LpaRepository(context, metadata, history)
     private val operationLock = Mutex()
+    private val warmSessionMutex = Mutex()
+    @Volatile private var warmSessionIdleJob: Job? = null
     @Volatile private var activePeer: String? = null
     @Volatile private var activeId: String? = null
     @Volatile private var latest: DeviceMessage? = null
     @Volatile private var catalog: Pair<Long, DeviceSnapshot>? = null
-    @Volatile private var lastHostState: LpaRepositoryState? = null
+    private val lastHostStates = ConcurrentHashMap<String, LpaRepositoryState>()
     // Journal records omit snapshots; keep the last few so a status reply can still carry one.
     private val recentResults = object : LinkedHashMap<String, DeviceMessage>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DeviceMessage>) = size > 4
@@ -66,6 +70,41 @@ internal class DeviceAgent(
     override val busy: Boolean get() = activeId != null || queued.get() > 0
     override fun isBusyWith(peer: String): Boolean = activePeer == peer
 
+    init {
+        local.beforeLocalHardwareAccess = { closeWarmHostSession() }
+    }
+
+    private suspend fun closeWarmHostSession() {
+        warmSessionIdleJob?.cancel()
+        warmSessionIdleJob = null
+        warmSessionMutex.withLock {
+            if (repository.hasActiveSession()) {
+                runCatching { repository.disconnectSession() }
+            }
+        }
+    }
+
+    private fun scheduleWarmSessionIdleClose() {
+        warmSessionIdleJob?.cancel()
+        warmSessionIdleJob = scope.launch {
+            delay(WarmSessionIdleMillis)
+            warmSessionMutex.withLock {
+                if (repository.hasActiveSession() && activeId == null) {
+                    runCatching { repository.disconnectSession() }
+                }
+            }
+        }
+    }
+
+    private fun rememberHostState(state: LpaRepositoryState) {
+        val readerId = state.selectedReaderId ?: return
+        if (state.euiccInfo?.eid == null) return
+        if (lastHostStates.size >= 8 && !lastHostStates.containsKey(readerId)) {
+            lastHostStates.keys.firstOrNull()?.let(lastHostStates::remove)
+        }
+        lastHostStates[readerId] = state
+    }
+
     override fun accept(peer: PairedDevice, message: DeviceMessage, expires: Long) {
         val command = message.command ?: return
         if (!UuidRegex.matches(message.requestId)) return
@@ -73,21 +112,29 @@ internal class DeviceAgent(
             scope.launch { devices.send(peer, catalog(message.requestId)) }
             return
         }
-        val fingerprint = DeviceCrypto.fingerprint(DeviceJson.encodeToString(DeviceCommand.serializer(), command))
-        val previous = devices.record(peer.id, message.requestId)
-        if (previous != null) {
-            if (previous.fingerprint == fingerprint) status(peer, message.requestId)
-            else devices.send(peer, failed(message.requestId, R.string.remote_request_conflict))
-            return
+        val readOnly = command.action in ReadOnlyActions
+        val record = if (readOnly) {
+            null
+        } else {
+            val fingerprint = DeviceCrypto.fingerprint(DeviceJson.encodeToString(DeviceCommand.serializer(), command))
+            val previous = devices.record(peer.id, message.requestId)
+            if (previous != null) {
+                if (previous.fingerprint == fingerprint) status(peer, message.requestId)
+                else devices.send(peer, failed(message.requestId, R.string.remote_request_conflict))
+                return
+            }
+            val created = DeviceOperationRecord(peer.id, message.requestId, fingerprint, System.currentTimeMillis(), command.readerId, command.eid)
+            try {
+                devices.saveRecord(created)
+            } catch (_: Exception) {
+                devices.send(peer, failed(message.requestId, R.string.remote_storage_unavailable))
+                return
+            }
+            if (command.action !in LocalStorageActions) {
+                devices.send(peer, DeviceMessage("result", requestId = message.requestId))
+            }
+            created
         }
-        val record = DeviceOperationRecord(peer.id, message.requestId, fingerprint, System.currentTimeMillis(), command.readerId, command.eid)
-        try {
-            devices.saveRecord(record)
-        } catch (_: Exception) {
-            devices.send(peer, failed(message.requestId, R.string.remote_storage_unavailable))
-            return
-        }
-        devices.send(peer, DeviceMessage("result", requestId = message.requestId))
         queued.incrementAndGet()
         scope.launch {
             // A controller sends its next command as soon as the previous result arrives, while
@@ -99,7 +146,7 @@ internal class DeviceAgent(
             } finally { queued.decrementAndGet() }
             if (!acquired) {
                 val result = failed(message.requestId, R.string.remote_operation_running)
-                runCatching { devices.saveRecord(record.copy(result = result)) }
+                if (record != null) runCatching { devices.saveRecord(record.copy(result = result)) }
                 devices.send(peer, result)
                 return@launch
             }
@@ -112,6 +159,12 @@ internal class DeviceAgent(
             outcome = OperationOutcome.Success, done = true)
         fun fresh() = catalog?.takeIf { System.currentTimeMillis() - it.first < CatalogLifetimeMillis }?.second
         fresh()?.let { return reply(it) }
+        val localReaders = local.localState.value.takeIf { it.initialized && it.readers.isNotEmpty() }?.readers
+        if (localReaders != null) {
+            val snapshot = DeviceSnapshot(lpa = LpaRepositoryState(readers = localReaders, initialized = true))
+            catalog = System.currentTimeMillis() to snapshot
+            return reply(snapshot)
+        }
         if (withTimeoutOrNull(CatalogWaitMillis) { operationLock.lock() } == null) {
             return catalog?.second?.let(::reply) ?: failed(requestId, R.string.remote_operation_running)
         }
@@ -133,7 +186,7 @@ internal class DeviceAgent(
     )).also { catalog = System.currentTimeMillis() to it }
 
     /** Runs one accepted command. The caller has acquired [operationLock]; it is released here. */
-    private suspend fun run(peer: PairedDevice, requestId: String, command: DeviceCommand, record: DeviceOperationRecord, expires: Long) {
+    private suspend fun run(peer: PairedDevice, requestId: String, command: DeviceCommand, record: DeviceOperationRecord?, expires: Long) {
         activePeer = peer.id
         activeId = requestId
         cancelRequested.set(false)
@@ -148,29 +201,165 @@ internal class DeviceAgent(
         try {
             wakeLock.acquire(30 * 60 * 1000L)
             val wantArtwork = !peer.groupOwner && peer.managedBy.isEmpty()
+            val includeHistory = !command.omitHistory
+            val includeProfileIcons = wantArtwork && !command.omitProfileIcons
             val cachedLocalState = resolveLocalStorageCommandState(command)
             if (cachedLocalState != null) {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 check(System.currentTimeMillis() < expires) { context.getString(R.string.remote_command_expired) }
                 validate(command)
                 executionStarted = true
                 val result = executeLocalStorageCommand(command, cachedLocalState)
+                val execMs = android.os.SystemClock.elapsedRealtime() - startedAt
                 val completed = DeviceMessage("result", requestId = requestId,
                     outcome = result, done = true, revision = revision.incrementAndGet())
-                devices.saveRecord(record.copy(result = completed))
+                if (record != null) devices.saveRecord(record.copy(result = completed))
                 committedResult = completed
+                val snapStart = android.os.SystemClock.elapsedRealtime()
                 val reported = completed.copy(snapshot = runCatching {
-                    snapshot(state = cachedLocalState, includeArtwork = wantArtwork, includeHistory = true)
+                    snapshot(
+                        state = cachedLocalState,
+                        includeArtwork = wantArtwork,
+                        includeHistory = includeHistory,
+                        includeProfileIcons = includeProfileIcons,
+                        knownImages = command.knownImages,
+                        includeLogs = false,
+                    )
                 }.getOrNull())
+                val snapMs = android.os.SystemClock.elapsedRealtime() - snapStart
                 synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
                 latest = reported
                 devices.send(peer, reported)
+                logHostPerf(command.action, "local-storage", execMs, snapMs, android.os.SystemClock.elapsedRealtime() - startedAt)
                 return
             }
+
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            check(System.currentTimeMillis() < expires) { context.getString(R.string.remote_command_expired) }
+            validate(command)
+            val initialSettings = settings.settings.first()
+
+            // Fast path: reuse the host phone's already-open local hardware session when it is
+            // already connected to the target reader, avoiding teardown and double card reads.
+            if (command.action != DeviceAction.DOWNLOAD) {
+                val liveResult = local.executeOnLiveSessionForHost(command, initialSettings, ProfileScopedHardwareActions)
+                if (liveResult != null) {
+                    executionStarted = true
+                    val execMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                    val (result, finalState) = liveResult
+                    if (result is OperationOutcome.Success && finalState.euiccInfo?.eid != null) {
+                        rememberHostState(finalState)
+                    }
+                    val completed = DeviceMessage("result", requestId = requestId,
+                        outcome = result, done = true, revision = revision.incrementAndGet(),
+                        downloadResult = finalState.completedProfileDownload)
+                    if (record != null) devices.saveRecord(record.copy(result = completed))
+                    committedResult = completed
+                    val snapStart = android.os.SystemClock.elapsedRealtime()
+                    val reported = completed.copy(snapshot = runCatching {
+                        snapshot(
+                            state = finalState,
+                            includeArtwork = wantArtwork,
+                            includeHistory = includeHistory,
+                            includeProfileIcons = includeProfileIcons,
+                            knownImages = command.knownImages,
+                            cachedSettings = initialSettings,
+                        )
+                    }.getOrNull())
+                    val snapMs = android.os.SystemClock.elapsedRealtime() - snapStart
+                    synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
+                    latest = reported
+                    devices.send(peer, reported)
+                    logHostPerf(command.action, "live-session", execMs, snapMs, android.os.SystemClock.elapsedRealtime() - startedAt)
+                    return
+                }
+            }
+
+            // Second fast path: when the host phone has no local session open (e.g. background
+            // service), run on the agent's own warm session and keep it open briefly across
+            // back-to-back remote commands.
+            if (command.action != DeviceAction.DOWNLOAD && !local.hasActiveSession()) {
+                var handledOnWarmSession = false
+                warmSessionIdleJob?.cancel()
+                warmSessionIdleJob = null
+                warmSessionMutex.withLock {
+                    if (!local.hasActiveSession()) {
+                        handledOnWarmSession = true
+                        repository.updateSettings(initialSettings)
+                        val alreadyConnected = repository.hasActiveSessionFor(command.readerId)
+                        if (!alreadyConnected) {
+                            val targetKind = readerKindForId(command.readerId)
+                            if (!repository.hasDiscoveredReader(command.readerId)) {
+                                repository.discoverReaders(
+                                    autoConnect = false,
+                                    includeRemoteReaders = targetKind == null || targetKind == ReaderKind.REMOTE,
+                                    providerKinds = targetKind?.let(::setOf),
+                                )
+                                if (targetKind == null) rememberCatalog()
+                            }
+                            val reader = repository.state.value.readers.firstOrNull { it.id == command.readerId && it.deviceId == null }
+                                ?: error(context.getString(R.string.remote_reader_unavailable))
+                            val connection = repository.connect(reader.id)
+                            if (connection !is OperationOutcome.Success) {
+                                val failedMsg = DeviceMessage("result", requestId = requestId, outcome = connection, done = true,
+                                    revision = revision.incrementAndGet())
+                                if (record != null) devices.saveRecord(record.copy(result = failedMsg))
+                                committedResult = failedMsg
+                                latest = failedMsg
+                                devices.send(peer, failedMsg)
+                                return@withLock
+                            }
+                        }
+                        val actualEid = repository.state.value.euiccInfo?.eid
+                        check(actualEid != null && (command.eid.isBlank() && command.action == DeviceAction.REFRESH || actualEid == command.eid)) {
+                            context.getString(R.string.remote_card_changed)
+                        }
+                        executionStarted = true
+                        val result = if (command.action == DeviceAction.REFRESH && alreadyConnected) {
+                            repository.refresh()
+                        } else {
+                            execute(command)
+                        }
+                        val execMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                        val finalState = repository.state.value
+                        if (result is OperationOutcome.Success && finalState.euiccInfo?.eid != null) {
+                            rememberHostState(finalState)
+                        }
+                        val completed = DeviceMessage("result", requestId = requestId,
+                            outcome = result, done = true, revision = revision.incrementAndGet(),
+                            downloadResult = finalState.completedProfileDownload)
+                        if (record != null) devices.saveRecord(record.copy(result = completed))
+                        committedResult = completed
+                        val snapStart = android.os.SystemClock.elapsedRealtime()
+                        val reported = completed.copy(snapshot = runCatching {
+                            snapshot(
+                                state = finalState,
+                                includeArtwork = wantArtwork,
+                                includeHistory = includeHistory,
+                                includeProfileIcons = includeProfileIcons,
+                                knownImages = command.knownImages,
+                                cachedSettings = initialSettings,
+                            )
+                        }.getOrNull())
+                        val snapMs = android.os.SystemClock.elapsedRealtime() - snapStart
+                        synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
+                        latest = reported
+                        devices.send(peer, reported)
+                        logHostPerf(command.action, if (alreadyConnected) "warm-hit" else "warm-cold", execMs, snapMs, android.os.SystemClock.elapsedRealtime() - startedAt)
+                    }
+                }
+                if (handledOnWarmSession) {
+                    scheduleWarmSessionIdleClose()
+                    return
+                }
+            }
+
+            // Fallback path: DOWNLOAD (which needs live progress/confirmation) or when the host
+            // phone currently holds an active local session on a different reader.
+            closeWarmHostSession()
             val outcome = local.withDeviceHostingSession {
                 try {
                     check(System.currentTimeMillis() < expires) { context.getString(R.string.remote_command_expired) }
-                    validate(command)
-                    val initialSettings = settings.settings.first()
                     repository.updateSettings(initialSettings)
                     val targetKind = readerKindForId(command.readerId)
                     repository.discoverReaders(
@@ -187,50 +376,58 @@ internal class DeviceAgent(
                     check(actualEid != null && (command.eid.isBlank() && command.action == DeviceAction.REFRESH || actualEid == command.eid)) {
                         context.getString(R.string.remote_card_changed)
                     }
-                    progress = scope.launch {
-                        repository.state.collect { state ->
-                            // Keep the preview and installation progress tied to this operation.
-                            val snapshot = snapshot(
-                                state = state,
-                                includeArtwork = false,
-                                includeHistory = false,
-                                cachedSettings = initialSettings,
-                            )
-                            val update = DeviceMessage("result", requestId = requestId,
-                                snapshot = snapshot, revision = revision.incrementAndGet())
-                            latest = update
-                            devices.send(peer, update)
-                            if (state.pendingProfileDownload != null && previewTimeout == null) {
-                                previewTimeout = scope.launch { delay(120_000); repository.cancelProfileDownload() }
+                    if (command.action == DeviceAction.DOWNLOAD) {
+                        progress = scope.launch {
+                            repository.state.collect { state ->
+                                // Keep the preview and installation progress tied to this operation.
+                                val snapshot = snapshot(
+                                    state = state,
+                                    includeArtwork = false,
+                                    includeHistory = false,
+                                    includeProfileIcons = false,
+                                    cachedSettings = initialSettings,
+                                )
+                                val update = DeviceMessage("result", requestId = requestId,
+                                    snapshot = snapshot, revision = revision.incrementAndGet())
+                                latest = update
+                                devices.send(peer, update)
+                                if (state.pendingProfileDownload != null && previewTimeout == null) {
+                                    previewTimeout = scope.launch { delay(120_000); repository.cancelProfileDownload() }
+                                }
+                                delay(500)
                             }
-                            delay(500)
+                        }
+                        cancellation = scope.launch {
+                            while (true) {
+                                if (cancelRequested.get()) repository.cancelProfileDownload()
+                                delay(100)
+                            }
                         }
                     }
                     check(!cancelRequested.get()) { context.getString(R.string.remote_download_cancelled) }
-                    if (command.action == DeviceAction.DOWNLOAD) cancellation = scope.launch {
-                        while (true) {
-                            if (cancelRequested.get()) repository.cancelProfileDownload()
-                            delay(100)
-                        }
-                    }
                     executionStarted = true
                     val result = execute(command)
                     progress?.cancelAndJoin()
                     val finalState = repository.state.value
-                    lastHostState = if (result is OperationOutcome.Success && finalState.euiccInfo?.eid != null) {
-                        finalState
-                    } else {
-                        null
+                    if (result is OperationOutcome.Success && finalState.euiccInfo?.eid != null) {
+                        rememberHostState(finalState)
                     }
                     val completed = DeviceMessage("result", requestId = requestId,
                         outcome = result, done = true, revision = revision.incrementAndGet(),
                         downloadResult = finalState.completedProfileDownload)
                     // Commit before reporting success. A repeated command can only retrieve this result.
-                    devices.saveRecord(record.copy(result = completed))
+                    if (record != null) devices.saveRecord(record.copy(result = completed))
                     committedResult = completed
                     // Report now rather than after this phone reopens its own reader.
                     val reported = completed.copy(snapshot = runCatching {
-                        snapshot(state = finalState, includeArtwork = wantArtwork, includeHistory = true)
+                        snapshot(
+                            state = finalState,
+                            includeArtwork = wantArtwork,
+                            includeHistory = includeHistory,
+                            includeProfileIcons = includeProfileIcons,
+                            knownImages = command.knownImages,
+                            cachedSettings = initialSettings,
+                        )
                     }.getOrNull())
                     synchronized(recentResults) { recentResults["${peer.id}/$requestId"] = reported }
                     latest = reported
@@ -246,7 +443,7 @@ internal class DeviceAgent(
             if (committedResult == null) {
                 val result = DeviceMessage("result", requestId = requestId, outcome = outcome, done = true,
                     revision = revision.incrementAndGet())
-                devices.saveRecord(record.copy(result = result))
+                if (record != null) devices.saveRecord(record.copy(result = result))
                 latest = result
                 devices.send(peer, result)
             }
@@ -262,7 +459,7 @@ internal class DeviceAgent(
                 else DeviceMessage("result", requestId = requestId,
                     outcome = OperationOutcome.Failed(OperationFailure(context.getString(R.string.remote_title),
                         error.message?.take(200) ?: context.getString(R.string.remote_action_failed))), done = true)
-                runCatching { devices.saveRecord(record.copy(result = result)) }
+                if (record != null) runCatching { devices.saveRecord(record.copy(result = result)) }
                 devices.send(peer, result)
             }
         } finally {
@@ -299,6 +496,7 @@ internal class DeviceAgent(
         require(command.readerId.length in 1..1024 && command.eid.length <= 32 && command.iccid.length <= 64)
         require(command.text.orEmpty().length <= 1024 && command.tags.size <= 32 && command.tags.all { it.length <= 80 })
         require(command.image.orEmpty().length <= 350_000)
+        require(command.knownImages.size <= 256 && command.knownImages.all { ArtworkKeyRegex.matches(it) })
         command.download?.let { download ->
             app.hyperlpa.domain.model.normalizeRspServerAddress(download.smdpAddress)
             require(download.matchingId.orEmpty().length <= 4096 && download.smdpOid.orEmpty().length <= 256)
@@ -315,17 +513,15 @@ internal class DeviceAgent(
         if (command.action !in LocalStorageActions) return null
         if (command.readerId.isBlank() || command.eid.isBlank()) return null
         val localState = local.localState.value
-        val candidate = when {
-            localState.selectedReaderId == command.readerId &&
-                localState.euiccInfo?.eid == command.eid &&
-                !localState.readerSnapshotPendingRefresh -> localState
-            localState.selectedReaderId == command.readerId &&
-                localState.euiccInfo?.eid != null &&
-                localState.euiccInfo?.eid != command.eid -> return null
-            lastHostState?.selectedReaderId == command.readerId &&
-                lastHostState?.euiccInfo?.eid == command.eid -> lastHostState
-            else -> null
-        } ?: return null
+        if (localState.selectedReaderId == command.readerId &&
+            localState.euiccInfo?.eid != null &&
+            localState.euiccInfo.eid != command.eid
+        ) {
+            return null
+        }
+        val candidate = local.cachedStateForHost(command.readerId, command.eid)
+            ?: lastHostStates[command.readerId]?.takeIf { it.euiccInfo?.eid == command.eid }
+            ?: return null
         if (command.action in ProfileScopedLocalActions && candidate.profiles.none { it.iccid == command.iccid }) {
             return null
         }
@@ -387,7 +583,7 @@ internal class DeviceAgent(
                     } else metadata.setIconUri(command.iccid, uri, profile?.providerName)
                     committed = true
                 } finally { if (!committed && pending != null) imageStore.discard(pending) }
-                metadata.cleanupOrphanedIconFiles()
+                scope.launch { runCatching { metadata.cleanupOrphanedIconFiles() } }
                 OperationOutcome.Success
             }
             DeviceAction.HIDE_PROVIDER_ICON -> {
@@ -444,6 +640,9 @@ internal class DeviceAgent(
         state: LpaRepositoryState = repository.state.value,
         includeArtwork: Boolean = true,
         includeHistory: Boolean = includeArtwork,
+        includeProfileIcons: Boolean = includeArtwork,
+        knownImages: Set<String> = emptySet(),
+        includeLogs: Boolean = true,
         cachedSettings: AppSettings? = null,
     ): DeviceSnapshot {
         val ids = state.profiles.mapTo(hashSetOf()) { it.iccid }
@@ -458,18 +657,21 @@ internal class DeviceAgent(
         fun image(uri: String?): String? = uri?.let {
             if (!includeArtwork) return@let null
             runCatching {
-                val bytes = RemoteArtwork.read(context, it, 256)
-                val encoded = DeviceCrypto.encode(bytes)
-                val key = DeviceCrypto.fingerprint(encoded)
-                images[key] = encoded
+                val (key, encoded) = RemoteArtwork.readEncoded(context, it, 256)
+                if (key !in knownImages) {
+                    images[key] = encoded
+                }
                 key
             }.getOrNull()
         }
         val currentSettings = cachedSettings ?: settings.settings.first()
         return DeviceSnapshot(
-            lpa = state.copy(logs = state.logs.takeLast(30), profiles = state.profiles.map {
-                if (includeArtwork) it else it.copy(iconBase64 = null)
-            }),
+            lpa = state.copy(
+                logs = if (includeLogs) state.logs.takeLast(30) else emptyList(),
+                profiles = state.profiles.map {
+                    if (includeProfileIcons) it else it.copy(iconBase64 = null)
+                },
+            ),
             metadata = extras.mapValues { (_, value) -> value.copy(iconUri = image(value.iconUri)) },
             providerIcons = if (includeArtwork) providers.mapNotNull { (key, uri) -> image(uri)?.let { key to it } }.toMap() else emptyMap(),
             euiccNames = metadata.euiccNames.first().filterKeys { it == state.euiccInfo?.eid },
@@ -498,19 +700,35 @@ internal class DeviceAgent(
                 hideEuiccMemoryReset = currentSettings.hideEuiccMemoryReset,
                 apduLogging = currentSettings.apduLogging,
             ),
-            logs = state.logs.takeLast(50),
+            logs = if (includeLogs) state.logs.takeLast(50) else emptyList(),
             artworkIncluded = includeArtwork,
+            historyIncluded = includeHistory,
+            profileIconsIncluded = includeProfileIcons,
         )
+    }
+
+    private fun logHostPerf(action: DeviceAction, path: String, execMs: Long, snapMs: Long, totalMs: Long) {
+        if (android.util.Log.isLoggable(RemotePerfTag, android.util.Log.DEBUG)) {
+            android.util.Log.d(RemotePerfTag, "host action=$action path=$path execMs=$execMs snapMs=$snapMs totalMs=$totalMs")
+        }
     }
 
     private fun failed(id: String, message: Int) = DeviceMessage("result", requestId = id, done = true,
         outcome = OperationOutcome.Failed(OperationFailure(context.getString(R.string.remote_title), context.getString(message))))
 }
 
+private const val RemotePerfTag = "HyperLPA.RemotePerf"
+
 private const val CatalogLifetimeMillis = 10_000L
 private const val CatalogWaitMillis = 20_000L
+private const val WarmSessionIdleMillis = 45_000L
 private val UuidRegex = Regex("[a-f0-9-]{36}")
 private val EidRegex = Regex("[0-9]{32}")
+private val ArtworkKeyRegex = Regex("[A-Za-z0-9_-]{43}")
+private val ReadOnlyActions = setOf(
+    DeviceAction.REFRESH,
+    DeviceAction.DISCOVER,
+)
 private val ConfirmedActions = setOf(
     DeviceAction.DELETE,
     DeviceAction.RESET,

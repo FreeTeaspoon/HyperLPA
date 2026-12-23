@@ -570,6 +570,7 @@
     <string name="operation_renaming_profile">プロファイルの名前変更</string>
     <string name="operation_processing_notification">通知を処理中…</string>
     <string name="operation_resetting_euicc">リセット eUICC</string>
+    <string name="operation_saving_remote">変更を保存しています</string>
     <string name="operation_keep_connected_summary">eUICC は接続します。これは数秒かかります。</string>
     <string name="install_progress_title">プロファイルのインストール</string>
     <string name="install_progress_summary">インストールが完了するまで、eUICC が接続されていることを確認してください。</string>

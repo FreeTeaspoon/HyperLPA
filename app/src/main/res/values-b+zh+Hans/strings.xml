@@ -592,6 +592,7 @@
     <string name="operation_renaming_profile">正在重命名 eSIM 配置</string>
     <string name="operation_processing_notification">正在处理通知</string>
     <string name="operation_resetting_euicc">正在重置 eUICC</string>
+    <string name="operation_saving_remote">正在保存更改</string>
     <string name="install_progress_title">正在安装 eSIM 配置</string>
     <string name="install_progress_bytes">正在安装（%1$d / %2$d 字节）…</string>
     <string name="install_progress_preparing">正在准备安全安装…</string>

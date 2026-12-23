@@ -56,6 +56,7 @@ internal data class RelayFrame(
     val id: String? = null,
     val code: String? = null,
     val signals: Boolean = false,
+    val ephemeral: Boolean = false,
 )
 
 @Serializable
@@ -137,6 +138,9 @@ internal data class DeviceCommand(
     val confirmBeforeInstall: Boolean = true,
     val applyToProvider: Boolean = false,
     val image: String? = null,
+    val knownImages: Set<String> = emptySet(),
+    val omitHistory: Boolean = false,
+    val omitProfileIcons: Boolean = false,
 )
 
 @Serializable
@@ -148,6 +152,8 @@ internal data class DeviceSnapshot(
     val history: List<NotificationHistoryEntry> = emptyList(),
     val images: Map<String, String> = emptyMap(),
     val artworkIncluded: Boolean = true,
+    val historyIncluded: Boolean = true,
+    val profileIconsIncluded: Boolean = true,
     val settings: RemoteSettings? = null,
     val logs: List<ActivityLogEntry> = emptyList(),
 )
@@ -171,6 +177,7 @@ internal data class DeviceMessage(
     val groupOwner: Boolean = false,
     val groupVersion: Int = 0,
     val groupSync: GroupSync? = null,
+    val lanEndpoints: List<String> = emptyList(),
 )
 
 @Serializable

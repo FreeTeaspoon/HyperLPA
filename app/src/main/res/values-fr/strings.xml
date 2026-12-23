@@ -614,6 +614,7 @@
     <string name="operation_renaming_profile">Renommage du profil…</string>
     <string name="operation_processing_notification">Traitement de la notification…</string>
     <string name="operation_resetting_euicc">Réinitialisation de eUICC</string>
+    <string name="operation_saving_remote">Enregistrement des modifications</string>
     <string name="operation_keep_connected_summary">Gardez l’eUICC connectée. Cela peut prendre quelques secondes.</string>
     <string name="install_progress_title">Installation du profil</string>
     <string name="install_progress_summary">Gardez l’eUICC connectée jusqu’à la fin de l’installation.</string>

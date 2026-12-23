@@ -6,10 +6,14 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -141,6 +145,11 @@ internal fun RemoteDevicesScreen(
     val state by devices.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val refreshScope = rememberCoroutineScope()
+    val requestLocalNetworkPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) refreshScope.launch { devices.refresh(discoverCatalogs = false) }
+    }
     var refreshing by remember { mutableStateOf(false) }
     val showSnackbar = LocalMiuixSnackbar.current
     val codeLabel = stringResource(R.string.remote_code_label)
@@ -230,7 +239,21 @@ internal fun RemoteDevicesScreen(
                                 title = stringResource(R.string.remote_access),
                                 summary = stringResource(R.string.remote_access_summary) + if (state.pendingOperations > 0) "\n" + stringResource(R.string.remote_pending_operations) else "",
                                 checked = state.enabled,
-                                onCheckedChange = devices::setEnabled,
+                                onCheckedChange = { enabled ->
+                                    devices.setEnabled(enabled)
+                                    if (enabled && Build.VERSION.SDK_INT >= 37 &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            app.hyperlpa.remote.LanPeerTransport.LocalNetworkPermission,
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        runCatching {
+                                            requestLocalNetworkPermission.launch(
+                                                app.hyperlpa.remote.LanPeerTransport.LocalNetworkPermission,
+                                            )
+                                        }
+                                    }
+                                },
                             )
                             ArrowPreference(
                                 title = state.relay.removePrefix("https://"),

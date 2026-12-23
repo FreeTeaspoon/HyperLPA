@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 internal class RelayConnection(
     private val scope: CoroutineScope,
     private val onConnection: (Boolean) -> Unit,
-    private val onEnvelope: (DeviceEnvelope) -> Unit,
+    private val onEnvelope: (DeviceEnvelope, Boolean) -> Unit,
     private val onRejected: (String?, String) -> Unit,
 ) {
     private val client = OkHttpClient.Builder()
@@ -115,7 +115,7 @@ internal class RelayConnection(
                             val frame = runCatching { DeviceJson.decodeFromString(RelayFrame.serializer(), text) }.getOrNull() ?: return
                             when (frame.type) {
                                 "ready" -> { signals = frame.signals; ready.complete(Unit) }
-                                "message" -> frame.message?.let(onEnvelope)
+                                "message" -> frame.message?.let { onEnvelope(it, frame.ephemeral) }
                                 "error" -> onRejected(frame.id, frame.code ?: "relay_error")
                             }
                         }

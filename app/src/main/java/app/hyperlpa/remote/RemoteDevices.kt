@@ -7,7 +7,10 @@ import app.hyperlpa.R
 import app.hyperlpa.data.LpaRepository
 import app.hyperlpa.data.ReaderAffinity
 import app.hyperlpa.data.history.NotificationHistoryStore
+import app.hyperlpa.data.metadata.ProfileMetadata
 import app.hyperlpa.data.metadata.ProfileMetadataStore
+import app.hyperlpa.data.metadata.normalizeProfileTags
+import app.hyperlpa.data.metadata.providerIconKey
 import app.hyperlpa.data.settings.AppSettingsStore
 import app.hyperlpa.domain.model.DownloadStage
 import app.hyperlpa.domain.model.LpaOperation
@@ -15,6 +18,7 @@ import app.hyperlpa.domain.model.OperationFailure
 import app.hyperlpa.domain.model.OperationOutcome
 import app.hyperlpa.domain.model.ReaderInfo
 import app.hyperlpa.domain.model.ReaderKind
+import app.hyperlpa.reminders.normalizeReminderInstant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -112,6 +117,8 @@ internal class RemoteDevices(
     private val pendingVersion = MutableStateFlow(0L)
     private val artworkCacheLock = Any()
     private var artworkCacheCount = -1
+    private var artworkKeysInitialized = false
+    private val knownArtworkKeys = linkedSetOf<String>()
     private val ready = CompletableDeferred<Unit>()
     private val mutableUi = MutableStateFlow(RemoteDevicesUiState())
     val ui = mutableUi.asStateFlow()
@@ -119,6 +126,8 @@ internal class RemoteDevices(
     val readers = mutableReaders.asStateFlow()
     private val mutableView = MutableStateFlow<DeviceSnapshot?>(null)
     val view = mutableView.asStateFlow()
+    private val mutableRemoteSaving = MutableStateFlow(false)
+    val remoteSaving = mutableRemoteSaving.asStateFlow()
     val isSelected: Boolean get() = mutableView.value != null
     val hasActiveOperation: Boolean get() = activeRequest.value != null
     val needsRefresh: Boolean get() {
@@ -132,6 +141,7 @@ internal class RemoteDevices(
     private val requestPeers = ConcurrentHashMap<String, String>()
     private val requestRevisions = ConcurrentHashMap<String, Long>()
     private val requestSelections = ConcurrentHashMap<String, Long>()
+    private val inFlightReads = ConcurrentHashMap<String, PendingDeviceRequest>()
     private val selectionRevision = AtomicLong()
     private val selectionLock = Any()
     private var cardCommandActive = false
@@ -139,6 +149,7 @@ internal class RemoteDevices(
     private val envelopeMutex = Mutex()
     private val packets = DevicePackets()
     private val requestMutex = Mutex()
+    private val peerSendMutexes = ConcurrentHashMap<String, Mutex>()
     private val catalogRequests = ConcurrentHashMap<String, String>()
     private val activeRequest = MutableStateFlow<String?>(null)
     // Last confirmed card per reader, so reselecting one shows its profiles while it refreshes.
@@ -147,8 +158,11 @@ internal class RemoteDevices(
     }
     @Volatile private var verification: Job? = null
     private val connection: RelayConnection = RelayConnection(scope, ::onConnection,
-        { envelope -> scope.launch { receive(envelope) } },
+        { envelope, ephemeral -> scope.launch { receive(envelope, ephemeral) } },
         { _, _ -> mutableUi.value = mutableUi.value.copy(error = context.getString(R.string.remote_delivery_failed)) })
+    private val lan: LanPeerTransport = LanPeerTransport(context, scope) { envelope ->
+        scope.launch { receive(envelope, ephemeral = true) }
+    }
     private val agent: DeviceHost = hostFactory?.invoke(this, scope) ?: DeviceAgent(context, repository, settings, metadata, history, this, scope)
 
     init {
@@ -183,8 +197,9 @@ internal class RemoteDevices(
             ready.await()
             while (isActive) {
                 if (connected) {
+                    val endpoints = lan.advertisedEndpoints()
                     config.peers.filter { it.approved }.forEach { peer ->
-                        send(peer, DeviceMessage("hello", name = config.name))
+                        send(peer, DeviceMessage("hello", name = config.name, lanEndpoints = endpoints))
                     }
                     config.pending.forEach { pending ->
                         peer(pending.peer)?.let { send(it, DeviceMessage("status", requestId = pending.id)) }
@@ -206,6 +221,31 @@ internal class RemoteDevices(
         config = next
         if (pendingChanged) pendingVersion.value += 1L
         publishUi()
+    }
+
+    /**
+     * Updates in-memory state immediately and persists to disk asynchronously so completed
+     * requests do not block UI unlock on flash fsync. Used only where crash-replay is safe.
+     */
+    private fun updateInMemoryThenPersist(transform: (StoredDevices) -> StoredDevices) {
+        val changed = synchronized(configLock) {
+            if (!initialized) return
+            val next = transform(config)
+            if (next == config) false else {
+                val pendingChanged = next.pending != config.pending
+                config = next
+                if (pendingChanged) pendingVersion.value += 1L
+                publishUi()
+                true
+            }
+        }
+        if (changed) {
+            scope.launch {
+                synchronized(configLock) {
+                    if (initialized) runCatching { store.write(config) }
+                }
+            }
+        }
     }
 
     private fun publishUi() {
@@ -507,7 +547,8 @@ internal class RemoteDevices(
         if (!connected) { publishUi(); return@withContext }
         val started = System.currentTimeMillis()
         val approved = config.peers.filter { it.approved && (targetPeerIds == null || it.id in targetPeerIds) }
-        approved.forEach { send(it, DeviceMessage("hello", name = config.name)) }
+        val endpoints = lan.advertisedEndpoints()
+        approved.forEach { send(it, DeviceMessage("hello", name = config.name, lanEndpoints = endpoints)) }
         if (discoverCatalogs) discover()
         val waitTargets = if (targetPeerIds != null) approved else approved.filter(::canReceiveNotifications)
         if (waitTargets.isNotEmpty()) {
@@ -532,11 +573,13 @@ internal class RemoteDevices(
     fun startRuntime() = action {
         if (!config.enabled || config.relay.isBlank() || running) return@action
         running = true
+        lan.start()
         connection.start(config)
     }
 
     fun stopRuntime() {
         running = false
+        lan.stop()
         connection.stop()
         agent.cancelPendingConfirmation()
     }
@@ -612,7 +655,11 @@ internal class RemoteDevices(
             }
         }
         notificationAlerts.reconcile(config.phoneInbox)
-        ids.forEach(livePeers::remove)
+        ids.forEach { id ->
+            livePeers.remove(id)
+            lan.removePeer(id)
+            peerSendMutexes.remove(id)
+        }
         synchronized(readerSnapshots) {
             readerSnapshots.keys.removeAll { key -> ids.any { id -> key.startsWith("device:$id:") } }
         }
@@ -653,8 +700,13 @@ internal class RemoteDevices(
         publishUi()
         updateAvailability()
         if (value) scope.launch {
+            val endpoints = lan.advertisedEndpoints()
             config.peers.forEach { device ->
-                send(device, DeviceMessage(if (device.approved) "hello" else if (device.incoming) "pair_pending" else "pair", name = config.name))
+                send(device, DeviceMessage(
+                    if (device.approved) "hello" else if (device.incoming) "pair_pending" else "pair",
+                    name = config.name,
+                    lanEndpoints = if (device.approved) endpoints else emptyList(),
+                ))
             }
             // A result lost with the old connection is recovered now, not at the next periodic check.
             config.pending.forEach { pending ->
@@ -677,22 +729,66 @@ internal class RemoteDevices(
 
     internal fun send(device: PairedDevice, message: DeviceMessage): Boolean {
         if (!connected) return false
+        val ephemeral = message.kind == "hello" ||
+            message.kind == "hello_reply" ||
+            message.kind == "status" ||
+            message.kind == "phone_notifications_changed" ||
+            (message.kind == "command" && message.command?.action == DeviceAction.READERS) ||
+            (message.kind == "result" && !message.done)
+        val allowLan = device.approved && message.kind != "hello" && message.kind != "hello_reply" && lan.canTryLan(device.id)
         return runCatching {
-            DevicePackets.encode(message).all { plaintext ->
-                connection.send(DeviceCrypto.encrypt(device.secret, config.id, device.id, device.pair, plaintext),
-                    ephemeral = message.kind == "hello" || message.kind == "hello_reply")
+            val encoded = DevicePackets.encode(message)
+            val envelopes = encoded.map { plaintext ->
+                DeviceCrypto.encrypt(device.secret, config.id, device.id, device.pair, plaintext)
+            }
+            val totalBytes = encoded.sumOf { it.length }
+            if (allowLan) {
+                val peerLock = peerSendMutexes.computeIfAbsent(device.id) { Mutex() }
+                scope.launch {
+                    peerLock.withLock {
+                        var usedLan = false
+                        var usedRelay = false
+                        for (envelope in envelopes) {
+                            if (lan.send(device.id, envelope)) {
+                                usedLan = true
+                            } else {
+                                usedRelay = true
+                                connection.send(envelope, ephemeral = ephemeral)
+                            }
+                        }
+                        if (android.util.Log.isLoggable(RemotePerfTag, android.util.Log.DEBUG)) {
+                            val via = when {
+                                usedLan && !usedRelay -> "lan"
+                                usedLan && usedRelay -> "lan+relay"
+                                ephemeral -> "signal"
+                                else -> "relay"
+                            }
+                            android.util.Log.d(RemotePerfTag, "send kind=${message.kind} done=${message.done} via=$via parts=${envelopes.size} bytes=$totalBytes")
+                        }
+                    }
+                }
+                true
+            } else {
+                val allSent = envelopes.all { envelope -> connection.send(envelope, ephemeral = ephemeral) }
+                if (android.util.Log.isLoggable(RemotePerfTag, android.util.Log.DEBUG)) {
+                    android.util.Log.d(RemotePerfTag, "send kind=${message.kind} done=${message.done} via=${if (ephemeral) "signal" else "relay"} parts=${envelopes.size} bytes=$totalBytes")
+                }
+                allSent
             }
         }.getOrDefault(false)
     }
 
-    private suspend fun receive(envelope: DeviceEnvelope) = envelopeMutex.withLock {
+    private suspend fun receive(envelope: DeviceEnvelope, ephemeral: Boolean = false) = envelopeMutex.withLock {
         ready.await()
         try {
             if (!initialized || !config.enabled) return@withLock
             val now = System.currentTimeMillis()
             synchronized(seenMessages) {
                 seenMessages.entries.removeAll { it.value <= now }
-                if (envelope.id in seenMessages) { connection.acknowledge(envelope.id); return@withLock }
+                if (envelope.id in seenMessages) {
+                    if (!ephemeral) connection.acknowledge(envelope.id)
+                    return@withLock
+                }
             }
             val existing = peer(envelope.from)?.takeIf { it.pair == envelope.pair }
             val invitation = config.invitation?.takeIf { it.pair == envelope.pair && it.expires > now }
@@ -701,7 +797,7 @@ internal class RemoteDevices(
             val message = if (decoded.kind == "part") {
                 check(existing?.approved == true)
                 packets.accept(existing.id, requireNotNull(decoded.part), envelope.expires) ?: run {
-                    connection.acknowledge(envelope.id)
+                    if (!ephemeral) connection.acknowledge(envelope.id)
                     return@withLock
                 }
             } else decoded
@@ -725,6 +821,7 @@ internal class RemoteDevices(
                     livePeerVersion.value += 1L
                     when (message.kind) {
                         "hello" -> {
+                            if (message.lanEndpoints.isNotEmpty()) lan.updatePeerEndpoints(existing.id, message.lanEndpoints)
                             if (message.name.length in 1..80 && message.name != existing.name) {
                                 update { saved -> saved.copy(peers = saved.peers.map { if (it.id == existing.id) it.copy(name = message.name) else it }) }
                                 mutableReaders.value = mutableReaders.value.map {
@@ -733,13 +830,16 @@ internal class RemoteDevices(
                                     } else it
                                 }
                             }
-                            send(existing, DeviceMessage("hello_reply", name = config.name, groupVersion = 1))
+                            send(existing, DeviceMessage("hello_reply", name = config.name, groupVersion = 1, lanEndpoints = lan.advertisedEndpoints()))
                             if (mutableReaders.value.none { it.deviceId == existing.id }) requestCatalog(existing)
                             if (canReceiveNotifications(existing) && (config.phoneInbox[existing.id]?.loaded != true || wasOffline))
                                 requestPhoneNotifications(existing.id)
                         }
-                        "hello_reply" -> if (canReceiveNotifications(existing) && (config.phoneInbox[existing.id]?.loaded != true || wasOffline))
-                            requestPhoneNotifications(existing.id)
+                        "hello_reply" -> {
+                            if (message.lanEndpoints.isNotEmpty()) lan.updatePeerEndpoints(existing.id, message.lanEndpoints)
+                            if (canReceiveNotifications(existing) && (config.phoneInbox[existing.id]?.loaded != true || wasOffline))
+                                requestPhoneNotifications(existing.id)
+                        }
                         "group_sync" -> {
                             val sync = requireNotNull(message.groupSync)
                             val previous = config.peers.filter { it.managedBy == existing.id }.mapTo(hashSetOf()) { it.id }
@@ -832,7 +932,7 @@ internal class RemoteDevices(
                 if (seenMessages.size >= 4096) seenMessages.remove(seenMessages.keys.first())
                 seenMessages[envelope.id] = envelope.expires
             }
-            connection.acknowledge(envelope.id)
+            if (!ephemeral) connection.acknowledge(envelope.id)
             publishUi()
             updateAvailability()
         } catch (error: CancellationException) { throw error }
@@ -869,6 +969,7 @@ internal class RemoteDevices(
             return
         }
         val pending = config.pending.firstOrNull { it.id == message.requestId && it.peer == device.id }
+            ?: inFlightReads[message.requestId]?.takeIf { it.peer == device.id }
         if (requestPeers[message.requestId] != device.id && pending == null) return
         if (requestResults[message.requestId]?.isCompleted == true) return
         if ((requestRevisions[message.requestId] ?: -1) > message.revision && !message.done) return
@@ -911,50 +1012,108 @@ internal class RemoteDevices(
             ))
         }
         if (message.done) {
+            val wasRead = inFlightReads.remove(message.requestId) != null
             val key = pending?.let { "${it.peer}/${it.readerId}" }
-            val unconfirmed = key != null && (message.outcome is OperationOutcome.Unverified ||
+            val unconfirmed = !wasRead && key != null && (message.outcome is OperationOutcome.Unverified ||
                 message.outcome is OperationOutcome.Success && snapshot == null)
-            update { saved -> saved.copy(
-                pending = saved.pending.filterNot { p -> p.id == message.requestId && p.peer == device.id },
-                refreshRequired = if (unconfirmed) saved.refreshRequired + requireNotNull(key) else saved.refreshRequired,
-            ) }
+            if (unconfirmed) {
+                update { saved -> saved.copy(
+                    pending = saved.pending.filterNot { p -> p.id == message.requestId && p.peer == device.id },
+                    refreshRequired = saved.refreshRequired + requireNotNull(key),
+                ) }
+            } else if (!wasRead) {
+                updateInMemoryThenPersist { saved -> saved.copy(
+                    pending = saved.pending.filterNot { p -> p.id == message.requestId && p.peer == device.id },
+                ) }
+            }
             requestResults[message.requestId]?.complete(if (snapshot == null) message.copy(snapshot = null) else message)
             if (unconfirmed) scheduleVerification()
         }
     }
 
     private fun materialize(snapshot: DeviceSnapshot): DeviceSnapshot {
-        if (!snapshot.artworkIncluded) {
-            val previous = mutableView.value
-            return snapshot.copy(metadata = snapshot.metadata.mapValues { (id, value) ->
-                value.copy(iconUri = previous?.metadata?.get(id)?.iconUri)
-            }, providerIcons = previous?.providerIcons.orEmpty(), history = previous?.history.orEmpty(), lpa = snapshot.lpa.copy(profiles = snapshot.lpa.profiles.map { profile ->
-                profile.copy(iconBase64 = previous?.lpa?.profiles?.firstOrNull { it.iccid == profile.iccid }?.iconBase64)
-            }))
+        val previous = mutableView.value
+        val restoredHistory = if (snapshot.historyIncluded) snapshot.history else previous?.history.orEmpty()
+        val restoredProfiles = if (snapshot.profileIconsIncluded) {
+            snapshot.lpa.profiles
+        } else {
+            val previousIcons = previous?.lpa?.profiles
+                ?.mapNotNull { p -> p.iconBase64?.let { p.iccid to it } }
+                ?.toMap()
+                .orEmpty()
+            snapshot.lpa.profiles.map { profile ->
+                profile.copy(iconBase64 = profile.iconBase64 ?: previousIcons[profile.iccid])
+            }
         }
-        val directory = File(context.noBackupFilesDir, "remote-artwork").apply { mkdirs() }
+        val restoredLpa = snapshot.lpa.copy(profiles = restoredProfiles)
+        if (!snapshot.artworkIncluded) {
+            return snapshot.copy(
+                metadata = snapshot.metadata.mapValues { (id, value) ->
+                    value.copy(iconUri = previous?.metadata?.get(id)?.iconUri)
+                },
+                providerIcons = previous?.providerIcons.orEmpty(),
+                history = restoredHistory,
+                lpa = restoredLpa,
+                images = emptyMap(),
+            )
+        }
+        val directory = artworkDirectory()
         val now = System.currentTimeMillis()
         var wroteNewFile = false
-        val uris = snapshot.images.mapNotNull { (key, encoded) ->
-            if (!ArtworkKeyRegex.matches(key) || encoded.length > 350_000) return@mapNotNull null
+        val uris = linkedMapOf<String, String>()
+        snapshot.images.forEach { (key, encoded) ->
+            if (!ArtworkKeyRegex.matches(key) || encoded.length > 350_000) return@forEach
             val file = File(directory, key)
-            if (file.exists()) {
-                if (DeviceCrypto.fingerprint(encoded) != key) return@mapNotNull null
+            val alreadyVerified = synchronized(artworkCacheLock) { key in knownArtworkKeys }
+            if (alreadyVerified && file.isFile) {
                 if (now - file.lastModified() > 60_000L) file.setLastModified(now)
+                uris[key] = android.net.Uri.fromFile(file).toString()
+            } else if (file.exists()) {
+                if (DeviceCrypto.fingerprint(encoded) != key) return@forEach
+                if (now - file.lastModified() > 60_000L) file.setLastModified(now)
+                synchronized(artworkCacheLock) { knownArtworkKeys += key }
+                uris[key] = android.net.Uri.fromFile(file).toString()
             } else {
                 val bytes = DeviceCrypto.decode(encoded)
-                if (DeviceCrypto.fingerprint(DeviceCrypto.encode(bytes)) != key) return@mapNotNull null
+                if (DeviceCrypto.fingerprint(DeviceCrypto.encode(bytes)) != key) return@forEach
                 file.writeBytes(bytes)
                 wroteNewFile = true
+                synchronized(artworkCacheLock) { knownArtworkKeys += key }
+                uris[key] = android.net.Uri.fromFile(file).toString()
             }
-            key to android.net.Uri.fromFile(file).toString()
-        }.toMap()
+        }
+        fun resolveUri(key: String?): String? {
+            if (key == null) return null
+            uris[key]?.let { return it }
+            if (!ArtworkKeyRegex.matches(key)) return null
+            val file = File(directory, key)
+            if (!file.isFile) return null
+            synchronized(artworkCacheLock) { knownArtworkKeys += key }
+            return android.net.Uri.fromFile(file).toString().also { uris[key] = it }
+        }
         if (wroteNewFile) {
             pruneRemoteArtworkDirectory(directory)
         }
         // Never treat a remote file/content URI as a URI on this phone.
-        return snapshot.copy(metadata = snapshot.metadata.mapValues { (_, value) -> value.copy(iconUri = value.iconUri?.let(uris::get)) },
-            providerIcons = snapshot.providerIcons.mapNotNull { (key, icon) -> uris[icon]?.let { key to it } }.toMap(), images = emptyMap())
+        return snapshot.copy(
+            lpa = restoredLpa,
+            metadata = snapshot.metadata.mapValues { (_, value) -> value.copy(iconUri = resolveUri(value.iconUri)) },
+            providerIcons = snapshot.providerIcons.mapNotNull { (key, icon) -> resolveUri(icon)?.let { key to it } }.toMap(),
+            history = restoredHistory,
+            images = emptyMap(),
+        )
+    }
+
+    private fun artworkDirectory(): File = File(context.noBackupFilesDir, "remote-artwork").apply { mkdirs() }
+
+    private fun currentKnownArtworkKeys(): Set<String> = synchronized(artworkCacheLock) {
+        if (!artworkKeysInitialized) {
+            artworkKeysInitialized = true
+            val names = artworkDirectory().list().orEmpty()
+            names.filter { ArtworkKeyRegex.matches(it) }.take(256).forEach { knownArtworkKeys += it }
+            artworkCacheCount = names.size
+        }
+        knownArtworkKeys.take(256).toSet()
     }
 
     private fun remoteReader(device: PairedDevice, reader: ReaderInfo) = reader.copy(
@@ -1049,32 +1208,138 @@ internal class RemoteDevices(
     private suspend fun executeLocked(command: DeviceCommand, reportFailure: Boolean = true): OperationOutcome {
         val revision = selectionRevision.get()
         val operation = operationFor(command)
-        // Publish the operation before any journal write, so the UI reacts in the same frame.
-        mutableView.update { current -> current?.copy(lpa = current.lpa.copy(
-            operation = if (current.lpa.operation is LpaOperation.Connecting) current.lpa.operation else operation,
-            failure = if (reportFailure) null else current.lpa.failure,
-            completedProfileDownload = current.lpa.completedProfileDownload.takeIf { command.action != DeviceAction.DOWNLOAD },
-        )) }
+        val isRemoteMetadata = command.action in RemoteMetadataActions
+        val beforeOptimistic = mutableView.value?.takeIf { !it.lpa.readerSnapshotPendingRefresh }
+        if (isRemoteMetadata) mutableRemoteSaving.value = true
+        // Publish the operation (and optimistic metadata edits) before any journal write, so the UI reacts in the same frame.
+        mutableView.update { current ->
+            val updated = current?.let { applyOptimisticUpdate(it, command) } ?: current
+            updated?.copy(lpa = updated.lpa.copy(
+                operation = if (updated.lpa.operation is LpaOperation.Connecting) updated.lpa.operation else operation,
+                failure = if (reportFailure) null else updated.lpa.failure,
+                completedProfileDownload = updated.lpa.completedProfileDownload.takeIf { command.action != DeviceAction.DOWNLOAD },
+            ))
+        }
         val (outcome, response) = try { request(command) } catch (error: CancellationException) {
             mutableView.update { current ->
                 if (revision != selectionRevision.get()) current
-                else current?.copy(lpa = current.lpa.copy(operation = LpaOperation.Idle))
+                else rollbackOptimisticIfNeeded(current, beforeOptimistic, command)?.let { rolledBack ->
+                    rolledBack.copy(lpa = rolledBack.lpa.copy(operation = LpaOperation.Idle))
+                }
             }
             throw error
+        } finally {
+            if (isRemoteMetadata) mutableRemoteSaving.value = false
         }
         if (revision != selectionRevision.get()) return outcome
         val confirmed = response?.snapshot != null && outcome !is OperationOutcome.Unverified
-        mutableView.update { current -> if (revision != selectionRevision.get()) current else current?.copy(lpa = current.lpa.copy(
-            operation = LpaOperation.Idle,
-            readerSnapshotPendingRefresh = when {
-                confirmed -> false
-                response != null -> true
-                else -> current.lpa.readerSnapshotPendingRefresh
-            },
-            failure = if (reportFailure) outcome.failureOrNull() else current.lpa.failure,
-        )) }
+        mutableView.update { current ->
+            if (revision != selectionRevision.get()) current else {
+                val base = if (outcome !is OperationOutcome.Success) {
+                    rollbackOptimisticIfNeeded(current, beforeOptimistic, command)
+                } else {
+                    current
+                }
+                base?.copy(lpa = base.lpa.copy(
+                    operation = LpaOperation.Idle,
+                    readerSnapshotPendingRefresh = when {
+                        confirmed -> false
+                        response != null -> true
+                        else -> base.lpa.readerSnapshotPendingRefresh
+                    },
+                    failure = if (reportFailure) outcome.failureOrNull() else base.lpa.failure,
+                ))
+            }
+        }
         if (confirmed) rememberView(mutableView.value)
         return outcome
+    }
+
+    private fun applyOptimisticUpdate(current: DeviceSnapshot, command: DeviceCommand): DeviceSnapshot {
+        if (current.lpa.readerSnapshotPendingRefresh) return current
+        return when (command.action) {
+            DeviceAction.PIN -> {
+                val existing = current.metadata[command.iccid] ?: ProfileMetadata()
+                current.copy(metadata = current.metadata + (command.iccid to existing.copy(isPinned = command.enabled)))
+            }
+            DeviceAction.TAGS -> {
+                val existing = current.metadata[command.iccid] ?: ProfileMetadata()
+                current.copy(metadata = current.metadata + (command.iccid to existing.copy(tags = normalizeProfileTags(command.tags))))
+            }
+            DeviceAction.EUICC_NAME -> {
+                val eid = current.lpa.euiccInfo?.eid ?: return current
+                val trimmed = command.text?.trim().orEmpty()
+                val nextNames = if (trimmed.isEmpty()) current.euiccNames - eid else current.euiccNames + (eid to trimmed)
+                current.copy(euiccNames = nextNames)
+            }
+            DeviceAction.REMINDER -> {
+                val existing = current.metadata[command.iccid] ?: ProfileMetadata()
+                val reminderAt = command.number?.let(Instant::ofEpochMilli)?.normalizeReminderInstant()
+                val label = reminderAt?.let { command.text?.trim()?.takeIf(String::isNotEmpty) }
+                current.copy(metadata = current.metadata + (command.iccid to existing.copy(
+                    reminderAt = reminderAt,
+                    reminderLabel = label,
+                )))
+            }
+            DeviceAction.HIDE_PROVIDER_ICON -> {
+                val existing = current.metadata[command.iccid] ?: ProfileMetadata()
+                current.copy(metadata = current.metadata + (command.iccid to existing.copy(
+                    isProviderIconHidden = command.enabled,
+                    iconUri = if (command.enabled) null else existing.iconUri,
+                )))
+            }
+            DeviceAction.APPLY_PROVIDER_ICON -> {
+                val profile = current.lpa.profiles.firstOrNull { it.iccid == command.iccid } ?: return current
+                val provider = providerIconKey(profile.providerName) ?: return current
+                val uri = current.metadata[command.iccid]?.iconUri ?: current.providerIcons[provider] ?: return current
+                val affected = current.lpa.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid }.toSet()
+                val nextMetadata = current.metadata.toMutableMap()
+                affected.forEach { iccid ->
+                    nextMetadata[iccid]?.let { meta ->
+                        nextMetadata[iccid] = meta.copy(iconUri = null, isProviderIconHidden = false)
+                    }
+                }
+                current.copy(
+                    metadata = nextMetadata,
+                    providerIcons = current.providerIcons + (provider to uri),
+                )
+            }
+            DeviceAction.ICON -> {
+                if (command.image != null) return current
+                if (command.applyToProvider) {
+                    val profile = current.lpa.profiles.firstOrNull { it.iccid == command.iccid } ?: return current
+                    val provider = providerIconKey(profile.providerName) ?: return current
+                    val affected = current.lpa.profiles.filter { providerIconKey(it.providerName) == provider }.map { it.iccid }.toSet()
+                    val nextMetadata = current.metadata.toMutableMap()
+                    affected.forEach { iccid ->
+                        nextMetadata[iccid]?.let { meta ->
+                            nextMetadata[iccid] = meta.copy(iconUri = null, isProviderIconHidden = false)
+                        }
+                    }
+                    current.copy(
+                        metadata = nextMetadata,
+                        providerIcons = current.providerIcons - provider,
+                    )
+                } else {
+                    val existing = current.metadata[command.iccid] ?: ProfileMetadata()
+                    current.copy(metadata = current.metadata + (command.iccid to existing.copy(iconUri = null)))
+                }
+            }
+            else -> current
+        }
+    }
+
+    private fun rollbackOptimisticIfNeeded(
+        current: DeviceSnapshot?,
+        before: DeviceSnapshot?,
+        command: DeviceCommand,
+    ): DeviceSnapshot? {
+        if (current == null || before == null || command.action !in OptimisticActions) return current
+        return current.copy(
+            metadata = before.metadata,
+            providerIcons = before.providerIcons,
+            euiccNames = before.euiccNames,
+        )
     }
 
     /** Sends [command] once and waits for its final result, which is null if it never arrived. */
@@ -1099,21 +1364,40 @@ internal class RemoteDevices(
             if (targetKey in config.refreshRequired) return unknownOutcome() to null
             if (mutableView.value?.lpa?.euiccInfo?.eid != eid) return failure(R.string.remote_card_changed) to null
         }
+        val currentEid = mutableView.value?.lpa?.euiccInfo?.eid
+        val targetEid = if (command.action == DeviceAction.REFRESH) "" else currentEid ?: selected.eid.orEmpty()
+        val hasCurrentCard = currentEid != null && (targetEid.isEmpty() || currentEid == targetEid)
         // A refresh reads whichever card is present, as a local refresh does.
-        val bound = command.copy(readerId = selected.sourceReaderId.orEmpty(), eid = if (command.action == DeviceAction.REFRESH) ""
-            else mutableView.value?.lpa?.euiccInfo?.eid ?: selected.eid.orEmpty())
+        val bound = command.copy(
+            readerId = selected.sourceReaderId.orEmpty(),
+            eid = targetEid,
+            knownImages = currentKnownArtworkKeys(),
+            omitHistory = hasCurrentCard && command.action in HistoryUnchangedActions,
+            omitProfileIcons = hasCurrentCard && command.action in ProfileIconsUnchangedActions,
+        )
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val id = newDeviceId()
         val result = CompletableDeferred<DeviceMessage>()
-        try {
-            update { it.copy(pending = it.pending + PendingDeviceRequest(device.id, id, bound.readerId, bound.eid, System.currentTimeMillis())) }
-        } catch (_: Exception) { return failure(R.string.remote_storage_unavailable) to null }
+        val isReadOnly = command.action == DeviceAction.REFRESH || command.action == DeviceAction.DISCOVER
+        val pendingRecord = PendingDeviceRequest(device.id, id, bound.readerId, bound.eid, System.currentTimeMillis())
+        if (isReadOnly) {
+            inFlightReads[id] = pendingRecord
+        } else {
+            try {
+                update { it.copy(pending = it.pending + pendingRecord) }
+            } catch (_: Exception) { return failure(R.string.remote_storage_unavailable) to null }
+        }
         requestPeers[id] = device.id
         requestResults[id] = result
         requestSelections[id] = revision
         activeRequest.value = id
         try {
             if (!send(device, DeviceMessage("command", requestId = id, command = bound))) {
-                runCatching { update { it.copy(pending = it.pending.filterNot { p -> p.id == id }) } }
+                if (isReadOnly) {
+                    inFlightReads.remove(id)
+                } else {
+                    runCatching { update { it.copy(pending = it.pending.filterNot { p -> p.id == id }) } }
+                }
                 return failure(R.string.remote_delivery_failed) to null
             }
             val response = withTimeoutOrNull(if (command.action == DeviceAction.DOWNLOAD) 1_800_000L else 180_000L) {
@@ -1125,20 +1409,27 @@ internal class RemoteDevices(
                 result.await()
             } ?: return unknownOutcome() to null
             val outcome = response.outcome ?: unknownOutcome()
+            if (android.util.Log.isLoggable(RemotePerfTag, android.util.Log.DEBUG)) {
+                val totalMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                android.util.Log.d(RemotePerfTag, "ctrl action=${command.action} totalMs=$totalMs images=${response.snapshot?.images?.size ?: 0} ok=${outcome is OperationOutcome.Success}")
+            }
             if (command.action == DeviceAction.REFRESH && outcome is OperationOutcome.Success && response.snapshot != null) {
-                runCatching { update { it.copy(refreshRequired = it.refreshRequired - targetKey) } }
+                if (targetKey in config.refreshRequired) {
+                    runCatching { update { it.copy(refreshRequired = it.refreshRequired - targetKey) } }
+                }
             }
             return outcome to response
         } catch (error: CancellationException) {
-            if (command.action == DeviceAction.REFRESH) {
+            if (isReadOnly) {
                 // A cancelled read changes no card state. Stop accepting its late snapshot;
                 // mutations keep their durable journal and reconciliation rules.
                 result.cancel()
-                runCatching { update { it.copy(pending = it.pending.filterNot { p -> p.id == id }) } }
+                inFlightReads.remove(id)
             }
             throw error
         } finally {
             activeRequest.value = null
+            inFlightReads.remove(id)
             requestPeers.remove(id)
             requestResults.remove(id)
             requestRevisions.remove(id)
@@ -1210,13 +1501,17 @@ internal class RemoteDevices(
         outcome.failureOrNull()?.let(::showFailure)
     }
 
-    internal fun close() { connection.stop(); scope.cancel() }
+    internal fun close() { lan.stop(); connection.stop(); scope.cancel() }
 
     internal fun record(peer: String, id: String): DeviceOperationRecord? = config.operations.firstOrNull { it.peer == peer && it.id == id }
     internal fun saveRecord(record: DeviceOperationRecord) {
         update { current ->
-            val retained = current.operations.filterNot { it.peer == record.peer && it.id == record.id }
-                .filter { it.result == null || System.currentTimeMillis() - it.started < 86_400_000 }
+            val now = System.currentTimeMillis()
+            val others = current.operations.filterNot { it.peer == record.peer && it.id == record.id }
+            val active = others.filter { it.result == null }
+            val completed = others.filter { it.result != null && now - it.started < 86_400_000 }
+                .takeLast(127)
+            val retained = active + completed
             check(retained.size < 1024) { context.getString(R.string.remote_operation_limit) }
             current.copy(operations = retained + record)
         }
@@ -1235,11 +1530,58 @@ internal class RemoteDevices(
             return@synchronized
         }
         val byMtime = files.map { it to it.lastModified() }.sortedByDescending { it.second }
-        byMtime.drop(256).forEach { (file, _) -> file.delete() }
+        byMtime.drop(256).forEach { (file, _) ->
+            file.delete()
+            knownArtworkKeys.remove(file.name)
+        }
         artworkCacheCount = 256
     }
 
     private companion object {
+        private const val RemotePerfTag = "HyperLPA.RemotePerf"
         private val ArtworkKeyRegex = Regex("[A-Za-z0-9_-]{43}")
+        private val OptimisticActions = setOf(
+            DeviceAction.PIN,
+            DeviceAction.TAGS,
+            DeviceAction.EUICC_NAME,
+            DeviceAction.REMINDER,
+            DeviceAction.HIDE_PROVIDER_ICON,
+            DeviceAction.APPLY_PROVIDER_ICON,
+            DeviceAction.ICON,
+        )
+        private val RemoteMetadataActions = OptimisticActions + DeviceAction.SETTINGS
+        private val HistoryUnchangedActions = setOf(
+            DeviceAction.TAGS,
+            DeviceAction.PIN,
+            DeviceAction.EUICC_NAME,
+            DeviceAction.REMINDER,
+            DeviceAction.ICON,
+            DeviceAction.HIDE_PROVIDER_ICON,
+            DeviceAction.APPLY_PROVIDER_ICON,
+            DeviceAction.SETTINGS,
+            DeviceAction.RENAME,
+            DeviceAction.SWITCH,
+            DeviceAction.SET_SMDP,
+            DeviceAction.DISCOVER,
+        )
+        private val ProfileIconsUnchangedActions = setOf(
+            DeviceAction.TAGS,
+            DeviceAction.PIN,
+            DeviceAction.EUICC_NAME,
+            DeviceAction.REMINDER,
+            DeviceAction.ICON,
+            DeviceAction.HIDE_PROVIDER_ICON,
+            DeviceAction.APPLY_PROVIDER_ICON,
+            DeviceAction.SETTINGS,
+            DeviceAction.RENAME,
+            DeviceAction.SWITCH,
+            DeviceAction.SET_SMDP,
+            DeviceAction.DISCOVER,
+            DeviceAction.PROCESS_NOTIFICATION,
+            DeviceAction.DELETE_NOTIFICATION,
+            DeviceAction.RESEND_NOTIFICATION,
+            DeviceAction.DELETE_HISTORY,
+            DeviceAction.DELETE,
+        )
     }
 }

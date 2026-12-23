@@ -790,7 +790,12 @@ fun HyperLpaApp(
             }
         }
 
-            OperationProgressDialog(operation = state.lpa.operation, onLockChange = viewModel::updateOperationPopupLock)
+            val remoteSaving by viewModel.remoteDevices.remoteSaving.collectAsStateWithLifecycle()
+            OperationProgressDialog(
+                operation = state.lpa.operation,
+                remoteSaving = remoteSaving,
+                onLockChange = viewModel::updateOperationPopupLock,
+            )
             OperationFailureDialog(
                 failure = state.lpa.failure.takeUnless { viewModel.operationPopupLocked },
                 onDismiss = viewModel::clearFailure,
@@ -1370,7 +1375,20 @@ private fun OperationFailureDialog(
 }
 
 @Composable
-private fun OperationProgressDialog(operation: LpaOperation, onLockChange: (Boolean) -> Unit) {
+private fun OperationProgressDialog(
+    operation: LpaOperation,
+    remoteSaving: Boolean = false,
+    onLockChange: (Boolean) -> Unit,
+) {
+    var showDelayedRemoteSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(remoteSaving) {
+        if (remoteSaving) {
+            kotlinx.coroutines.delay(450)
+            showDelayedRemoteSaving = true
+        } else {
+            showDelayedRemoteSaving = false
+        }
+    }
     val title = when (operation) {
         is LpaOperation.Deleting -> stringResource(app.hyperlpa.R.string.operation_deleting_profile)
         is LpaOperation.Renaming -> stringResource(app.hyperlpa.R.string.operation_renaming_profile)
@@ -1384,7 +1402,11 @@ private fun OperationProgressDialog(operation: LpaOperation, onLockChange: (Bool
         is LpaOperation.DiscoveringReaders,
         is LpaOperation.Refreshing,
         is LpaOperation.Switching,
-        -> null
+        -> if (showDelayedRemoteSaving) {
+            stringResource(app.hyperlpa.R.string.operation_saving_remote)
+        } else {
+            null
+        }
     }
 
     app.hyperlpa.ui.components.CompactProgressDialog(title, onLockChange)

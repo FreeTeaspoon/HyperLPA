@@ -9,11 +9,19 @@ import java.io.File
 
 internal object RemoteArtwork {
     private data class CacheKey(val uri: String, val size: Int, val lastModified: Long, val fileLength: Long)
-    private val normalizedCache = object : LinkedHashMap<CacheKey, ByteArray>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, ByteArray>) = size > 64
+    private data class CachedArtwork(val bytes: ByteArray, val encoded: String, val key: String)
+    private val normalizedCache = object : LinkedHashMap<CacheKey, CachedArtwork>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, CachedArtwork>) = size > 64
     }
 
-    fun read(context: Context, uri: String, size: Int = 384): ByteArray {
+    fun read(context: Context, uri: String, size: Int = 384): ByteArray = readEntry(context, uri, size).bytes
+
+    fun readEncoded(context: Context, uri: String, size: Int = 256): Pair<String, String> {
+        val entry = readEntry(context, uri, size)
+        return entry.key to entry.encoded
+    }
+
+    private fun readEntry(context: Context, uri: String, size: Int): CachedArtwork {
         val parsed = Uri.parse(uri)
         val cacheKey = if (parsed.scheme == "file") {
             parsed.path?.let { path ->
@@ -40,12 +48,14 @@ internal object RemoteArtwork {
             output.toByteArray()
         } ?: error("The image could not be opened")
         val normalized = normalize(bytes, size)
+        val encoded = DeviceCrypto.encode(normalized)
+        val entry = CachedArtwork(normalized, encoded, DeviceCrypto.fingerprint(encoded))
         if (cacheKey != null) {
             synchronized(normalizedCache) {
-                normalizedCache[cacheKey] = normalized
+                normalizedCache[cacheKey] = entry
             }
         }
-        return normalized
+        return entry
     }
 
     fun normalize(bytes: ByteArray, size: Int = 384): ByteArray {

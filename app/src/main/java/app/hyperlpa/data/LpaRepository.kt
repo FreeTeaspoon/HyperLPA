@@ -218,7 +218,9 @@ class LpaRepository(
     private var pendingDownloadDecision: CompletableFuture<Boolean>? = null
     @Volatile
     private var settings = AppSettings()
+    @Volatile
     private var session: LpaSession? = null
+    internal var beforeLocalHardwareAccess: (suspend () -> Unit)? = null
     // Survives a failed refresh/reconnect so later discovery cycles cannot silently choose a
     // different card. Explicit disconnect or a new manual selection changes this target.
     private var selectedReaderTargetId: String? = null
@@ -286,6 +288,85 @@ class LpaRepository(
                 }
                 mutableState.value = mutableState.value.copy(operation = LpaOperation.Idle)
             }
+        }
+    }
+
+    internal fun hasActiveSession(): Boolean = session != null
+
+    internal fun hasActiveSessionFor(readerId: String): Boolean =
+        session != null && mutableState.value.selectedReaderId == readerId
+
+    internal fun hasDiscoveredReader(readerId: String): Boolean =
+        endpointById[readerId]?.info?.available == true
+
+    internal fun cachedStateForHost(readerId: String, eid: String): LpaRepositoryState? {
+        val current = mutableState.value
+        if (current.selectedReaderId == readerId && current.euiccInfo?.eid == eid && !current.readerSnapshotPendingRefresh) {
+            return current
+        }
+        if (current.selectedReaderId == readerId && current.euiccInfo?.eid != null && current.euiccInfo.eid != eid) {
+            return null
+        }
+        val cached = synchronized(readerSnapshots) { readerSnapshots[readerId] } ?: return null
+        if (cached.euiccInfo.eid != eid) return null
+        return current.withReaderSnapshot(readerId, cached).copy(readerSnapshotPendingRefresh = false)
+    }
+
+    /**
+     * Runs a non-download hosted command directly on this phone's already-open hardware session
+     * when it is already connected to [command.readerId], avoiding session teardown, reader
+     * rediscovery, a redundant full card read, and a post-command reconnect.
+     */
+    internal suspend fun executeOnLiveSessionForHost(
+        command: DeviceCommand,
+        expectedSettings: AppSettings,
+        profileScopedActions: Set<DeviceAction>,
+    ): Pair<OperationOutcome, LpaRepositoryState>? {
+        if (command.action == DeviceAction.DOWNLOAD || command.action == DeviceAction.READERS) return null
+        cancelDeferredCardFollowUp()
+        return operationMutex.withLock {
+            if (session == null || mutableState.value.selectedReaderId != command.readerId) {
+                return@withLock null
+            }
+            updateSettings(expectedSettings)
+            val current = mutableState.value
+            if (command.action != DeviceAction.REFRESH) {
+                if (current.euiccInfo?.eid != command.eid) return@withLock null
+                if (command.action in profileScopedActions && current.profiles.none { it.iccid == command.iccid }) {
+                    return@withLock null
+                }
+            }
+            val outcome = when (command.action) {
+                DeviceAction.REFRESH -> withOperation(
+                    LpaOperation.Refreshing(appContext.getString(R.string.operation_reading_profiles)),
+                ) {
+                    try {
+                        refreshInternal(
+                            readConfiguredAddresses = mutableState.value.euiccInfo?.defaultSmdpAddress.isNullOrBlank(),
+                            readNotifications = true,
+                            refreshEuiccInfo2 = false,
+                        )
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        reconnectSelectedWithRetry()
+                    }
+                }
+                DeviceAction.SWITCH -> setProfileEnabledLocked(command.iccid, command.enabled, command.confirmed)
+                DeviceAction.DELETE -> deleteProfileLocked(command.iccid)
+                DeviceAction.RENAME -> renameProfileLocked(command.iccid, command.text.orEmpty())
+                DeviceAction.PROCESS_NOTIFICATION -> processNotificationLocked(requireNotNull(command.number))
+                DeviceAction.DELETE_NOTIFICATION -> deleteNotificationLocked(requireNotNull(command.number))
+                DeviceAction.RESEND_NOTIFICATION -> {
+                    val entry = requireNotNull(command.history)
+                    check(entry.eid == command.eid && notificationHistoryStore.history.value.contains(entry))
+                    resendNotificationLocked(entry)
+                }
+                DeviceAction.RESET -> resetEuiccMemoryLocked()
+                DeviceAction.SET_SMDP -> setDefaultSmdpAddressLocked(command.text.orEmpty())
+                DeviceAction.DISCOVER -> discoverProfilesLocked(command.text)
+                else -> return@withLock null
+            }
+            outcome to mutableState.value
         }
     }
 
@@ -428,6 +509,7 @@ class LpaRepository(
         preserveSelectedSession: Boolean = false,
         providerKinds: Set<ReaderKind>? = null,
     ) {
+            beforeLocalHardwareAccess?.invoke()
             val generation = discoveryGeneration.incrementAndGet()
             slowDiscoveryJob.getAndSet(null)?.cancel()
             val previouslySelectedId = mutableState.value.selectedReaderId ?: selectedReaderTargetId
@@ -707,7 +789,12 @@ class LpaRepository(
     private suspend fun setProfileEnabledLocal(iccid: String, enabled: Boolean, allowDisconnect: Boolean): OperationOutcome {
         cancelDeferredCardFollowUp()
         return operationMutex.withLock {
-            withOperation(LpaOperation.Switching(iccid, enabled)) {
+            setProfileEnabledLocked(iccid, enabled, allowDisconnect)
+        }
+    }
+
+    private suspend fun setProfileEnabledLocked(iccid: String, enabled: Boolean, allowDisconnect: Boolean): OperationOutcome =
+        withOperation(LpaOperation.Switching(iccid, enabled)) {
                 if (mutationOutcomeRequiresRefresh.get()) {
                 throw OutcomeUnverifiedException(
                     titleRes = R.string.failure_lpa_title,
@@ -782,14 +869,16 @@ class LpaRepository(
             updateProfileState(iccid, enabled)
             refreshAfterProfileSwitch(reconnectFirst = modemRefreshRequested)
             schedulePostSwitchFollowUp(switchAffinity)
-            }
         }
-    }
 
     suspend fun deleteProfile(iccid: String): OperationOutcome =
         remoteOrLocal(DeviceCommand(DeviceAction.DELETE, iccid = iccid, confirmed = true)) { deleteProfileLocal(iccid) }
 
     private suspend fun deleteProfileLocal(iccid: String) = operationMutex.withLock {
+        deleteProfileLocked(iccid)
+    }
+
+    private suspend fun deleteProfileLocked(iccid: String) =
         withOperation(LpaOperation.Deleting(iccid)) {
             if (mutationOutcomeRequiresRefresh.get()) {
                 throw OutcomeUnverifiedException(
@@ -873,7 +962,6 @@ class LpaRepository(
             if (settings.notificationAfterDelete) processNotificationsSafely("profile deletion")
             refreshAfterMutation("Profile deletion")
         }
-    }
 
     /**
      * SGP.22 only permits deleting a disabled profile. Honor the reader's profile-switch refresh
@@ -933,6 +1021,10 @@ class LpaRepository(
         remoteOrLocal(DeviceCommand(DeviceAction.RENAME, iccid = iccid, text = nickname)) { renameProfileLocal(iccid, nickname) }
 
     private suspend fun renameProfileLocal(iccid: String, nickname: String) = operationMutex.withLock {
+        renameProfileLocked(iccid, nickname)
+    }
+
+    private suspend fun renameProfileLocked(iccid: String, nickname: String) =
         withOperation(LpaOperation.Renaming(iccid)) {
             prepareProfileSwitchSession(iccid)
             val trimmedNickname = nickname.trim()
@@ -944,7 +1036,6 @@ class LpaRepository(
             )
             refreshAfterProfileSwitch(reconnectFirst = false)
         }
-    }
 
     suspend fun downloadProfile(request: DownloadRequest, confirmBeforeInstall: Boolean = true): OperationOutcome =
         remoteOrLocal(DeviceCommand(DeviceAction.DOWNLOAD, download = request, confirmBeforeInstall = confirmBeforeInstall)) { downloadProfileLocal(request, confirmBeforeInstall) }
@@ -1221,6 +1312,10 @@ class LpaRepository(
         remoteOrLocal(DeviceCommand(DeviceAction.PROCESS_NOTIFICATION, number = sequenceNumber)) { processNotificationLocal(sequenceNumber) }
 
     private suspend fun processNotificationLocal(sequenceNumber: Long) = operationMutex.withLock {
+        processNotificationLocked(sequenceNumber)
+    }
+
+    private suspend fun processNotificationLocked(sequenceNumber: Long) =
         withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
             prepareNotificationSession()
             val assistant = requireSession().assistant
@@ -1280,12 +1375,15 @@ class LpaRepository(
             }
             refreshNotificationsSafely("Notification processing")
         }
-    }
 
     suspend fun deleteNotification(sequenceNumber: Long): OperationOutcome =
         remoteOrLocal(DeviceCommand(DeviceAction.DELETE_NOTIFICATION, number = sequenceNumber, confirmed = true)) { deleteNotificationLocal(sequenceNumber) }
 
     private suspend fun deleteNotificationLocal(sequenceNumber: Long) = operationMutex.withLock {
+        deleteNotificationLocked(sequenceNumber)
+    }
+
+    private suspend fun deleteNotificationLocked(sequenceNumber: Long) =
         withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
             prepareNotificationSession()
             val notification = mutableState.value.notifications
@@ -1318,7 +1416,6 @@ class LpaRepository(
             removeNotification(sequenceNumber)
             refreshNotificationsSafely("Notification removal")
         }
-    }
 
     /**
      * Re-sends a notification from history. New history entries carry the signed payload and can
@@ -1330,9 +1427,13 @@ class LpaRepository(
 
     private suspend fun resendNotificationLocal(entry: NotificationHistoryEntry) =
         operationMutex.withLock {
-            val sequenceNumber = entry.sequenceNumber
-                ?: throw IllegalStateException(appContext.getString(R.string.failure_notification_resend_unavailable))
-            withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
+            resendNotificationLocked(entry)
+        }
+
+    private suspend fun resendNotificationLocked(entry: NotificationHistoryEntry): OperationOutcome {
+        val sequenceNumber = entry.sequenceNumber
+            ?: throw IllegalStateException(appContext.getString(R.string.failure_notification_resend_unavailable))
+        return withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
                 val payload = entry.pendingNotificationPayload
                 if (payload != null) {
                     prepareOperationSession()
@@ -1405,6 +1506,10 @@ class LpaRepository(
         remoteOrLocal(DeviceCommand(DeviceAction.RESET, confirmed = true)) { resetEuiccMemoryLocal() }
 
     private suspend fun resetEuiccMemoryLocal() = operationMutex.withLock {
+        resetEuiccMemoryLocked()
+    }
+
+    private suspend fun resetEuiccMemoryLocked() =
         withOperation(LpaOperation.Resetting(appContext.getString(R.string.operation_resetting_memory))) {
             if (mutationOutcomeRequiresRefresh.get()) {
                 throw OutcomeUnverifiedException(
@@ -1472,12 +1577,15 @@ class LpaRepository(
             clearEuiccMetadataAfterReset(affectedEid, affectedIccids)
             refreshAfterMutation("eUICC memory reset", reconnectFirst = !reconciledReset)
         }
-    }
 
     suspend fun setDefaultSmdpAddress(address: String): OperationOutcome =
         remoteOrLocal(DeviceCommand(DeviceAction.SET_SMDP, text = address)) { setDefaultSmdpAddressLocal(address) }
 
     private suspend fun setDefaultSmdpAddressLocal(address: String) = operationMutex.withLock {
+        setDefaultSmdpAddressLocked(address)
+    }
+
+    private suspend fun setDefaultSmdpAddressLocked(address: String) =
         withOperation(
             LpaOperation.Refreshing(appContext.getString(R.string.operation_updating_default_smdp)),
         ) {
@@ -1488,12 +1596,15 @@ class LpaRepository(
             }
             refreshAfterMutation("Default SM-DP+ address update")
         }
-    }
 
     suspend fun discoverProfiles(smdsAddress: String? = null): OperationOutcome =
         remoteOrLocal(DeviceCommand(DeviceAction.DISCOVER, text = smdsAddress)) { discoverProfilesLocal(smdsAddress) }
 
     private suspend fun discoverProfilesLocal(smdsAddress: String? = null) = operationMutex.withLock {
+        discoverProfilesLocked(smdsAddress)
+    }
+
+    private suspend fun discoverProfilesLocked(smdsAddress: String? = null) =
         withOperation(
             LpaOperation.Refreshing(appContext.getString(R.string.operation_discovering_profiles)),
         ) {
@@ -1512,7 +1623,6 @@ class LpaRepository(
                 .distinct()
             mutableState.value = mutableState.value.copy(discoveredSmdpAddresses = discovered)
         }
-    }
 
     suspend fun disconnectSession(): OperationOutcome {
         val devices = deviceController.value
@@ -1608,6 +1718,7 @@ class LpaRepository(
         refreshScope: SessionRefreshScope = SessionRefreshScope.FULL,
         presentedReconnect: Boolean? = null,
     ) = withContext(ioDispatcher) {
+        beforeLocalHardwareAccess?.invoke()
         val reconnectingSelectedReader = presentedReconnect ?: presentConnectionTarget(endpoint)
         log(LogLevel.INFO, "Reader", "Connecting to ${endpoint.info.name}")
         var opened: LpaSession? = null
