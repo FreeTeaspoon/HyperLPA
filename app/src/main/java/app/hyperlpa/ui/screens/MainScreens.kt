@@ -4,7 +4,6 @@ package app.hyperlpa.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -34,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -123,11 +121,8 @@ import app.hyperlpa.ui.components.EmptyState
 import app.hyperlpa.ui.components.ErrorState
 import app.hyperlpa.ui.components.ExpansionHeightSpring
 import app.hyperlpa.ui.components.GroupedCard
-import app.hyperlpa.ui.components.InlineMetadata
 import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.MishkaPageContent
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.Os4BottomSheet as OverlayBottomSheet
 import app.hyperlpa.ui.components.Os4BottomSheet as WindowBottomSheet
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
@@ -138,7 +133,6 @@ import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateHost
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.PreferenceValueExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.ProfilesStateIcon
@@ -179,6 +173,10 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import app.hyperlpa.ui.components.rememberMeasuredScrollBarAdapter
+import dev.hyperkit.motion.HyperMetadataRow
+import dev.hyperkit.motion.InlineMetadata
+import dev.hyperkit.motion.MutationVisibility
+import dev.hyperkit.motion.PreferenceValueExpansion
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -1179,7 +1177,7 @@ internal fun ProfileCard(
                         }
                     }
                     ProfileCardMetadataFooter(
-                        profileTags, reminderAt, hasFooter, reserved, profileSizeText != null,
+                        profileTags, reminderAt, !hasProfileInfoRow, reserved, profileSizeText != null,
                         with(LocalDensity.current) { labelSize.height.toDp() },
                     )
                 }
@@ -1292,7 +1290,6 @@ private fun ProfileTagChip(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .animateContentSize(ExpansionHeightSpring)
             .background(
                 color = MiuixTheme.colorScheme.secondaryContainerVariant,
                 shape = RoundedCornerShape(percent = 50),
@@ -1305,30 +1302,26 @@ private fun ProfileTagChip(
 private fun ProfileCardMetadataFooter(
     tags: List<String>,
     reminderAt: Instant?,
-    hasFooter: Boolean,
+    sizeOnlyWhenEmpty: Boolean,
     reserved: Dp,
     hasSize: Boolean,
     labelHeight: Dp,
 ) {
-    PreferenceValueExpansion((tags to reminderAt).takeIf { hasFooter }) { (shownTags, shownReminder) ->
-        val share by animateFloatAsState(if (hasSize) 1f else 0f, spring(stiffness = 420f), label = "Footer inset")
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(top = 6.dp, end = reserved * share)
-                .heightIn(min = labelHeight * share),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Measure against the full available width throughout the reveal so tag
-            // breakpoints stay stable while the date slides across the remaining space.
-            InlineMetadata(shownTags.takeIf { it.isNotEmpty() }, Modifier.weight(1f, fill = false)) {
-                ProfileTagsRow(tags = it)
-            }
-            InlineMetadata(shownReminder) { date ->
-                val dateText = date.formatReminderDate()
-                ProfileReminderChip(dateText = dateText, fullDateText = dateText)
-            }
-        }
-    }
+    val share by animateFloatAsState(if (hasSize) 1f else 0f, spring(stiffness = 420f), label = "Footer inset")
+    HyperMetadataRow(
+        leading = tags.takeIf { it.isNotEmpty() },
+        trailing = reminderAt,
+        modifier = Modifier.padding(end = reserved * share),
+        // Keep a line for the size label when all other card fields are hidden.
+        emptyHeight = if (sizeOnlyWhenEmpty && hasSize) labelHeight + 6.dp else 0.dp,
+        topPadding = 6.dp,
+        spacing = 0.dp,
+        leadingContent = { displayed, _ -> ProfileTagsRow(tags = displayed) },
+        trailingContent = { date ->
+            val dateText = date.formatReminderDate()
+            ProfileReminderChip(dateText = dateText, fullDateText = dateText)
+        },
+    )
 }
 
 @Composable
@@ -1343,7 +1336,6 @@ private fun ProfileReminderChip(
     )
     Row(
         modifier = modifier
-            .animateContentSize(ExpansionHeightSpring)
             .semantics {
                 contentDescription = reminderDescription
             }

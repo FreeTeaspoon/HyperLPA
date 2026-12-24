@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.ui.theme.HyperLpaTheme
+import dev.hyperkit.motion.HyperMetadataRow
+import dev.hyperkit.motion.InlineMetadata
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,15 +105,52 @@ class PreferenceMotionTest {
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { date.value = null }
         compose.mainClock.advanceTimeBy(64)
-        compose.onNodeWithText("Monday").assertExists()
+        // Retain the drawing while removing the outgoing value from accessibility.
+        compose.onNodeWithText("Monday", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Monday").assertDoesNotExist()
         compose.runOnIdle { date.value = "Friday" }
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("Friday").assertIsDisplayed()
-        compose.onNodeWithText("Monday").assertDoesNotExist()
+        compose.onNodeWithText("Monday", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(original, tag.getUnclippedBoundsInRoot())
         compose.runOnIdle { date.value = null }
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("Friday").assertDoesNotExist()
+    }
+
+    @Test
+    fun tallerTrailingSlotMovesTheFollowingRowInBothDirectionsWithoutBlur() {
+        val trailing = mutableStateOf<String?>(null)
+        compose.setContent {
+            HyperLpaTheme(AppSettings(blurEnabled = false)) {
+                Column {
+                    HyperMetadataRow(
+                        leading = "label",
+                        trailing = trailing.value,
+                        leadingContent = { _, _ -> Box(Modifier.size(16.dp).testTag("leading")) },
+                        trailingContent = { Box(Modifier.size(48.dp)) },
+                    )
+                    Box(Modifier.size(8.dp).testTag("following"))
+                }
+            }
+        }
+        fun top() = compose.onNodeWithTag("following").getUnclippedBoundsInRoot().top
+        val short = top()
+        val start = compose.onNodeWithTag("leading").getUnclippedBoundsInRoot().left
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { trailing.value = "detail" }
+        compose.mainClock.advanceTimeBy(112)
+        val opening = top()
+        compose.mainClock.advanceTimeBy(600)
+        val tall = top()
+        assertTrue("opening: $short, $opening, $tall", short < opening && opening < tall)
+        assertEquals(start, compose.onNodeWithTag("leading").getUnclippedBoundsInRoot().left)
+        compose.runOnIdle { trailing.value = null }
+        compose.mainClock.advanceTimeBy(80)
+        val closing = top()
+        assertTrue("closing: $tall, $closing, $short", short < closing && closing < tall)
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(short, top())
     }
 
     @Test

@@ -17,8 +17,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.components.rememberRevealList
-import app.hyperlpa.ui.components.rememberRowReorder
-import app.hyperlpa.ui.components.revealingPreferenceGroup
 import kotlin.math.abs
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -35,6 +33,8 @@ import app.hyperlpa.domain.model.ProfileClass
 import app.hyperlpa.domain.model.ProfileInfo
 import app.hyperlpa.domain.model.ProfileState
 import app.hyperlpa.ui.theme.HyperLpaTheme
+import dev.hyperkit.motion.rememberRowReorder
+import dev.hyperkit.motion.revealingPreferenceGroup
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test

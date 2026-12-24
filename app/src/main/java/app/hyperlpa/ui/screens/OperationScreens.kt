@@ -8,8 +8,6 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -112,15 +110,11 @@ import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.DisclosurePreference
 import app.hyperlpa.ui.components.EmptyState
-import app.hyperlpa.ui.components.ExpansionHeightSpring
 import app.hyperlpa.ui.components.FormattedProfileDisplayName
 import app.hyperlpa.ui.components.GroupedCard
-import app.hyperlpa.ui.components.InlineMetadata
 import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.LocalDialogBackdrop
 import app.hyperlpa.ui.components.MiuixDatePickerDialog
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.Os4BottomSheet as OverlayBottomSheet
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
@@ -131,7 +125,6 @@ import app.hyperlpa.ui.components.behindSearch
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.PreferenceValueExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.ProfilesStateIcon
@@ -151,9 +144,13 @@ import app.hyperlpa.ui.components.mutationItem
 import app.hyperlpa.ui.components.redactIdentifier
 import app.hyperlpa.ui.components.rememberProfileArtwork
 import app.hyperlpa.ui.components.rememberRevealList
-import app.hyperlpa.ui.components.rememberRowReorder
-import app.hyperlpa.ui.components.revealingPreferenceGroup
 import app.hyperlpa.ui.components.rowMutation
+import dev.hyperkit.motion.HyperMetadataRow
+import dev.hyperkit.motion.MutationContent
+import dev.hyperkit.motion.MutationVisibility
+import dev.hyperkit.motion.PreferenceValueExpansion
+import dev.hyperkit.motion.rememberRowReorder
+import dev.hyperkit.motion.revealingPreferenceGroup
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -2924,68 +2921,58 @@ internal fun ProfileHeroMetadataRow(
     onOpenTags: () -> Unit,
     onOpenReminder: () -> Unit,
 ) {
-    // Animate the whole 24 dp resting slot to the measured touch targets once.
-    // Between populated states keep the same row so unchanged chips stay mounted.
-    MutationContent(tags to reminderText, contentKey = { (labels, date) -> labels.isEmpty() && date == null }) { (labels, date) ->
-        if (labels.isEmpty() && date == null) {
-            Spacer(Modifier.fillMaxWidth().height(24.dp))
-            return@MutationContent
-        }
-        val visibleTagCount = if (date != null) 1 else 2
-        val gap by animateDpAsState(if (labels.isNotEmpty() && date != null) 2.dp else 0.dp, label = "Reminder gap")
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InlineMetadata(labels.takeIf { it.isNotEmpty() }) { displayed ->
-                ProfileHeroMetadataAction(
-                    onClickLabel = stringResource(R.string.profile_tags),
-                    enabled = tags.isNotEmpty(),
-                    onClick = onOpenTags,
-                ) {
-                    ProfileTagChips(displayed, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) {
-                        ProfileHeroTagChip(text = it)
-                    }
+    HyperMetadataRow(
+        leading = tags.takeIf { it.isNotEmpty() },
+        trailing = reminderText,
+        emptyHeight = 24.dp,
+        topPadding = 6.dp,
+        spacing = 2.dp,
+        horizontalArrangement = Arrangement.Center,
+        leadingContent = { displayed, hasDate ->
+            ProfileHeroMetadataAction(
+                onClickLabel = stringResource(R.string.profile_tags),
+                enabled = tags.isNotEmpty(),
+                onClick = onOpenTags,
+            ) {
+                ProfileTagChips(displayed, if (hasDate) 1 else 2, { stringResource(R.string.profile_tags_overflow, it) }) {
+                    ProfileHeroTagChip(text = it)
                 }
             }
-            Spacer(Modifier.width(gap))
-            InlineMetadata(date) { dateText ->
-                ProfileHeroMetadataAction(
-                    onClickLabel = stringResource(R.string.profile_reminder),
-                    enabled = reminderText != null,
-                    onClick = onOpenReminder,
+        },
+        trailingContent = { dateText ->
+            ProfileHeroMetadataAction(
+                onClickLabel = stringResource(R.string.profile_reminder),
+                enabled = reminderText != null,
+                onClick = onOpenReminder,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .background(
+                            color = MiuixTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(percent = 50),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .animateContentSize(ExpansionHeightSpring)
-                            .background(
-                                color = MiuixTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(percent = 50),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Alarm),
-                        )
-                        Text(
-                            text = dateText,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 128.dp),
-                        )
-                    }
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Alarm),
+                    )
+                    Text(
+                        text = dateText,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 128.dp),
+                    )
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -3025,7 +3012,6 @@ private fun ProfileHeroTagChip(text: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = 104.dp)
-            .animateContentSize(ExpansionHeightSpring)
             .background(
                 color = MiuixTheme.colorScheme.secondaryContainerVariant,
                 shape = RoundedCornerShape(percent = 50),

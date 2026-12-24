@@ -114,6 +114,7 @@ import app.hyperlpa.ui.screens.StatisticsScreen
 import app.hyperlpa.ui.screens.TagManagerScreen
 import app.hyperlpa.ui.screens.TagsAndRemindersScreen
 import app.hyperlpa.ui.screens.ToolsScreen
+import dev.hyperkit.motion.MutationVisibility
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged

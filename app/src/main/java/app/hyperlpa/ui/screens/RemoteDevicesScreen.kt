@@ -2,8 +2,6 @@ package app.hyperlpa.ui.screens
 
 import androidx.compose.animation.animateContentSize
 import app.hyperlpa.ui.components.ExpansionHeightSpring
-import app.hyperlpa.ui.components.InlineMetadata
-import app.hyperlpa.ui.components.PreferenceValueExpansion
 import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import android.app.NotificationManager
 import android.content.ClipData
@@ -107,8 +105,6 @@ import app.hyperlpa.ui.components.ErrorCard
 import app.hyperlpa.ui.components.FieldError
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.LoadingState
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
 import app.hyperlpa.ui.components.Os4IconDropdownMenu as OverlayIconDropdownMenu
@@ -130,6 +126,10 @@ import app.hyperlpa.ui.components.mutationItem
 import app.hyperlpa.ui.components.preferenceExpansionLayer
 import app.hyperlpa.ui.components.rememberRevealList
 import app.hyperlpa.ui.components.rowMutation
+import dev.hyperkit.motion.InlineMetadata
+import dev.hyperkit.motion.MutationContent
+import dev.hyperkit.motion.MutationVisibility
+import dev.hyperkit.motion.PreferenceValueExpansion
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch

@@ -29,6 +29,9 @@ import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import app.hyperlpa.ui.components.*
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
+import dev.hyperkit.motion.MutationContent
+import dev.hyperkit.motion.MutationVisibility
+import dev.hyperkit.motion.PreferenceValueExpansion
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.FolderFill

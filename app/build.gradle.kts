@@ -288,7 +288,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.navigationevent)
 
-    val hyperKitVersion = "2.0.0"
+    val hyperKitVersion = "2.1.0"
     implementation("dev.hyperkit:hyperos-ui-core:$hyperKitVersion")
     androidTestImplementation("dev.hyperkit:hyperos-ui-test:$hyperKitVersion")
 

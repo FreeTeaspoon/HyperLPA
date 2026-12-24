@@ -47,10 +47,10 @@ import app.hyperlpa.R
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.components.ErrorState
 import app.hyperlpa.ui.components.HeaderViewport
-import app.hyperlpa.ui.components.MutationContent
 import app.hyperlpa.ui.components.Os4BackIcon
 import app.hyperlpa.ui.components.Os4IconButton
 import app.hyperlpa.ui.components.Os4TopAppBar
+import dev.hyperkit.motion.MutationContent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold

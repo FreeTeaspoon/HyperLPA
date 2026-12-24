@@ -1,24 +1,12 @@
 package app.hyperlpa.ui.components
 
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import dev.hyperkit.motion.HyperDisclosureChevron
 import dev.hyperkit.ui.HyperLoadingState
 import dev.hyperkit.ui.HyperEmptyState
 import dev.hyperkit.ui.HyperSubmitButton
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,19 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -205,41 +184,6 @@ const val PageStateFadeOutMillis = dev.hyperkit.ui.HyperPageStateFadeOutMillis
 
 fun pageStateTransition(): ContentTransform = dev.hyperkit.ui.hyperPageStateTransition()
 
-@Composable
-internal fun MutationVisibility(
-    visible: Boolean,
-    resize: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val enter = fadeIn(tween(PageStateFadeInMillis))
-    val exit = fadeOut(tween(PageStateFadeOutMillis))
-    AnimatedVisibility(
-        visible = visible,
-        enter = if (resize) enter + expandVertically(tween(PageStateFadeInMillis), expandFrom = Alignment.Top) else enter,
-        exit = if (resize) exit + shrinkVertically(tween(PageStateFadeOutMillis), shrinkTowards = Alignment.Top) else exit,
-    ) { content() }
-}
-
-@Composable
-internal fun <T> MutationContent(
-    state: T,
-    contentKey: (T) -> Any? = { it },
-    content: @Composable (T) -> Unit,
-) {
-    AnimatedContent(
-        targetState = state,
-        transitionSpec = {
-            ContentTransform(
-                fadeIn(tween(PageStateFadeInMillis)),
-                fadeOut(tween(PageStateFadeOutMillis)),
-                sizeTransform = SizeTransform { _, _ -> tween(PageStateFadeInMillis) },
-            )
-        },
-        contentKey = contentKey,
-        label = "in-place content",
-    ) { content(it) }
-}
-
 internal val RowInsertion = tween<Float>(PageStateFadeInMillis)
 internal val RowRemoval = tween<Float>(PageStateFadeOutMillis)
 
@@ -362,75 +306,5 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.lazyGroup(
                     .background(MiuixTheme.colorScheme.surfaceContainer),
             ) { row(entry) }
         }
-    }
-}
-
-/** Track positions even before the first reorder. Membership changes already move
- * adjacent rows through HyperKit's reveal, so those offsets should follow it directly. */
-@Composable
-internal fun <K> rememberRowReorder(keys: List<K>): Boolean {
-    var previous by remember { mutableStateOf(keys) }
-    val reordered = remember(keys) {
-        val retained = keys.toSet().intersect(previous.toSet())
-        previous.filter { it in retained } != keys.filter { it in retained }
-    }
-    SideEffect { previous = keys }
-    return reordered
-}
-
-/** Each lazy item paints its slice of the same rounded card, outside the row's blur layer. */
-internal fun <T, K> LazyListScope.revealingPreferenceGroup(
-    rows: RevealList<T, K>,
-    state: LazyListState,
-    contentType: String,
-    key: (T) -> K,
-    reorder: Boolean? = null,
-    content: @Composable (T) -> Unit,
-) {
-    if (rows.entries.isEmpty()) {
-        items(count = 0) {}
-        return
-    }
-    fun itemKey(entry: T) = "$contentType:${key(entry)}"
-    val firstKey = itemKey(rows.entries.first())
-    val lastKey = itemKey(rows.entries.last())
-    items(rows.entries.size, key = { itemKey(rows.entries[it]) }, contentType = { contentType }) { index ->
-        val entry = rows.entries[index]
-        val rowKey = itemKey(entry)
-        val fill = MiuixTheme.colorScheme.surfaceContainer
-        val rowClipPath = remember { Path() }
-        val placement = if (reorder == null) Modifier else Modifier.animateItem(
-            fadeInSpec = null,
-            placementSpec = if (reorder) spring(stiffness = 420f) else snap(),
-            fadeOutSpec = null,
-        )
-        Box(
-            placement.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .drawWithCache {
-                    val visible = state.layoutInfo.visibleItemsInfo
-                    val offset = visible.firstOrNull { it.key == rowKey }?.offset ?: 0
-                    val first = visible.firstOrNull { it.key == firstKey }
-                    val last = visible.firstOrNull { it.key == lastKey }
-                    val radius = 16.dp.toPx()
-                    // An offscreen end continues beyond this slice with a straight edge.
-                    val top = first?.let { (it.offset - offset).toFloat() } ?: -radius
-                    val bottom = last?.let { (it.offset + it.size - offset).toFloat() }
-                        ?: (size.height + radius)
-                    rowClipPath.rewind()
-                    rowClipPath.addRoundRect(RoundRect(0f, top, size.width, bottom, CornerRadius(radius)))
-                    onDrawWithContent {
-                        clipRect {
-                            drawPath(rowClipPath, fill)
-                            clipPath(rowClipPath) { this@onDrawWithContent.drawContent() }
-                        }
-                    }
-                },
-        ) {
-            rows.Row(key(entry)) { content(entry) }
-        }
-    }
-    item("group-gap:$contentType", contentType = "group-gap") {
-        rows.Group { Spacer(Modifier.height(6.dp)) }
     }
 }

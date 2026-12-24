@@ -57,8 +57,6 @@ import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.LoadingState
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.Os4IconButton
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PageStart
@@ -66,6 +64,8 @@ import app.hyperlpa.ui.components.PrimaryPageButton
 import app.hyperlpa.ui.components.SectionHeading
 import app.hyperlpa.ui.components.ValuePreference
 import app.hyperlpa.ui.theme.LocalDarkTheme
+import dev.hyperkit.motion.MutationContent
+import dev.hyperkit.motion.MutationVisibility
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card

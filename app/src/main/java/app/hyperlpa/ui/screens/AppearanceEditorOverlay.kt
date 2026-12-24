@@ -137,11 +137,11 @@ import app.hyperlpa.ui.adaptive.rememberIsWideWindow
 import app.hyperlpa.ui.navigation.AppTab
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.FieldError
-import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.WithoutTextMotion
 import app.hyperlpa.ui.theme.LocalBlurEnabled
 import app.hyperlpa.ui.theme.LocalPlatformDensity
+import dev.hyperkit.motion.MutationVisibility
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch

@@ -110,15 +110,15 @@ import app.hyperlpa.ui.components.NexioButtonMaterials
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import app.hyperlpa.ui.components.PagePullToRefresh
 import app.hyperlpa.ui.components.PreferenceExpansion
-import app.hyperlpa.ui.components.PreferenceValueExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.animation.rememberSystemAnimationsEnabled
-import app.hyperlpa.ui.components.MutationContent
-import app.hyperlpa.ui.components.InlineMetadata
 import app.hyperlpa.ui.onboardingConnectedReader
 import app.hyperlpa.ui.theme.LocalBlurEnabled
 import app.hyperlpa.ui.theme.LocalDarkTheme
 import app.hyperlpa.ui.theme.LocalMotionBlurEnabled
+import dev.hyperkit.motion.InlineMetadata
+import dev.hyperkit.motion.MutationContent
+import dev.hyperkit.motion.PreferenceValueExpansion
 import com.haooz.chedule.ui.activities.oobe.HyperOSGlowBackdrop
 import com.haooz.chedule.ui.activities.oobe.LanguageTitleText
 import com.haooz.nexioui.interaction.InteractiveHighlight
