@@ -1,5 +1,7 @@
 package app.hyperlpa.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import dev.hyperkit.motion.preferenceExpansionLayer as hyperExpansionLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -100,7 +102,10 @@ internal fun ProfileTagChips(
         rows.entries.forEachIndexed { index, tag ->
             key(tag) {
                 rows.Row(tag, inline = true) {
-                    Box(Modifier.padding(start = if (index == 0) 0.dp else 6.dp)) { chip(tag) }
+                    val gap by animateDpAsState(
+                        if (index == 0) 0.dp else 6.dp, spring(stiffness = 420f), label = "Tag gap",
+                    )
+                    Box(Modifier.padding(start = gap)) { chip(tag) }
                 }
             }
         }

@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.data.settings.RedactionMode
+import app.hyperlpa.ui.LocalDetailSnackbarHost
 import app.hyperlpa.ui.adaptive.CenteredContent
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
@@ -65,7 +66,7 @@ fun DetailLazyScaffold(
     fullWidth: Boolean = false,
     refreshEnabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
-    bottomBar: @Composable () -> Unit = {},
+    workflowAction: WorkflowAction? = null,
     background: (@Composable BoxScope.() -> Unit)? = null,
     collapsedTitle: String? = null,
     collapsedBarRevealStart: Dp = 0.dp,
@@ -164,12 +165,18 @@ fun DetailLazyScaffold(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = if (hasBackground) Color.Transparent else MiuixTheme.colorScheme.surface,
-            bottomBar = bottomBar,
+            snackbarHost = LocalDetailSnackbarHost.current,
+            bottomBar = {
+                val action = workflowAction?.takeIf { pageState == PageStateKind.CONTENT }
+                PreferenceValueExpansion(action) { shown ->
+                    WorkflowActionBar(if (action == null) shown.copy(enabled = false, onClick = {}) else shown, backdrop)
+                }
+            },
             topBar = {
                 if (showTopBar) {
                     val navigationIcon: @Composable () -> Unit = {
-                        if (showBackButton) {
-                            IconButton(onClick = onBack) {
+                        MutationVisibility(showBackButton, resize = false) {
+                            IconButton(onClick = { if (showBackButton) onBack() }) {
                                 Os4BackIcon(stringResource(app.hyperlpa.R.string.common_back))
                             }
                         }

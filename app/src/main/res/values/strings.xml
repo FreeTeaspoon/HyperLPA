@@ -267,21 +267,12 @@
 
     <!-- Tools -->
     <string name="tools_profile_management">Profile management</string>
-    <string name="tools_download_profile_summary">Scan a QR code or enter a code</string>
     <string name="tools_batch_download">Batch download</string>
     <string name="tools_batch_download_summary">Queue multiple activation codes</string>
     <string name="tools_euicc_information">eUICC information</string>
-    <string name="tools_connect_reader_first">Connect a reader first</string>
-    <string name="tools_organisation">Organisation</string>
-    <string name="tools_tags_reminders">Tags &amp; reminders</string>
-    <string name="tools_tags_reminders_summary">Manage profile tags and reminders</string>
     <string name="tools_statistics">Statistics</string>
-    <string name="tools_statistics_summary">Profile and notification overview</string>
     <string name="tools_diagnostics">Diagnostics</string>
-    <string name="tools_isdr_aids">ISD-R AIDs</string>
-    <string name="tools_isdr_aids_summary">Manage ISD-R AID candidates</string>
     <string name="tools_activity_logs">Activity logs</string>
-    <string name="tools_activity_logs_summary">Inspect LPA and reader events</string>
 
     <!-- Settings landing page -->
     <string name="settings_personalisation">Personalisation</string>
@@ -393,9 +384,8 @@
     <string name="profile_display_search_summary">Show search above the profile list</string>
     <string name="profile_display_phone_format">Number format</string>
     <string name="profile_display_phone_format_summary">Format phone numbers in profile names</string>
-    <string name="phone_format_e164_only">E.164 International Only</string>
-    <string name="phone_format_international_mobile">International &amp; Mobile</string>
-    <string name="phone_format_international_all">International &amp; National</string>
+    <string name="phone_format_international_only">International only</string>
+    <string name="phone_format_international_mobile">International and mobile</string>
     <string name="phone_format_off">Off</string>
     <string name="profile_display_home_cards">Homepage cards</string>
     <string name="profile_display_name">Profile name</string>
@@ -420,6 +410,8 @@
     <string name="profile_display_reader_selector">Reader selector</string>
     <string name="profile_display_reader_selector_summary">Show reader switcher on Profiles</string>
     <string name="profile_display_eid_summary">Show card EID on Profiles</string>
+    <string name="profile_display_storage_bar">Storage bar</string>
+    <string name="profile_display_storage_bar_summary">Show estimated usage and free space below the EID</string>
 
     <!-- Reader settings and diagnostics -->
     <string name="reader_settings_title">eUICC readers</string>
@@ -1046,22 +1038,21 @@
     <string name="statistics_not_available">Not available</string>
     <string name="statistics_unique_providers">Unique providers</string>
     <string name="statistics_unique_tags">Unique tags</string>
+    <string name="logs_reader_scan">Reader scan</string>
+    <string name="logs_connect">Reader connection</string>
+    <string name="logs_read_profiles">Profile refresh</string>
+    <string name="logs_send">Send notification</string>
+    <string name="logs_remove">Remove notification</string>
+    <string name="logs_issues_only">Show only problems</string>
+    <string name="logs_elapsed">%1$d ms</string>
     <string name="logs_title">Activity logs</string>
     <string name="logs_support_included">Includes app and device info, reader status, flags and sanitized error summaries.</string>
     <string name="logs_support_excluded">Excludes identifiers, codes, profile names, APDUs, log text and credentials.</string>
     <string name="logs_export_report">Export support report</string>
     <string name="logs_exported">Support report exported</string>
     <string name="logs_export_failed">Could not export support report</string>
-    <string name="logs_all_levels">All levels</string>
-    <string name="logs_level">Log level</string>
-    <plurals name="logs_visible_entries">
-        <item quantity="one">%1$d visible entry</item>
-        <item quantity="other">%1$d visible entries</item>
-    </plurals>
     <string name="logs_empty">No log entries</string>
     <string name="logs_empty_message">LPA activity and errors will appear here.</string>
-    <string name="log_level_debug">Debug</string>
-    <string name="log_level_info">Info</string>
     <string name="log_level_warning">Warning</string>
     <string name="log_level_error">Error</string>
     <string name="profile_copy_phone">Copy phone number</string>
@@ -1168,14 +1159,20 @@
     <string name="remote_setup_guide">Read the setup guide</string>
     <string name="remote_pairing_tip">Create a pairing code on one device and enter it on the other. Approve the request on the first device. Each paired device can then manage the other’s adapters.</string>
     <string name="remote_create_code">Create pairing code</string>
-    <string name="remote_copy_code">Copy pairing code</string>
-    <string name="remote_code_expiry">Expires in 10 minutes</string>
+    <string name="remote_show_code">Show pairing code</string>
+    <string name="remote_add_device">Add device</string>
+    <string name="remote_pairing_qr">Pairing QR code</string>
+    <string name="remote_copy_code">Copy code</string>
+    <string name="remote_code_expiry">Expires in %1$s</string>
+    <string name="remote_confirm_pair">Send a pairing request to %1$s?</string>
     <string name="remote_enter_code">Enter pairing code</string>
     <string name="remote_enter_code_summary">Use the code created on the other device.</string>
     <string name="remote_code_copied">Pairing code copied</string>
     <string name="remote_code_label">Pairing code</string>
     <string name="remote_pair">Pair device</string>
+    <string name="remote_requests">Pairing requests</string>
     <string name="remote_peers">Paired devices</string>
+    <string name="remote_needs_approval">Waiting for your approval</string>
     <string name="remote_waiting_approval">Waiting for approval on the other device</string>
     <string name="remote_incoming_request">Pairing request</string>
     <string name="remote_incoming_summary">Allow %1$s to pair? Both devices can manage each other’s adapters.</string>
@@ -1196,6 +1193,10 @@
     <string name="phone_notifications_title">Phone notifications</string>
     <string name="phone_notifications_on">On</string>
     <string name="phone_notifications_off">Off</string>
+    <string name="phone_notifications_share_with">Share with</string>
+    <string name="phone_notifications_search_apps">Search apps</string>
+    <string name="phone_notifications_no_matching_apps">No matching apps</string>
+    <string name="phone_notifications_apps">Apps</string>
     <string name="phone_notifications_share">Share phone notifications</string>
     <string name="phone_notifications_share_summary">Share selected app notifications for 7 days</string>
     <string name="phone_notifications_access">Notification access</string>
@@ -1209,7 +1210,7 @@
     <string name="phone_notifications_this_phone">History on this phone</string>
     <string name="phone_notifications_apps_tip">Your messages app is on by default. Other apps appear here after they post a notification. Turning an app off stops sharing its saved history and collecting new notifications.</string>
     <string name="phone_notifications_unavailable_title">Notifications unavailable</string>
-    <string name="phone_notifications_unavailable">This device has not shared its notifications with you, or it is offline. On the other phone, turn on the switch next to this device.</string>
+    <string name="phone_notifications_unavailable">Check that the other phone is online. In Phone notifications on that phone, turn on sharing and select this device.</string>
     <string name="phone_notifications_empty">No notifications yet</string>
     <string name="phone_notifications_clear">Clear history</string>
     <string name="phone_notifications_clear_title">Clear notification history?</string>
@@ -1258,7 +1259,6 @@
     <string name="phone_inbox_no_devices_online">No paired phones are online. Saved notifications are still available.</string>
     <string name="phone_inbox_source_failure">%1$s: %2$s</string>
     <string name="phone_inbox_new_arrivals">New notifications</string>
-    <string name="phone_inbox_view">Show</string>
     <string name="phone_inbox_inbox">Inbox</string>
     <string name="phone_inbox_archived">Archived</string>
     <string name="phone_inbox_archive">Archive</string>

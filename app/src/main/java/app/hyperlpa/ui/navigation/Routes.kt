@@ -28,6 +28,7 @@ sealed interface AppRoute : NavKey {
     data object ReaderSettings : AppRoute
     data object RemoteReaders : AppRoute
     data object RemoteDevices : AppRoute
+    data object ScanPairingCode : AppRoute
     data object PhoneNotificationSettings : AppRoute
     data class PhoneNotificationHistory(val deviceId: String) : AppRoute
     data object CompatibilityWizard : AppRoute

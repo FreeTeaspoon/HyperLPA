@@ -10,9 +10,45 @@ import app.hyperlpa.domain.model.ReaderInfo
 import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.ui.components.PageStateKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ProfilesPageStateTest {
+    @Test
+    fun storageComparesAllMeasuredAndPredictedSizesWithReportedFreeBytes() {
+        val measured = profile().copy(estimatedBytes = 96)
+        val predicted = profile().copy(iccid = "other", estimatedBytes = 64, sizeIsEstimated = true)
+        assertEquals(ProfileStorageUsage(160, 0.625f), profileStorageUsage(96, listOf(measured, predicted)))
+        assertEquals(ProfileStorageUsage(96, 1f), profileStorageUsage(0, listOf(measured)))
+        assertEquals(ProfileStorageUsage(0, 0f), profileStorageUsage(96, emptyList()))
+    }
+
+    @Test
+    fun storageEstimatesMissingSizesWithoutChangingIndividualProfiles() {
+        val unknown = profile()
+        val profiles = listOf(unknown, profile().copy(estimatedBytes = 0), profile().copy(estimatedBytes = -1))
+        assertEquals(ProfileStorageUsage(96L * 1024, 0.5f), profileStorageUsage(96 * 1024, profiles))
+        val oneKnown = listOf(unknown, profile().copy(estimatedBytes = 128L * 1024))
+        assertEquals(ProfileStorageUsage(160L * 1024, 0.5f), profileStorageUsage(160 * 1024, oneKnown))
+        assertNull(unknown.estimatedBytes)
+    }
+
+    @Test
+    fun storageUsesTheCardsMedianWhenEnoughSizesAreKnown() {
+        val three = listOf(112L, 28L, 40L).map { profile().copy(estimatedBytes = it) }
+        assertEquals(220L, profileStorageUsage(383, three + profile())?.profileBytes)
+        val four = three + profile().copy(estimatedBytes = 60L)
+        assertEquals(340L, profileStorageUsage(383, four + profile() + profile())?.profileBytes)
+    }
+
+    @Test
+    fun storageRejectsInvalidTotals() {
+        val measured = profile().copy(estimatedBytes = 96)
+        assertNull(profileStorageUsage(-1, listOf(measured)))
+        assertNull(profileStorageUsage(0, emptyList()))
+        assertNull(profileStorageUsage(96, listOf(measured, profile().copy(estimatedBytes = Long.MAX_VALUE))))
+    }
+
     @Test
     fun cachedEmptyCardDoesNotReturnToTheLoaderOnSelection() {
         val reader = ReaderInfo("reader", "Reader", ReaderKind.OMAPI)

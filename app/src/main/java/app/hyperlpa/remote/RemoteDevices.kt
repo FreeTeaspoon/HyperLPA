@@ -54,6 +54,7 @@ data class RemoteDevicesUiState(
     val busy: Boolean = false,
     val peers: List<RemotePeerUi> = emptyList(),
     val invitation: String? = null,
+    val invitationExpiresAt: Long = 0,
     val error: String? = null,
     val pendingOperations: Int = 0,
     val sharePhoneNotifications: Boolean = false,
@@ -175,7 +176,7 @@ internal class RemoteDevices(
                 }, System.currentTimeMillis())) }
                 config.phoneInbox.forEach { (id, history) -> phoneRequests.seed(id, history) }
                 if (config.remoteNotificationAlerts) notificationAlerts.reconcile(config.phoneInbox) else notificationAlerts.clear()
-                runCatching { phoneNotifications.list() }
+                runCatching { phoneNotifications.messages() }
                     .onSuccess { mutableLocalNotifications.value = it }
                 publishUi()
                 // In-flight operations from an earlier process are never executed again.
@@ -257,6 +258,7 @@ internal class RemoteDevices(
                 connected && now - (livePeers[it.id] ?: 0) < 60_000, it.groupOwner,
                 notificationSource = it.canHostPhoneNotifications()) },
             invitation = saved.invitation?.takeIf { it.expires > now }?.let(DeviceCrypto::invitationCode),
+            invitationExpiresAt = saved.invitation?.expires ?: 0,
             pendingOperations = saved.pending.size, sharePhoneNotifications = saved.sharePhoneNotifications,
             notificationApps = saved.notificationApps, allowedNotificationApps = saved.allowedNotificationApps,
             notificationPeers = saved.notificationPeers, remoteNotificationAlerts = saved.remoteNotificationAlerts) }
@@ -561,7 +563,7 @@ internal class RemoteDevices(
     }
 
     private fun publishPhoneNotifications() {
-        val entries = runCatching { phoneNotifications.list() }.getOrElse {
+        val entries = runCatching { phoneNotifications.messages() }.getOrElse {
             mutableUi.update { state -> state.copy(error = context.getString(R.string.remote_storage_unavailable)) }
             return
         }
@@ -584,7 +586,9 @@ internal class RemoteDevices(
         agent.cancelPendingConfirmation()
     }
 
-    fun createInvitation() = action {
+    fun createInvitation(onComplete: (Boolean) -> Unit = {}) = action(onComplete) {
+        // Queued taps must never invalidate a code that is already being shared.
+        if ((config.invitation?.expires ?: 0) > System.currentTimeMillis()) return@action
         ensure(connected, R.string.remote_connect_first)
         ensure(config.peers.size < 32, R.string.remote_already_paired)
         val invitation = PairInvitation(relay = config.relay, device = config.id, name = config.name,
@@ -875,7 +879,7 @@ internal class RemoteDevices(
                         }
                         "phone_notifications_request" -> send(existing, DeviceMessage("phone_notifications", requestId = message.requestId,
                             phoneNotifications = if (TrustedGroup.canViewNotifications(config, existing))
-                                phoneNotifications.list().filter { it.packageName in config.allowedNotificationApps }.map { it.copy(notificationKey = "") } else emptyList(),
+                                phoneNotifications.messages().filter { it.packageName in config.allowedNotificationApps }.map { it.copy(notificationKey = "") } else emptyList(),
                             phoneNotificationsAvailable = TrustedGroup.canViewNotifications(config, existing)))
                         "phone_notifications_changed" -> if (canReceiveNotifications(existing))
                             requestPhoneNotifications(existing.id, changed = true)
@@ -907,7 +911,7 @@ internal class RemoteDevices(
                             // The reply is emitted only after durable storage commits. Peers with an
                             // older protocol time out safely instead of displaying an invented success.
                             send(existing, DeviceMessage("phone_notifications", requestId = message.requestId,
-                                phoneNotifications = if (allowed) phoneNotifications.list().filter { it.packageName in config.allowedNotificationApps }.map { it.copy(notificationKey = "") } else emptyList(),
+                                phoneNotifications = if (allowed) phoneNotifications.messages().filter { it.packageName in config.allowedNotificationApps }.map { it.copy(notificationKey = "") } else emptyList(),
                                 phoneNotificationsAvailable = allowed))
                         }
                         "command" -> if (existing.managedBy.isEmpty() || existing.canManageProfiles)

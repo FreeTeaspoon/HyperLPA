@@ -3,14 +3,19 @@ package app.hyperlpa.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -20,6 +25,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +35,8 @@ import app.hyperlpa.HyperLpaApplication
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.data.settings.ThemeAccent
 import app.hyperlpa.data.settings.ThemeMode
+import app.hyperlpa.ui.AppearanceEditorSheet
+import app.hyperlpa.ui.AppearanceEditorState
 import app.hyperlpa.ui.BluetoothReaderUiState
 import app.hyperlpa.ui.HyperLpaApp
 import app.hyperlpa.ui.HyperLpaViewModel
@@ -44,6 +53,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class AppearanceEditorOverlayTest {
@@ -70,6 +80,64 @@ class AppearanceEditorOverlayTest {
 
     @Test
     fun liveEditorWorksWithBlurDisabledAndApplyPersistsAtomically() = runApplyScenario(blurEnabled = false)
+
+    @Test
+    fun sheetBlursPreviewStripesWithoutPickingUpDarkSurround() {
+        val settings = AppSettings(themeMode = ThemeMode.LIGHT, useMonet = false, blurEnabled = true)
+        compose.setContent {
+            HyperLpaTheme(settings = settings) {
+                val motion = remember { AppearanceEditorMotionState() }
+                val preview = rememberLayerBackdrop()
+                Box(Modifier.widthIn(max = 420.dp).fillMaxSize().testTag("stripe-fixture")) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .appearanceEditorSurround(active = true, previewBackdrop = preview)
+                            .appearanceEditorViewport(true, motion, systemCornerRadius = 20.dp)
+                            .drawBehind {
+                                val stripe = 6.dp.toPx()
+                                for (i in 0..(size.width / stripe).toInt()) {
+                                    drawLine(
+                                        if (i % 2 == 0) Color.Red else Color.Blue,
+                                        Offset((i + 0.5f) * stripe, 0f),
+                                        Offset((i + 0.5f) * stripe, size.height),
+                                        strokeWidth = stripe,
+                                    )
+                                }
+                            },
+                    )
+                    AppearanceEditorOverlay(
+                        editorState = AppearanceEditorState(visible = true, initialSheet = AppearanceEditorSheet.THEME),
+                        settings = settings,
+                        hasRealProfiles = false,
+                        motion = motion,
+                        editorBackdrop = preview,
+                        onUpdateDraft = {},
+                        onSelectPreviewTab = {},
+                        onToggleSampleProfiles = {},
+                        onConsumeInitialSheet = {},
+                        onCancel = {},
+                        onApply = {},
+                        onExitFinished = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val fixture = compose.onNodeWithTag("stripe-fixture")
+        val title = compose.onNodeWithText("Theme & color").fetchSemanticsNode().boundsInRoot
+        val y = (title.center.y - fixture.fetchSemanticsNode().boundsInRoot.top).toInt()
+        val pixels = fixture.captureToImage().toPixelMap()
+        // The clear part of the header should mix both stripes, even at a stripe's center.
+        for (percent in 73..77) {
+            val glass = pixels[pixels.width * percent / 100, y]
+            assertTrue(
+                "Expected frosted purple over red and blue stripes, got $glass",
+                glass.red > glass.green + 0.08f && glass.blue > glass.green + 0.08f,
+            )
+        }
+        val margin = pixels[pixels.width * 96 / 100, y]
+        assertTrue("Expected light sheet outside preview, got $margin", margin.luminance() > 0.55f)
+    }
 
     private fun mountApp(initial: AppSettings): HyperLpaViewModel {
         runBlocking { application.settingsStore.replaceSettings(initial) }
@@ -200,12 +268,14 @@ class AppearanceEditorOverlayTest {
         compose.onNode(isToggleable() and hasText("EID")).assertIsDisplayed()
         compose.onNodeWithText("Search").assertIsDisplayed()
         compose.onNodeWithText("Profile layout").assertIsDisplayed()
-        compose.onNodeWithText("Sort profiles by").assertIsDisplayed()
-        compose.onNodeWithText("Ascending order").assertIsDisplayed()
-        compose.onNode(isToggleable() and hasText("EID")).performClick()
+        compose.onNodeWithText("Sort profiles by").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Ascending order").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Storage bar").performScrollTo().performClick()
+        compose.onNode(isToggleable() and hasText("EID")).performScrollTo().performClick()
         compose.onNodeWithText("Search").performClick()
         compose.waitForIdle()
         assertFalse(viewModel.state.value.settings.showEidOnHome)
+        assertFalse(viewModel.state.value.settings.showStorageBarOnHome)
         assertTrue(viewModel.state.value.settings.showProfileSearch)
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
@@ -249,23 +319,41 @@ class AppearanceEditorOverlayTest {
         compose.waitForIdle()
 
         // Cancel must discard every draft edit and zoom back to normal.
-        compose.onNodeWithTag("appearance-editor-cancel").performClick()
-        assertTrue(
-            "Expected Cancel click to start exiting appearance editor: ${viewModel.appearanceEditor.value}",
-            viewModel.appearanceEditor.value.exiting || !viewModel.appearanceEditor.value.visible,
-        )
+        exitWithDarkSurround(viewModel, "appearance-editor-cancel")
         compose.waitUntil(timeoutMillis = 15_000) { !viewModel.appearanceEditor.value.visible }
         compose.waitForIdle()
 
         val afterCancel = runBlocking { application.settingsStore.settings.first() }
         assertFalse(afterCancel.showProfileCountryFlagOnHome)
         assertFalse(afterCancel.showProfileSearch)
+        assertTrue(afterCancel.showStorageBarOnHome)
         assertFalse(afterCancel.useMonet)
         assertFalse(viewModel.state.value.settings.showProfileCountryFlagOnHome)
     }
 
+    private fun exitWithDarkSurround(viewModel: HyperLpaViewModel, buttonTag: String) {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag(buttonTag).performClick()
+            // Apply saves asynchronously before the zoom starts.
+            compose.waitUntil(timeoutMillis = 10_000) { viewModel.appearanceEditor.value.exiting }
+            repeat(3) { frame ->
+                compose.mainClock.advanceTimeBy(80)
+                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                val edge = pixels[2, pixels.height / 2]
+                assertTrue(
+                    "Expected dark surround during $buttonTag at ${(frame + 1) * 80} ms, got $edge",
+                    edge.red < 0.2f && edge.green < 0.2f && edge.blue < 0.2f,
+                )
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun runApplyScenario(blurEnabled: Boolean) {
         val base = AppSettings(
+            themeMode = ThemeMode.LIGHT,
             blurEnabled = blurEnabled,
             compatibilityWizardCompleted = true,
             showProfileCountryFlagOnHome = false,
@@ -298,21 +386,20 @@ class AppearanceEditorOverlayTest {
 
         compose.onNodeWithTag("appearance-editor-dock-page").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Search").performClick()
-        compose.onNodeWithText("Ascending order").performClick()
+        val search = compose.onNodeWithText("Search")
+        val storage = compose.onNodeWithText("Storage bar")
+        val gap = storage.getUnclippedBoundsInRoot().top - search.getUnclippedBoundsInRoot().bottom
+        assertTrue("Storage press feedback must clear the chips (gap = $gap)", gap >= 7.5.dp)
+        search.performClick()
+        storage.performClick()
+        compose.onNodeWithText("Ascending order").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodes(hasContentDescription("Close")).fetchSemanticsNodes().isEmpty()
         }
         compose.waitForIdle()
 
-        compose.onNodeWithTag("appearance-editor-apply").performClick()
-        assertTrue(
-            "Expected Apply click to start applying or exiting appearance editor: ${viewModel.appearanceEditor.value}",
-            viewModel.appearanceEditor.value.applying ||
-                viewModel.appearanceEditor.value.exiting ||
-                !viewModel.appearanceEditor.value.visible,
-        )
+        exitWithDarkSurround(viewModel, "appearance-editor-apply")
         compose.waitUntil(timeoutMillis = 15_000) { !viewModel.appearanceEditor.value.visible }
         compose.waitForIdle()
 
@@ -320,6 +407,7 @@ class AppearanceEditorOverlayTest {
         assertTrue(persisted.showProfileCountryFlagOnHome)
         assertFalse(persisted.showProfileIccidOnHome)
         assertTrue(persisted.showProfileSearch)
+        assertFalse(persisted.showStorageBarOnHome)
         assertFalse(persisted.sortAscending)
         assertEquals(blurEnabled, persisted.blurEnabled)
     }

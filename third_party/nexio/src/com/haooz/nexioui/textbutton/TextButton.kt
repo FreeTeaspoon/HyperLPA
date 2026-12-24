@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -75,27 +77,37 @@ fun TextButton(
     fillColor: Color? = null,
     textColor: Color? = null,
     actionModifier: Modifier = Modifier,
+    primaryTintStrength: Float = 1f,
 ) {
     val animationScope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
     val colorScheme = NexioTheme.colorScheme
     val isLightTheme = !NexioTheme.isDark
-    val interactiveHighlight = remember(animationScope) {
+    // The drag observer is independent of clickable and also sees disabled touches.
+    val currentEnabled = rememberUpdatedState(enabled)
+    val interactiveHighlight = remember(animationScope, isLightTheme) {
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { !isLightTheme },
+            pressFrozen = { !currentEnabled.value },
         )
     }
     val interactionSource = remember { MutableInteractionSource() }
 
+    // Mix only the tint towards the theme surface. Fading the rendered layer would
+    // composite sharp, unfiltered list text back over the frosted sample.
+    val strength = primaryTintStrength.coerceIn(0f, 1f)
+    val primaryTint = if (strength == 1f) colorScheme.primary else {
+        colorScheme.primary.copy(alpha = strength).compositeOver(colorScheme.surface)
+    }
     val resolvedContainerColor = if (fillColor != null) {
         // 显式着色由调用方决定透明度（淡色按钮直接传带 alpha 的颜色）
         fillColor
     } else if (primary) {
         if (isLightTheme) {
-            colorScheme.primary.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.72f))
+            primaryTint.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.72f))
         } else {
-            colorScheme.primary.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.62f))
+            primaryTint.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.62f))
         }
     } else if (isLightTheme) {
         Color.White.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.76f))
@@ -111,7 +123,11 @@ fun TextButton(
     }
     // 显式着色按钮用极淡的黑色投影（0.06）；普通按钮仍走主题色 / onSurface。
     val shadowColor = if (fillColor != null) Color.Black else if (primary) colorScheme.primary else colorScheme.onSurface
-    val shadowAlpha = if (fillColor != null) 0.06f else 0.4f
+    val shadowAlpha = when {
+        fillColor != null -> 0.06f
+        primary -> 0.4f * strength
+        else -> 0.4f
+    }
 
     val buttonShape: Shape = remember { ContinuousCapsule() }
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
@@ -121,7 +137,7 @@ fun TextButton(
         isDark = !isLightTheme,
         fill = when {
             fillColor != null -> CustomizeFill(fillColor)
-            primary -> CustomizeFill(colorScheme.primary)
+            primary -> CustomizeFill(primaryTint)
             else -> ThemeFill
         },
         tone = BrightTone,

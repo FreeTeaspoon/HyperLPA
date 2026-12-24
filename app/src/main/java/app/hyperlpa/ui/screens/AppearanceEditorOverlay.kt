@@ -1,5 +1,8 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.lerp
+import app.hyperlpa.ui.components.ExpansionHeightSpring
 import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -63,7 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -151,6 +153,7 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -194,14 +197,9 @@ import kotlin.math.roundToInt
 /** Nexio-matched deceleration curve shared across zoom, dock, and sheet offset tracks. */
 internal val AppearanceEditorEasing = CubicBezierEasing(0.3f, 0.5f, 0.2f, 1.0f)
 
-internal val AppearanceEditorSurroundColor = Color(0xFF1A1A1A)
+private val AppearanceEditorSurroundColor = Color(0xFF1A1A1A)
 private val CapsuleFill = Color(0xFF363636)
 private val CancelGlassTint = Color(0xFF5C5C5C)
-
-private val SheetPanelPassThroughMaterial = GlassMaterial(
-    blurRadius = 1.dp,
-    first = GlassColorLayer(Color.Transparent, GlassColorBlendMode.SrcOver),
-)
 
 private fun resolveEditorSheetSurfaceColor(colors: Colors, isDynamicColor: Boolean): Color {
     val isDarkTheme = colors.background.luminance() < 0.5f
@@ -323,18 +321,14 @@ internal fun Modifier.appearanceEditorViewport(
         }
 }
 
-/** Draws the matte surround behind the scaled viewport without recomposing on animation ticks. */
+/** Keep the matte opaque until the preview fills the window, and outside the sheet's blur capture. */
 internal fun Modifier.appearanceEditorSurround(
     active: Boolean,
-    motion: AppearanceEditorMotionState,
+    previewBackdrop: LayerBackdrop?,
 ): Modifier {
     if (!active) return this
-    return drawBehind {
-        val progress = motion.editProgress()
-        if (progress > 0f) {
-            drawRect(AppearanceEditorSurroundColor.copy(alpha = progress))
-        }
-    }
+    val surround = background(AppearanceEditorSurroundColor)
+    return if (previewBackdrop != null) surround.layerBackdrop(previewBackdrop) else surround
 }
 
 @Composable
@@ -355,7 +349,7 @@ internal fun rememberAppearanceSampleState(baseState: HyperLpaUiState): HyperLpa
             detail = sampleReaderDetail,
         )
         val eid = "8904903200000000000000419284"
-        val euicc = EuiccInfo(eid = eid)
+        val euicc = EuiccInfo(eid = eid, freeNonVolatileMemory = 160 * 1024)
         val iccid1 = "8961010000000001042"
         val iccid2 = "8981100000000002608"
         val iccid3 = "8944300000000007719"
@@ -697,8 +691,11 @@ private fun AppearanceEditorOverlayContent(
                     ),
             )
 
+            val topBarBackdrop = remember(editorBackdrop) {
+                editorBackdrop?.let { EditorSurfaceBackdrop({ AppearanceEditorSurroundColor }, it) }
+            }
             AppearanceEditorTopBar(
-                backdrop = editorBackdrop,
+                backdrop = topBarBackdrop,
                 blurActive = blurActive,
                 previewTab = editorState.previewTab,
                 onSelectPreviewTab = onSelectPreviewTab,
@@ -736,11 +733,19 @@ private fun AppearanceEditorOverlayContent(
             val sheetSurfaceProvider: () -> Color = remember(animatedScheme, isDynamicColor) {
                 { resolveEditorSheetSurfaceColor(animatedScheme, isDynamicColor) }
             }
-            // Keep the sheet panel on a uniform theme surface so the zoomed-out black surround
-            // never bleeds through as dark bars, while reading animated colors in draw phase so
-            // palette transitions never rebuild the sheet's GlassPipeline per frame.
-            val sheetPanelBackdrop = remember(blurActive, sheetSurfaceProvider) {
-                if (blurActive) SheetSurfaceBackdrop(sheetSurfaceProvider) else null
+            // Fill the preview's transparent margins before blurring. Only the settled tint
+            // changes the glass pipeline while the live palette animates underneath.
+            val sheetPanelBackdrop = remember(blurActive, sheetSurfaceProvider, editorBackdrop) {
+                if (blurActive) EditorSurfaceBackdrop(sheetSurfaceProvider, editorBackdrop) else null
+            }
+            val sheetMaterial = remember(settledSheetSurfaceColor) {
+                GlassMaterial(
+                    blurRadius = 24.dp,
+                    first = GlassColorLayer(settledSheetSurfaceColor.copy(alpha = 0.48f), GlassColorBlendMode.SrcOver),
+                )
+            }
+            val dialogBackdrop = remember(blurActive, sheetSurfaceProvider) {
+                if (blurActive) EditorSurfaceBackdrop(sheetSurfaceProvider) else null
             }
             val maxSheetBodyHeight = if (isWide) 520.dp else maxHeight * 0.48f
             val activeSheetTitle = when (activeSheet) {
@@ -761,7 +766,7 @@ private fun AppearanceEditorOverlayContent(
                 onDismissRequest = { activeSheet = null },
                 onDismissFinished = { if (activeSheet == null) renderedSheet = null },
                 backdrop = sheetPanelBackdrop,
-                material = SheetPanelPassThroughMaterial,
+                material = sheetMaterial,
                 containerColor = settledSheetSurfaceColor,
                 enableWindowDim = false,
                 renderInRootScaffold = false,
@@ -784,12 +789,13 @@ private fun AppearanceEditorOverlayContent(
             ) { headerPadding ->
                 val scrollState = rememberScrollState()
                 val sheetContentBackdrop = if (blurActive) {
-                    rememberLayerBackdrop(backgroundColor = settledSheetSurfaceColor)
+                    // The capture is also drawn on screen. Only the popup should add an opaque base.
+                    rememberLayerBackdrop()
                 } else {
                     null
                 }
                 val sheetPopupBackdrop = remember(sheetSurfaceProvider, sheetContentBackdrop) {
-                    sheetContentBackdrop?.let { SheetSurfaceBackdrop(sheetSurfaceProvider, it) }
+                    sheetContentBackdrop?.let { EditorSurfaceBackdrop(sheetSurfaceProvider, it) }
                 }
                 Box(
                     modifier = Modifier
@@ -848,7 +854,7 @@ private fun AppearanceEditorOverlayContent(
             AppearanceScaleDialog(
                 show = showDensityDialog,
                 currentScale = settings.densityScale,
-                backdrop = sheetPanelBackdrop,
+                backdrop = dialogBackdrop,
                 onDismiss = { showDensityDialog = false },
                 onSave = { scale ->
                     onUpdateDraft { it.copy(densityScale = scale) }
@@ -919,7 +925,7 @@ private class CapsulePressHighlight(
 
 @Composable
 private fun AppearanceEditorTopBar(
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     blurActive: Boolean,
     previewTab: AppTab,
     onSelectPreviewTab: (AppTab) -> Unit,
@@ -1012,7 +1018,7 @@ private fun EditorGlassCapsuleButton(
     liftColor: Color,
     textColor: Color,
     fallbackColor: Color,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     blurActive: Boolean,
     highlight: CapsulePressHighlight,
     enabled: Boolean,
@@ -1364,14 +1370,9 @@ private fun DockCircleButton(
     }
 }
 
-/**
- * Uniform sheet-surface backdrop that reads the animated surface color in draw phase and
- * optionally composites the sheet's own recorded cards on top. Prevents editor sheets and their
- * dropdown menus from sampling the zoomed-out `#1A1A1A` surround or rebuilding glass shaders on
- * every palette animation frame.
- */
+/** Paint the backing color at draw time, then composite the preview or sheet content over it. */
 @Stable
-private data class SheetSurfaceBackdrop(
+private data class EditorSurfaceBackdrop(
     private val colorProvider: () -> Color,
     private val content: LayerBackdrop? = null,
 ) : Backdrop {
@@ -1393,7 +1394,9 @@ private data class SheetSurfaceBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
-        drawRect(colorProvider())
+        // Cover the filter's sampling area beyond the panel edges as well as its visible bounds.
+        val pad = ((density as? BackdropEffectScope)?.padding ?: 0f) / downscaleFactor
+        drawRect(colorProvider(), Offset(-pad, -pad), Size(size.width + 2 * pad, size.height + 2 * pad))
         content?.run { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
     }
 }
@@ -1741,40 +1744,46 @@ private fun PageOrderSheetContent(
     val profileLayouts = ProfileLayout.entries
     val profileSorts = ProfileSort.entries
 
-    EditorSheetCard(
-        modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(14.dp),
-    ) {
-        SheetGroupCaption(stringResource(R.string.appearance_editor_homepage_top))
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FieldToggleChip(
-                label = stringResource(R.string.appearance_editor_chip_reader),
-                checked = settings.showReaderSelectorOnHome,
-                modifier = Modifier.weight(1f),
-                onCheckedChange = { on -> onUpdateDraft { it.copy(showReaderSelectorOnHome = on) } },
-            )
-            FieldToggleChip(
-                label = "EID",
-                checked = settings.showEidOnHome,
-                modifier = Modifier.weight(1f),
-                onCheckedChange = { on -> onUpdateDraft { it.copy(showEidOnHome = on) } },
-            )
-            FieldToggleChip(
-                label = stringResource(R.string.appearance_editor_chip_search),
-                checked = settings.showProfileSearch,
-                modifier = Modifier.weight(1f),
-                onCheckedChange = { on -> onUpdateDraft { it.copy(showProfileSearch = on) } },
-            )
+    EditorSheetCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 8.dp)) {
+            SheetGroupCaption(stringResource(R.string.appearance_editor_homepage_top))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FieldToggleChip(
+                    label = stringResource(R.string.appearance_editor_chip_reader),
+                    checked = settings.showReaderSelectorOnHome,
+                    modifier = Modifier.weight(1f),
+                    onCheckedChange = { on -> onUpdateDraft { it.copy(showReaderSelectorOnHome = on) } },
+                )
+                FieldToggleChip(
+                    label = "EID",
+                    checked = settings.showEidOnHome,
+                    modifier = Modifier.weight(1f),
+                    onCheckedChange = { on -> onUpdateDraft { it.copy(showEidOnHome = on) } },
+                )
+                FieldToggleChip(
+                    label = stringResource(R.string.appearance_editor_chip_search),
+                    checked = settings.showProfileSearch,
+                    modifier = Modifier.weight(1f),
+                    onCheckedChange = { on -> onUpdateDraft { it.copy(showProfileSearch = on) } },
+                )
+            }
         }
+        SwitchPreference(
+            title = stringResource(R.string.profile_display_storage_bar),
+            checked = settings.showStorageBarOnHome,
+            enabled = settings.showEidOnHome,
+            onCheckedChange = { on -> onUpdateDraft { it.copy(showStorageBarOnHome = on) } },
+        )
     }
 
     EditorSheetCard(modifier = Modifier.fillMaxWidth()) {
         GlassDropdownPreference(
             title = stringResource(R.string.profile_display_layout),
+            modifier = Modifier.animateContentSize(ExpansionHeightSpring),
             summary = if (settings.profileLayout == ProfileLayout.WATERFALL && !isWideWindow) {
                 stringResource(R.string.onboarding_waterfall_hint)
             } else {
@@ -1838,21 +1847,10 @@ private fun FieldToggleChip(
         label = "chip-press-scale",
     )
     val scheme = MiuixTheme.colorScheme
-    val backgroundColor = if (checked) {
-        scheme.primary.copy(alpha = 0.14f)
-    } else {
-        scheme.secondaryContainer.copy(alpha = 0.55f)
-    }
-    val borderColor = if (checked) {
-        scheme.primary
-    } else {
-        scheme.outline.copy(alpha = 0.35f)
-    }
-    val contentColor = if (checked) {
-        scheme.primary
-    } else {
-        scheme.onSurfaceVariantSummary
-    }
+    val selection by animateFloatAsState(if (checked) 1f else 0f, tween(160), label = "Field selection")
+    val backgroundColor = lerp(scheme.secondaryContainer.copy(alpha = 0.55f), scheme.primary.copy(alpha = 0.14f), selection)
+    val borderColor = lerp(scheme.outline.copy(alpha = 0.35f), scheme.primary, selection)
+    val contentColor = lerp(scheme.onSurfaceVariantSummary, scheme.primary, selection)
 
     Row(
         modifier = modifier
@@ -1890,30 +1888,20 @@ private fun FieldToggleChip(
             modifier = Modifier
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(
-                    if (checked) scheme.primary else Color.Transparent,
-                )
-                .then(
-                    if (checked) {
-                        Modifier
-                    } else {
-                        Modifier.squircleBorder(
-                            width = 1.2.dp,
-                            color = scheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
-                            cornerRadius = 8.dp,
-                        )
-                    },
+                .background(scheme.primary.copy(alpha = selection))
+                .squircleBorder(
+                    width = 1.2.dp,
+                    color = scheme.onSurfaceVariantSummary.copy(alpha = 0.35f * (1f - selection)),
+                    cornerRadius = 8.dp,
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Demibold, defaultSize = 11.dp),
-                    contentDescription = null,
-                    modifier = Modifier.size(11.dp),
-                    tint = scheme.onPrimary,
-                )
-            }
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Demibold, defaultSize = 11.dp),
+                contentDescription = null,
+                modifier = Modifier.size(11.dp).graphicsLayer { alpha = selection },
+                tint = scheme.onPrimary,
+            )
         }
     }
 }

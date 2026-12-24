@@ -10,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -20,6 +22,11 @@ import app.hyperlpa.R
 import app.hyperlpa.remote.*
 import app.hyperlpa.ui.LocalMiuixSnackbar
 import app.hyperlpa.ui.adaptive.CenteredContent
+import app.hyperlpa.ui.theme.LocalBlurEnabled
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import app.hyperlpa.ui.components.*
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import top.yukonga.miuix.kmp.basic.*
@@ -61,12 +68,12 @@ internal fun PhoneNotificationInboxScreen(
     val selected = selectedDevice.takeIf { it in sourceIds }
     val entries = remember(inbox, sourceIds, selected, showArchived) {
         inbox.filterKeys { it in sourceIds && (selected == null || selected == it) }.flatMap { (id, history) ->
-            history.entries.filter { history.isArchived(it) == showArchived }.map { id to it }
+            history.messages.filter { history.isArchived(it) == showArchived }.map { id to it }
         }.sortedByDescending { it.second.timestamp }
     }
     LaunchedEffect(target, inbox, sourceIds, selected, showArchived) {
         val current = target ?: return@LaunchedEffect
-        val archivedTarget = inbox[current.deviceId]?.entries?.firstOrNull { it.id == current.entryId }
+        val archivedTarget = inbox[current.deviceId]?.messages?.firstOrNull { it.id == current.entryId }
             ?.let { inbox.getValue(current.deviceId).isArchived(it) } == true
         if (selected != null || showArchived != archivedTarget) {
             selectedDevice = null
@@ -90,12 +97,15 @@ internal fun PhoneNotificationInboxScreen(
         ?: failedDevice?.let { (id, view) ->
             stringResource(R.string.phone_inbox_source_failure, peersById[id]?.name.orEmpty(), view.refreshError.orEmpty())
         }
+    var activeMessage by remember { mutableStateOf<Pair<String, PhoneNotificationEntry>?>(null) }
     val context = LocalContext.current
     val snackbar = LocalMiuixSnackbar.current
     val copied = stringResource(R.string.phone_notifications_code_copied)
     val codeLabel = stringResource(R.string.phone_notifications_code_label)
-    var deleteTarget by remember { mutableStateOf<Pair<String, PhoneNotificationEntry>?>(null) }
-    var deleteRequested by remember { mutableStateOf(false) }
+    val copyCode: (String) -> Unit = { code ->
+        context.copySensitive(codeLabel, code)
+        snackbar(copied, SnackbarDuration.Short)
+    }
     PagePullToRefresh(
         suppressRefresh = firstLoad,
         isRefreshing = refreshing || visibleViews.values.any { it.refreshing },
@@ -118,21 +128,21 @@ internal fun PhoneNotificationInboxScreen(
             ) {
                 item(key = "inbox-controls", contentType = "inbox-controls") {
                     Column {
-                        MutationVisibility(peers.isNotEmpty() || inbox.isNotEmpty()) {
+                        MutationVisibility(peers.isNotEmpty() || showArchived) {
                             WithoutTextMotion {
-                                GroupedCard {
-                                    OverlayDropdownPreference(
-                                        title = stringResource(R.string.phone_inbox_device_filter),
-                                        items = listOf(stringResource(R.string.phone_inbox_all_devices)) + peers.map { it.name },
-                                        selectedIndex = peers.indexOfFirst { it.id == selected } + 1,
-                                        onSelectedIndexChange = { selectedDevice = peers.getOrNull(it - 1)?.id },
-                                    )
-                                    OverlayDropdownPreference(
-                                        title = stringResource(R.string.phone_inbox_view),
-                                        items = listOf(stringResource(R.string.phone_inbox_inbox), stringResource(R.string.phone_inbox_archived)),
-                                        selectedIndex = if (showArchived) 1 else 0,
-                                        onSelectedIndexChange = { showArchived = it == 1 },
-                                    )
+                                Column {
+                                    InboxTabs(showArchived) { showArchived = it }
+                                    PreferenceValueExpansion(peers.takeIf { it.size > 1 }) { sources ->
+                                        GroupedCard {
+                                            OverlayDropdownPreference(
+                                                title = stringResource(R.string.phone_inbox_device_filter),
+                                                items = listOf(stringResource(R.string.phone_inbox_all_devices)) + sources.map { it.name },
+                                                enabled = peers.size > 1,
+                                                selectedIndex = sources.indexOfFirst { it.id == selected } + 1,
+                                                onSelectedIndexChange = { selectedDevice = sources.getOrNull(it - 1)?.id },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -184,17 +194,10 @@ internal fun PhoneNotificationInboxScreen(
                         }
                     }
                 }
-                items(entries, key = { (id, entry) -> "$id/${entry.id}" }, contentType = { "phone-notification" }) { (id, entry) ->
-                    val peer = peersById[id]
-                    val source = peer?.name.orEmpty()
+                items(entries, key = { (id, entry) -> "$id/${entry.id}" }, contentType = { "phone-notification" }) { item ->
+                    val (id, entry) = item
                     PhoneNotificationRow(entry, rowMutation(Modifier.testTag("phone-notification/$id/${entry.id}")),
-                        sourceName = source, offline = peer?.online != true, archived = showArchived,
-                        onArchive = { onArchive(id, entry, !showArchived) },
-                        onDelete = { deleteTarget = id to entry; deleteRequested = true },
-                        onCopyCode = { code ->
-                            context.copySensitive(codeLabel, code)
-                            snackbar(copied, SnackbarDuration.Short)
-                        })
+                        onCopyCode = copyCode, onOpen = { activeMessage = item })
                 }
             }
                 VerticalScrollBar(
@@ -206,26 +209,43 @@ internal fun PhoneNotificationInboxScreen(
             }
         }
     }
-    app.hyperlpa.ui.components.Os4Dialog(
-        show = deleteRequested,
-        title = stringResource(R.string.phone_inbox_delete_title),
-        summary = stringResource(R.string.phone_inbox_delete_summary),
-        onDismissRequest = { deleteRequested = false },
-        onDismissFinished = { if (!deleteRequested) deleteTarget = null },
-    ) {
-        DialogActionRow(
-            onCancel = { deleteRequested = false },
-            confirmText = stringResource(R.string.common_delete),
-            destructive = true,
-            onConfirm = {
-                if (deleteRequested) {
-                    deleteRequested = false
-                    deleteTarget?.let { (id, entry) -> onDelete(id, entry) }
+    // The row can disappear on the first frame of a dismissal, including when the list becomes empty.
+    activeMessage?.let { (id, entry) ->
+        val peer = peersById[id]
+        if (peer == null || inbox[id]?.available != true) {
+            LaunchedEffect(id) { activeMessage = null }
+        } else {
+            PhoneNotificationActions(
+                entry, onCopyCode = copyCode, sourceName = peer.name, offline = !peer.online,
+                archived = showArchived, onArchive = { onArchive(id, entry, !showArchived) },
+                onDelete = { onDelete(id, entry) }, onDismissFinished = { activeMessage = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun InboxTabs(archived: Boolean, onChange: (Boolean) -> Unit) {
+    // The tabs scroll with the list. Sample only the surface behind them, outside the list capture.
+    val haptics = LocalHapticFeedback.current
+    val surface = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
+        Spacer(Modifier.matchParentSize().layerBackdrop(surface))
+        GlassSegmentedTabRow(
+            tabs = listOf(stringResource(R.string.phone_inbox_inbox), stringResource(R.string.phone_inbox_archived)),
+            selectedIndex = if (archived) 1 else 0,
+            onSelect = { index ->
+                val next = index == 1
+                if (next != archived) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onChange(next)
                 }
             },
+            backdrop = surface,
+            surfaceAlpha = if (LocalBlurEnabled.current) 1f else 0f,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
-
 }
 
 @Composable

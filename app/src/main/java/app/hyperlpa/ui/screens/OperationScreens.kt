@@ -8,10 +8,10 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +112,7 @@ import app.hyperlpa.ui.components.DetailLazyScaffold
 import app.hyperlpa.ui.components.DialogActionRow
 import app.hyperlpa.ui.components.DisclosurePreference
 import app.hyperlpa.ui.components.EmptyState
+import app.hyperlpa.ui.components.ExpansionHeightSpring
 import app.hyperlpa.ui.components.FormattedProfileDisplayName
 import app.hyperlpa.ui.components.GroupedCard
 import app.hyperlpa.ui.components.InlineMetadata
@@ -119,16 +120,18 @@ import app.hyperlpa.ui.components.LoadingState
 import app.hyperlpa.ui.components.LocalDialogBackdrop
 import app.hyperlpa.ui.components.MiuixDatePickerDialog
 import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.MutationVisibility
 import app.hyperlpa.ui.components.Os4BottomSheet as OverlayBottomSheet
 import app.hyperlpa.ui.components.Os4Dialog as OverlayDialog
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import app.hyperlpa.ui.components.Os4IconButton as IconButton
-import app.hyperlpa.ui.components.Os4SearchField
+import app.hyperlpa.ui.components.Os4ListSearch
+import app.hyperlpa.ui.components.Os4SearchButton
+import app.hyperlpa.ui.components.behindSearch
 import app.hyperlpa.ui.components.PageStart
 import app.hyperlpa.ui.components.PageStateKind
 import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.PreferenceValueExpansion
-import app.hyperlpa.ui.components.PrimaryPageButton
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.ProfileTagChips
 import app.hyperlpa.ui.components.ProfilesStateIcon
@@ -138,17 +141,17 @@ import app.hyperlpa.ui.components.SectionHeading
 import app.hyperlpa.ui.components.TextInputDialog
 import app.hyperlpa.ui.components.ValuePreference
 import app.hyperlpa.ui.components.WithoutTextMotion
-import app.hyperlpa.ui.components.effect.AccentGradientBackdrop
+import app.hyperlpa.ui.components.WorkflowAction
 import app.hyperlpa.ui.components.effect.ProfileGradientBackdrop
 import app.hyperlpa.ui.components.formatProfileDisplayName
 import app.hyperlpa.ui.components.inlinePageStateItem
 import app.hyperlpa.ui.components.lazyGroup
 import app.hyperlpa.ui.components.matchLegacyExtendedIconSize
 import app.hyperlpa.ui.components.mutationItem
-import app.hyperlpa.ui.components.preferenceExpansionLayer
 import app.hyperlpa.ui.components.redactIdentifier
 import app.hyperlpa.ui.components.rememberProfileArtwork
 import app.hyperlpa.ui.components.rememberRevealList
+import app.hyperlpa.ui.components.rememberRowReorder
 import app.hyperlpa.ui.components.revealingPreferenceGroup
 import app.hyperlpa.ui.components.rowMutation
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -553,15 +556,13 @@ fun ProfileDetailsScreen(
                     }
                 }
             }
-            if (!settings.hideProfileDeletion) {
-                // Follow the animated height of Technical profile data directly.
-                mutationItem("profile-danger", contentType = PageStart.Heading, animatePlacement = false) {
+            item("profile-danger", contentType = PageStart.Heading) {
+                PreferenceExpansion(visible = !settings.hideProfileDeletion, blur = true) {
                     SectionHeading(stringResource(R.string.profile_danger_zone))
-                }
-                mutationItem("profile-delete", animatePlacement = false) {
                     GroupedCard {
                         ArrowPreference(
                             title = stringResource(R.string.profile_delete),
+                            enabled = !settings.hideProfileDeletion,
                             summary = stringResource(R.string.profile_delete_summary),
                             titleColor = top.yukonga.miuix.kmp.basic.BasicComponentDefaults.titleColor(
                                 color = MiuixTheme.colorScheme.error,
@@ -639,6 +640,9 @@ fun ProfileDetailsScreen(
     )
 
     val reminderScroll = rememberScrollState()
+    // Saving may publish the new date before the outgoing sheet has finished closing.
+    var sheetReminder by remember { mutableStateOf(profile?.reminderAt) }
+    if (showReminder) sheetReminder = profile?.reminderAt
     OverlayBottomSheet(
         scrollOffset = { reminderScroll.value.toFloat() },
         show = showReminder,
@@ -667,7 +671,7 @@ fun ProfileDetailsScreen(
                         showCustomReminderDatePicker = true
                     }
                 }
-                profile?.reminderAt?.let { saved ->
+                sheetReminder?.let { saved ->
                     SheetOption(stringResource(R.string.reminder_clear), saved.formatReminderDate(), destructive = true) {
                         if (showReminder) {
                             showReminder = false
@@ -970,6 +974,19 @@ fun DownloadProfileScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.action_download_profile),
         onBack = onBack,
+        workflowAction = WorkflowAction(
+            text = stringResource(
+                if (busy) R.string.activation_checking_profile else R.string.common_continue,
+            ),
+            onClick = {
+                validationAttempted = true
+                startRejected = requestResult.getOrNull()
+                    ?.takeIf(DownloadRequest::hasRequiredConfirmationCode)
+                    ?.let(onContinue) == false
+            },
+            busy = busy,
+            enabled = requestResult.getOrNull()?.hasRequiredConfirmationCode == true,
+        ),
         actions = {
             IconButton(
                 onClick = onScanQr,
@@ -1103,37 +1120,19 @@ fun DownloadProfileScreen(
                 }
             }
         }
-        requestResult.exceptionOrNull()?.takeIf { validationAttempted }?.let { error ->
-            mutationItem("activation-error") { PageErrorText(localizedDownloadRequestError(error)) }
-        }
-        if (
-            validationAttempted &&
-            requestResult.getOrNull()?.let { request ->
-                request.confirmationCodeRequired && request.confirmationCode.isNullOrBlank()
-            } == true
-        ) {
-            mutationItem("activation-confirmation-required") { PageErrorText(stringResource(R.string.failure_confirmation_code_required)) }
-        }
-        imageScanError?.let { message ->
-            mutationItem("activation-image-error") { PageErrorText(message) }
-        }
-        if (startRejected && !busy) {
-            mutationItem("activation-start-rejected") { PageErrorText(downloadNotStarted) }
-        }
-        item {
-            PrimaryPageButton(
-                text = stringResource(
-                    if (busy) R.string.activation_checking_profile else R.string.common_continue,
-                ),
-                onClick = {
-                    validationAttempted = true
-                    startRejected = requestResult.getOrNull()
-                        ?.takeIf(DownloadRequest::hasRequiredConfirmationCode)
-                        ?.let(onContinue) == false
-                },
-                busy = busy,
-                enabled = requestResult.getOrNull()?.hasRequiredConfirmationCode == true,
-            )
+        item("activation-feedback") {
+            Column {
+                PreferenceValueExpansion(requestResult.exceptionOrNull()?.takeIf { validationAttempted }) { error ->
+                    PageErrorText(localizedDownloadRequestError(error))
+                }
+                PreferenceExpansion(visible = validationAttempted && requestResult.getOrNull()?.let {
+                    it.confirmationCodeRequired && it.confirmationCode.isNullOrBlank()
+                } == true, blur = true) {
+                    PageErrorText(stringResource(R.string.failure_confirmation_code_required))
+                }
+                PreferenceValueExpansion(imageScanError) { PageErrorText(it) }
+                PreferenceExpansion(visible = startRejected && !busy, blur = true) { PageErrorText(downloadNotStarted) }
+            }
         }
     }
     val parsed = parsedRequest.getOrNull()
@@ -1383,16 +1382,14 @@ fun ProfileDownloadConfirmationScreen(
         title = "",
         onBack = handleBack,
         showBackButton = !progressVisible,
+        workflowAction = if (progressVisible) null else WorkflowAction(
+            text = stringResource(R.string.common_download),
+            onClick = onDownload,
+        ),
         collapsedTitle = displayName,
         collapsedBarRevealStart = 132.dp,
         fadeArtworkOnCollapse = true,
-        background = {
-            if (artworkBitmap != null) {
-                ProfileGradientBackdrop(bitmap = artworkBitmap)
-            } else {
-                AccentGradientBackdrop()
-            }
-        },
+        background = { ProfileGradientBackdrop(bitmap = artworkBitmap, accentFallback = true) },
     ) { _ ->
         item {
             Column(
@@ -1481,14 +1478,6 @@ fun ProfileDownloadConfirmationScreen(
                 }
             }
         }
-        if (progressOperation == null) {
-            mutationItem("download-action") {
-                PrimaryPageButton(
-                    text = stringResource(R.string.common_download),
-                    onClick = onDownload,
-                )
-            }
-        }
     }
 
     ProfileDownloadProgressBar(progressOperation)
@@ -1526,7 +1515,8 @@ internal fun ProfileDownloadProgressBar(
     }
     val progress by animateFloatAsState(
         targetValue = targetProgress ?: 0f,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.0005f),
+        label = "Downloaded fraction",
     )
     val stageText = when (displayed?.stage) {
         null -> ""
@@ -1559,7 +1549,7 @@ internal fun ProfileDownloadProgressBar(
                 CompositionLocalProvider(LocalPlainTextMotion provides null) {
                     Text(stageText, style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
                     Text(stringResource(R.string.download_progress_detail,
-                        (progress * 100).roundToInt(), formatBytes(sentBytes ?: 0L), formatBytes(totalBytes ?: 0L)),
+                        ((targetProgress ?: progress) * 100).roundToInt(), formatBytes(sentBytes ?: 0L), formatBytes(totalBytes ?: 0L)),
                         style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
@@ -1592,15 +1582,14 @@ fun ProfileDownloadResultScreen(
         onBack = onBack,
         showBackButton = false,
         collapsedTitle = displayName,
+        workflowAction = WorkflowAction(
+            text = stringResource(R.string.common_done),
+            onClick = onDone,
+            enabled = !busy,
+        ),
         collapsedBarRevealStart = 132.dp,
         fadeArtworkOnCollapse = true,
-        background = {
-            if (artworkBitmap != null) {
-                ProfileGradientBackdrop(bitmap = artworkBitmap)
-            } else {
-                AccentGradientBackdrop()
-            }
-        },
+        background = { ProfileGradientBackdrop(bitmap = artworkBitmap, accentFallback = true) },
     ) { _ ->
         item {
             Column(
@@ -1663,13 +1652,6 @@ fun ProfileDownloadResultScreen(
                     }
                 }
             }
-        }
-        item {
-            PrimaryPageButton(
-                text = stringResource(R.string.common_done),
-                onClick = onDone,
-                enabled = !busy,
-            )
         }
     }
 
@@ -1757,6 +1739,21 @@ fun BatchDownloadScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.batch_download_title),
         onBack = onBack,
+        workflowAction = WorkflowAction(
+            text = if (state.running) {
+                stringResource(R.string.batch_download_in_progress)
+            } else {
+                pluralStringResource(R.plurals.batch_download_profiles, validCount, validCount)
+            },
+            onClick = { onDownload(parsedRequests) },
+            enabled = !state.loading &&
+                !state.requiresClearBeforeNewBatch &&
+                lines.isNotEmpty() &&
+                withinQueueLimit &&
+                validCount == lines.size &&
+                duplicateCount == 0,
+            busy = state.running,
+        ),
         packStaticContent = false,
     ) { _ ->
         item {
@@ -1802,29 +1799,10 @@ fun BatchDownloadScreen(
                 }
             }
         }
-        lineError?.let { message ->
-            item { PageErrorText(message) }
-        }
-        state.notice?.let { notice ->
-            item { PageErrorText(notice) }
-        }
-        item {
-            WithoutTextMotion {
-                PrimaryPageButton(
-                    text = if (state.running) {
-                        stringResource(R.string.batch_download_in_progress)
-                    } else {
-                        pluralStringResource(R.plurals.batch_download_profiles, validCount, validCount)
-                    },
-                    onClick = { onDownload(parsedRequests) },
-                    enabled = !state.loading &&
-                        !state.requiresClearBeforeNewBatch &&
-                        lines.isNotEmpty() &&
-                        withinQueueLimit &&
-                        validCount == lines.size &&
-                        duplicateCount == 0,
-                    busy = state.running,
-                )
+        item("batch-feedback") {
+            Column {
+                PreferenceValueExpansion(lineError) { PageErrorText(it) }
+                PreferenceValueExpansion(state.notice) { PageErrorText(it) }
             }
         }
         if (state.items.isNotEmpty()) {
@@ -2004,10 +1982,10 @@ fun EuiccDetailsScreen(
                         summary = cardName ?: stringResource(R.string.euicc_card_name_not_set),
                         onClick = { showCardNameEditor = true },
                     )
-                    if (info.productName.isNotBlank()) {
+                    PreferenceValueExpansion(info.productName.takeIf(String::isNotBlank)) { product ->
                         ValuePreference(
                             title = stringResource(R.string.euicc_product),
-                            value = info.productName,
+                            value = product,
                         )
                     }
                     ValuePreference(
@@ -2044,7 +2022,7 @@ fun EuiccDetailsScreen(
                         value = reader?.kind?.let { stringResource(it.labelResource()) }
                             ?: stringResource(R.string.common_unavailable),
                     )
-                    reader?.detail?.takeIf(String::isNotBlank)?.let { detail ->
+                    PreferenceValueExpansion(reader?.detail?.takeIf(String::isNotBlank)) { detail ->
                         ValuePreference(title = stringResource(R.string.euicc_reader_details), value = detail)
                     }
                     ValuePreference(
@@ -2144,7 +2122,7 @@ fun EuiccDetailsScreen(
                     discovered.Group { SectionHeading(stringResource(R.string.euicc_discovered_profiles)) }
                 }
                 item("discovered-profiles") {
-                    GroupedCard {
+                    GroupedCard(bottomSpacing = 0.dp) {
                         discovered.entries.forEach { address ->
                             androidx.compose.runtime.key(address) {
                                 discovered.Row(address) {
@@ -2159,6 +2137,7 @@ fun EuiccDetailsScreen(
                         }
                     }
                 }
+                item("discovered-profiles-gap") { discovered.Group { Spacer(Modifier.height(6.dp)) } }
             }
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.profile_advanced_section)) }
             item {
@@ -2198,12 +2177,13 @@ fun EuiccDetailsScreen(
                     }
                 }
             }
-            if (!settings.hideEuiccMemoryReset) {
-                mutationItem("euicc-maintenance", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.euicc_maintenance)) }
-                mutationItem("euicc-reset") {
+            item("euicc-maintenance", contentType = PageStart.Heading) {
+                PreferenceExpansion(visible = !settings.hideEuiccMemoryReset, blur = true) {
+                    SectionHeading(stringResource(R.string.euicc_maintenance))
                     GroupedCard {
                         ArrowPreference(
                             title = stringResource(R.string.euicc_reset_memory),
+                            enabled = !settings.hideEuiccMemoryReset,
                             summary = stringResource(R.string.euicc_reset_memory_summary),
                             titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                             onClick = { resetStep = ResetEuiccStep.Warning },
@@ -2452,14 +2432,20 @@ fun TagManagerScreen(
 ) {
     var selected by remember { mutableStateOf<ProfileInfo?>(null) }
     var showTagEditor by remember { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    // Typing starts a settled result set. Tapping a tag or clearing that selection
-    // retargets the existing rows so the heading follows their changing height.
-    var typedQuery by remember { mutableStateOf(searchQuery) }
-    fun editSearch(value: String) {
-        val query = value.take(MaxSearchQueryCharacters)
-        if (query.isNotEmpty() || searchQuery == typedQuery) typedQuery = query
-        searchQuery = query
+    var searching by remember { mutableStateOf(false) }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var tagSelectionRevision by remember { mutableIntStateOf(0) }
+    fun selectTag(tag: String) {
+        if (selectedTag != tag) {
+            tagSelectionRevision++
+            selectedTag = tag
+        }
+        searching = false
+    }
+    fun editProfile(profile: ProfileInfo) {
+        selected = profile
+        showTagEditor = true
+        searching = false
     }
     val allTags = remember(profiles) {
         profiles
@@ -2468,36 +2454,20 @@ fun TagManagerScreen(
             .map { (_, tags) -> tags.first() to tags.size }
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
     }
-    val visibleTags = remember(allTags, searchQuery) {
-        if (searchQuery.isBlank()) {
-            allTags
-        } else {
-            allTags.filter { (tag, _) -> tag.contains(searchQuery, ignoreCase = true) }
-        }
-    }
-    val visibleTagNames = remember(visibleTags) { visibleTags.mapTo(hashSetOf()) { it.first } }
     val suggestedTags = remember(allTags) { allTags.mapTo(linkedSetOf()) { it.first } }
-    val activeTags = androidx.compose.runtime.key(typedQuery, profiles.isEmpty()) {
+    val filter = selectedTag?.takeIf { it in suggestedTags }
+    LaunchedEffect(filter) { if (filter == null) selectedTag = null }
+    val visibleTags = remember(allTags, filter) { allTags.filter { filter == null || it.first == filter } }
+    val activeTags = androidx.compose.runtime.key(profiles.isEmpty()) {
         rememberRevealList(visibleTags) { it.first.lowercase() }
     }
-    val filteredProfiles = remember(profiles, searchQuery) {
-        if (searchQuery.isBlank()) {
-            profiles
-        } else {
-            profiles.filter { profile ->
-                profile.nickname.contains(searchQuery, ignoreCase = true) ||
-                    profile.name.contains(searchQuery, ignoreCase = true) ||
-                    profile.providerName.contains(searchQuery, ignoreCase = true) ||
-                    profile.tags.any { tag -> tag.contains(searchQuery, ignoreCase = true) }
-            }
-        }
+    val reorderTags = rememberRowReorder(visibleTags.map { it.first.lowercase() })
+    val filteredProfiles = remember(profiles, filter) {
+        if (filter == null) profiles else profiles.filter { profile -> profile.tags.any { it.equals(filter, ignoreCase = true) } }
     }
     val filteredProfileIccids = remember(filteredProfiles) { filteredProfiles.mapTo(hashSetOf(), ProfileInfo::iccid) }
-
-    // Start with the matching rows already in place on each tag selection. Clearing
-    // the search keeps this group mounted and expands the returning rows.
-    var tagSelectionRevision by remember { mutableIntStateOf(0) }
-    val results = androidx.compose.runtime.key(typedQuery, tagSelectionRevision, profiles.isEmpty()) {
+    // Settle immediately on tag selection, then animate returning rows when the filter clears.
+    val results = androidx.compose.runtime.key(tagSelectionRevision, profiles.isEmpty()) {
         rememberRevealList(filteredProfiles, ProfileInfo::iccid)
     }
     val listState = rememberLazyListState()
@@ -2505,6 +2475,20 @@ fun TagManagerScreen(
     DetailLazyScaffold(
         title = stringResource(R.string.profile_tags_title),
         onBack = onBack,
+        modifier = Modifier.behindSearch(searching),
+        actions = {
+            if (profiles.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MutationVisibility(filter != null, resize = false) {
+                        IconButton(onClick = { selectedTag = null }) {
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1, defaultSize = 28.dp),
+                                contentDescription = stringResource(R.string.common_clear))
+                        }
+                    }
+                    Os4SearchButton(stringResource(R.string.tags_search)) { searching = true }
+                }
+            }
+        },
         listState = listState,
         pageState = when {
             initializing && profiles.isEmpty() -> PageStateKind.LOADING
@@ -2521,64 +2505,50 @@ fun TagManagerScreen(
         },
     ) { _ ->
         if (profiles.isNotEmpty()) {
-            item {
-                Os4SearchField(
-                    value = searchQuery,
-                    onValueChange = ::editSearch,
-                    label = stringResource(R.string.tags_search),
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-                )
-            }
             item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_active)) }
             item("active-tags-empty") {
-                androidx.compose.runtime.key(searchQuery) {
-                    PreferenceValueExpansion(allTags.isEmpty().takeIf { visibleTags.isEmpty() }) { noTags ->
-                        GroupedCard {
-                            ValuePreference(
-                                title = stringResource(if (noTags) R.string.tags_none_yet else R.string.tags_no_matching),
-                                value = stringResource(if (noTags) R.string.tags_none_yet_summary else R.string.tags_no_matching_summary),
-                            )
-                        }
+                PreferenceValueExpansion(Unit.takeIf { allTags.isEmpty() }) {
+                    GroupedCard {
+                        ValuePreference(stringResource(R.string.tags_none_yet), stringResource(R.string.tags_none_yet_summary))
                     }
                 }
             }
-            revealingPreferenceGroup(activeTags, listState, "tag", key = { it.first.lowercase() }) { (tag, count) ->
-                ArrowPreference(
-                    title = tag,
-                    summary = pluralStringResource(R.plurals.tags_profile_count, count, count),
-                    enabled = tag in visibleTagNames,
-                    onClick = {
-                        if (searchQuery != tag) {
-                            tagSelectionRevision++
-                            searchQuery = tag
-                        }
-                    },
-                )
+            revealingPreferenceGroup(activeTags, listState, "tag", key = { it.first.lowercase() }, reorder = reorderTags) { (tag, count) ->
+                TagCountRow(tag, count, enabled = filter == null || tag == filter, onSelect = ::selectTag)
             }
-
             item("tag-results-heading", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tags_profiles_section)) }
-            if (filteredProfiles.isEmpty()) {
-                inlinePageStateItem(key = "tags-none-found", listState = listState) { stateModifier ->
-                    EmptyState(
-                        title = stringResource(R.string.tags_none_found),
-                        icon = MiuixIcons.Symbol.Search,
-                        actionText = stringResource(R.string.common_clear),
-                        onAction = { editSearch("") },
-                        modifier = stateModifier,
-                    )
-                }
-            }
             revealingPreferenceGroup(results, listState, "tag-profile", key = ProfileInfo::iccid) { profile ->
-                ArrowPreference(
-                    title = profile.nickname.ifBlank { profile.name.ifBlank { stringResource(R.string.profile_default_name) } },
-                    summary = profile.tags.takeIf { it.isNotEmpty() }?.joinToString()
-                        ?: stringResource(R.string.profile_no_tags),
-                    enabled = profile.iccid in filteredProfileIccids,
-                    onClick = {
-                        selected = profile
-                        showTagEditor = true
-                    },
-                )
+                TagProfileRow(profile, enabled = profile.iccid in filteredProfileIccids, onEdit = ::editProfile)
+            }
+        }
+    }
+    Os4ListSearch(
+        expanded = searching,
+        label = stringResource(R.string.tags_search),
+        onDismiss = { searching = false },
+    ) { query ->
+        val tags = allTags.filter { it.first.contains(query, ignoreCase = true) }
+        val matches = profiles.filter { profile ->
+            profile.nickname.contains(query, ignoreCase = true) ||
+                profile.name.contains(query, ignoreCase = true) ||
+                profile.providerName.contains(query, ignoreCase = true) ||
+                profile.tags.any { it.contains(query, ignoreCase = true) }
+        }
+        if (tags.isNotEmpty()) {
+            item { SectionHeading(stringResource(R.string.tags_active)) }
+            lazyGroup(tags, key = { it.first }, contentType = "search-tag") { (tag, count) ->
+                TagCountRow(tag, count, onSelect = ::selectTag)
+            }
+        }
+        if (matches.isNotEmpty()) {
+            item { SectionHeading(stringResource(R.string.tags_profiles_section)) }
+            lazyGroup(matches, key = ProfileInfo::iccid, contentType = "search-profile") { profile ->
+                TagProfileRow(profile, onEdit = ::editProfile)
+            }
+        } else if (tags.isEmpty()) {
+            item {
+                EmptyState(stringResource(R.string.tags_none_found), icon = MiuixIcons.Symbol.Search,
+                    modifier = Modifier.fillParentMaxSize())
             }
         }
     }
@@ -2594,6 +2564,26 @@ fun TagManagerScreen(
             selected?.let { onSetTags(it.iccid, tags) }
             showTagEditor = false
         },
+    )
+}
+
+@Composable
+private fun TagCountRow(tag: String, count: Int, enabled: Boolean = true, onSelect: (String) -> Unit) {
+    ArrowPreference(
+        title = tag,
+        summary = pluralStringResource(R.plurals.tags_profile_count, count, count),
+        enabled = enabled,
+        onClick = { onSelect(tag) },
+    )
+}
+
+@Composable
+private fun TagProfileRow(profile: ProfileInfo, enabled: Boolean = true, onEdit: (ProfileInfo) -> Unit) {
+    ArrowPreference(
+        title = profile.nickname.ifBlank { profile.name.ifBlank { stringResource(R.string.profile_default_name) } },
+        summary = profile.tags.takeIf { it.isNotEmpty() }?.joinToString() ?: stringResource(R.string.profile_no_tags),
+        enabled = enabled,
+        onClick = { onEdit(profile) },
     )
 }
 
@@ -2629,14 +2619,14 @@ fun ScheduledRemindersScreen(
         if (scheduled.isNotEmpty()) {
             if (upcoming.isNotEmpty()) {
                 if (pastDue.isNotEmpty()) mutationItem("reminders-upcoming", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_upcoming)) }
-                lazyGroup(upcoming, key = { it.iccid }, contentType = "upcoming-reminder") { profile ->
+                lazyGroup(upcoming, key = { it.iccid }, contentType = "scheduled-reminder") { profile ->
                             ReminderManagerPreference(profile, onOpen)
 
                 }
             }
             if (pastDue.isNotEmpty()) {
                 if (upcoming.isNotEmpty()) mutationItem("reminders-overdue", contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.reminders_past_due)) }
-                lazyGroup(pastDue, key = { it.iccid }, contentType = "overdue-reminder") { profile ->
+                lazyGroup(pastDue, key = { it.iccid }, contentType = "scheduled-reminder") { profile ->
                             ReminderManagerPreference(profile, onOpen)
 
                 }
@@ -2739,16 +2729,10 @@ fun LogsScreen(
             )
         }
     }
-    val levels = remember { listOf<LogLevel?>(null) + LogLevel.entries }
-    var selectedLevel by remember { mutableIntStateOf(0) }
-    val visibleLogs = remember(logs, selectedLevel) {
-        val filterLevel = levels[selectedLevel]
-        if (filterLevel == null) {
-            logs.asReversed()
-        } else {
-            logs.asReversed().filter { entry -> entry.level == filterLevel }
-        }
-    }
+    var issuesOnly by rememberSaveable { mutableStateOf(false) }
+    val newest = remember(logs) { logs.asReversed() }
+    val issues = remember(newest) { newest.filter { it.level == LogLevel.WARNING || it.level == LogLevel.ERROR } }
+    val visibleLogs = if (issuesOnly) issues else newest
     val listState = rememberLazyListState()
     DetailLazyScaffold(
         title = stringResource(R.string.logs_title),
@@ -2768,20 +2752,13 @@ fun LogsScreen(
         },
     ) { _ ->
 
-        item {
-            WithoutTextMotion {
+        if (issues.isNotEmpty() || issuesOnly) {
+            mutationItem("issues") {
                 GroupedCard {
-                    OverlayDropdownPreference(
-                        items = listOf(stringResource(R.string.logs_all_levels)) +
-                            LogLevel.entries.map { stringResource(it.labelResource()) },
-                        selectedIndex = selectedLevel,
-                        title = stringResource(R.string.logs_level),
-                        summary = pluralStringResource(
-                            R.plurals.logs_visible_entries,
-                            visibleLogs.size,
-                            visibleLogs.size,
-                        ),
-                        onSelectedIndexChange = { selectedLevel = it },
+                    SwitchPreference(
+                        title = stringResource(R.string.logs_issues_only),
+                        checked = issuesOnly,
+                        onCheckedChange = { issuesOnly = it },
                     )
                 }
             }
@@ -2791,8 +2768,8 @@ fun LogsScreen(
                 EmptyState(
                     title = stringResource(R.string.logs_empty),
                     icon = MiuixIcons.Symbol.Log1,
-                    actionText = stringResource(R.string.common_clear).takeIf { selectedLevel != 0 },
-                    onAction = { selectedLevel = 0 },
+                    actionText = stringResource(R.string.common_clear).takeIf { issuesOnly },
+                    onAction = { issuesOnly = false },
                     modifier = stateModifier,
                 )
             }
@@ -2879,7 +2856,7 @@ private fun ProfileHero(
         )
         Spacer(Modifier.height(16.dp))
         androidx.compose.runtime.key(settings.profileNameRedaction) {
-        MutationContent(displayName, contentKey = { it.hasPhoneNumber }) { shownName ->
+        MutationContent(displayName, contentKey = { it.hasPhoneNumber to it.nameText.isNotEmpty() }) { shownName ->
         if (shownName.hasPhoneNumber) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (shownName.nameText.isNotEmpty()) {
@@ -2941,63 +2918,70 @@ private fun ProfileHero(
 }
 
 @Composable
-private fun ProfileHeroMetadataRow(
+internal fun ProfileHeroMetadataRow(
     tags: List<String>,
     reminderText: String?,
     onOpenTags: () -> Unit,
     onOpenReminder: () -> Unit,
 ) {
-    val visibleTagCount = if (reminderText != null) 1 else 2
-
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(top = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InlineMetadata(tags.takeIf { it.isNotEmpty() }) { displayed ->
-            ProfileHeroMetadataAction(
-                onClickLabel = stringResource(R.string.profile_tags),
-                enabled = tags.isNotEmpty(),
-                onClick = onOpenTags,
-            ) {
-                ProfileTagChips(displayed, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) {
-                    ProfileHeroTagChip(text = it)
+    // Animate the whole 24 dp resting slot to the measured touch targets once.
+    // Between populated states keep the same row so unchanged chips stay mounted.
+    MutationContent(tags to reminderText, contentKey = { (labels, date) -> labels.isEmpty() && date == null }) { (labels, date) ->
+        if (labels.isEmpty() && date == null) {
+            Spacer(Modifier.fillMaxWidth().height(24.dp))
+            return@MutationContent
+        }
+        val visibleTagCount = if (date != null) 1 else 2
+        val gap by animateDpAsState(if (labels.isNotEmpty() && date != null) 2.dp else 0.dp, label = "Reminder gap")
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InlineMetadata(labels.takeIf { it.isNotEmpty() }) { displayed ->
+                ProfileHeroMetadataAction(
+                    onClickLabel = stringResource(R.string.profile_tags),
+                    enabled = tags.isNotEmpty(),
+                    onClick = onOpenTags,
+                ) {
+                    ProfileTagChips(displayed, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) {
+                        ProfileHeroTagChip(text = it)
+                    }
                 }
             }
-        }
-        if (tags.isNotEmpty() && reminderText != null) {
-            Spacer(Modifier.width(2.dp))
-        }
-        InlineMetadata(reminderText) { dateText ->
-            ProfileHeroMetadataAction(
-                onClickLabel = stringResource(R.string.profile_reminder),
-                enabled = reminderText != null,
-                onClick = onOpenReminder,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .background(
-                            color = MiuixTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(percent = 50),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Spacer(Modifier.width(gap))
+            InlineMetadata(date) { dateText ->
+                ProfileHeroMetadataAction(
+                    onClickLabel = stringResource(R.string.profile_reminder),
+                    enabled = reminderText != null,
+                    onClick = onOpenReminder,
                 ) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Alarm),
-                    )
-                    Text(
-                        text = dateText,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 128.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .animateContentSize(ExpansionHeightSpring)
+                            .background(
+                                color = MiuixTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(percent = 50),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Alarm),
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(12.dp).matchLegacyExtendedIconSize(MiuixIcons.Symbol.Alarm),
+                        )
+                        Text(
+                            text = dateText,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                        )
+                    }
                 }
             }
         }
@@ -3041,6 +3025,7 @@ private fun ProfileHeroTagChip(text: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = 104.dp)
+            .animateContentSize(ExpansionHeightSpring)
             .background(
                 color = MiuixTheme.colorScheme.secondaryContainerVariant,
                 shape = RoundedCornerShape(percent = 50),
@@ -3114,17 +3099,22 @@ internal fun ProfileTagsSheet(
     ) { padding ->
         Column(Modifier.verticalScroll(scroll).padding(padding)) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                options.forEach { tag ->
-                    val checked = tags.any { it.equals(tag, ignoreCase = true) }
-                    CheckboxPreference(
-                        title = tag,
-                        checked = checked,
-                        checkboxLocation = CheckboxLocation.End,
-                        enabled = checked || tags.size < MaxProfileTags,
-                        onCheckedChange = { add ->
-                            tags = if (add) tags + tag else tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
-                        },
-                    )
+                val rows = rememberRevealList(options) { it }
+                rows.entries.forEach { tag ->
+                    key(tag) {
+                        rows.Row(tag) {
+                            val checked = tags.any { it.equals(tag, ignoreCase = true) }
+                            CheckboxPreference(
+                                title = tag,
+                                checked = checked,
+                                checkboxLocation = CheckboxLocation.End,
+                                enabled = checked || tags.size < MaxProfileTags,
+                                onCheckedChange = { add ->
+                                    tags = if (add) tags + tag else tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
+                                },
+                            )
+                        }
+                    }
                 }
                 ArrowPreference(
                     title = stringResource(R.string.tags_add),
@@ -3179,14 +3169,22 @@ private fun StatRow(label: String, value: String) {
 @Composable
 private fun LogCard(entry: ActivityLogEntry) {
     GroupedCard {
-        BasicComponent(
-            title = entry.tag.ifBlank { stringResource(R.string.app_name) },
-            summary = "${entry.message}\n${stringResource(entry.level.labelResource())}, ${entry.timestamp.formatDateTime()}",
-            startAction = { app.hyperlpa.ui.components.AppIcon(
-                packageName = app.hyperlpa.BuildConfig.APPLICATION_ID, label = stringResource(R.string.app_name),
-                modifier = Modifier.padding(end = 12.dp),
-            ) },
-        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val time = entry.timestamp.formatDateTime()
+            val status = when (entry.level) {
+                LogLevel.ERROR -> stringResource(R.string.log_level_error)
+                LogLevel.WARNING -> stringResource(R.string.log_level_warning)
+                else -> null
+            }
+            Text(if (status != null) "$status, $time" else time, style = MiuixTheme.textStyles.footnote1,
+                color = if (status != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            if (entry.tag.isNotBlank() && entry.tag != "LPA") {
+                Text(entry.tag, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
+            }
+            Text(entry.message, style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
     }
 }
 
@@ -3221,13 +3219,6 @@ private fun ProfileClass.labelResource(): Int = when (this) {
     ProfileClass.TESTING -> R.string.profile_class_testing
     ProfileClass.PROVISIONING -> R.string.profile_class_provisioning
     ProfileClass.UNKNOWN -> R.string.profile_class_unknown
-}
-
-private fun LogLevel.labelResource(): Int = when (this) {
-    LogLevel.DEBUG -> R.string.log_level_debug
-    LogLevel.INFO -> R.string.log_level_info
-    LogLevel.WARNING -> R.string.log_level_warning
-    LogLevel.ERROR -> R.string.log_level_error
 }
 
 @Composable
@@ -3317,7 +3308,6 @@ private const val MaxActivationInputCharacters = 4_096
 private const val MaxProvisioningAddressCharacters = 253
 private const val MaxEuiccNameCharacters = 64
 private const val MaxProfileTags = 16
-private const val MaxSearchQueryCharacters = 256
 private const val MaxQrEncodedImageBytes = 16 * 1024 * 1024
 private const val MaxQrDecodedEdge = 2_048
 private const val MaxQrSourceDimension = 100_000

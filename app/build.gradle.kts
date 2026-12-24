@@ -295,6 +295,7 @@ dependencies {
     implementation(libs.hiddenapibypass)
     constraints { implementation(libs.androidx.appcompat) }
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.zxing.core)
     implementation(libs.libphonenumber)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

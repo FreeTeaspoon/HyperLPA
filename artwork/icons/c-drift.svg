@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Drift</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#00b9ff"/>
+      <stop offset="0.5000" stop-color="#007bfc"/>
+      <stop offset="1.0000" stop-color="#0041db"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".88"/>
+      <stop offset="0.6667" stop-color="#f4faff" stop-opacity=".47"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".92"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".22" cy=".12" r=".46">
+      <stop offset="0.0000" stop-color="#2fe4ff" stop-opacity=".55"/>
+      <stop offset="1.0000" stop-color="#2fe4ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".85" cy=".78" r=".49">
+      <stop offset="0.0000" stop-color="#1158f4" stop-opacity=".65"/>
+      <stop offset="1.0000" stop-color="#1158f4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ice" x1=".2" y1="0" x2=".55" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#f1f6fc"/>
+      <stop offset="0.6667" stop-color="#e3f1ff"/>
+      <stop offset="1.0000" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="side" x1=".12" y1=".1" x2=".88" y2="1">
+      <stop offset="0.0000" stop-color="#cbd7e7"/>
+      <stop offset="0.3333" stop-color="#fbfafa"/>
+      <stop offset="0.6667" stop-color="#9db7fa"/>
+      <stop offset="1.0000" stop-color="#d5e8ff"/>
+    </linearGradient>
+    <linearGradient id="ghost" x1=".05" y1=".74" x2=".95" y2=".29">
+      <stop offset="0.0000" stop-color="#42eaff" stop-opacity=".07"/>
+      <stop offset="0.5000" stop-color="#50fdff" stop-opacity=".51"/>
+      <stop offset="1.0000" stop-color="#57e4ff" stop-opacity=".13"/>
+    </linearGradient>
+    <radialGradient id="dot" cx=".37" cy=".27" r=".83">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#ffffff"/>
+      <stop offset="0.6667" stop-color="#dbebff"/>
+      <stop offset="1.0000" stop-color="#b4d8ff"/>
+    </radialGradient>
+    <path id="trail" d="M-32 57Q-30 42 -15 42H-9Q3 42 3 54V69Q3 79 13 79H29Q36 79 36 72V54Q36 42 49 42H62Q75 42 75 31Q75 24 87 24H135"/>
+    <path id="echo" d="M23 34H59Q67 34 70 42L78 63Q83 77 69 77H40Q30 77 26 68L15 44Q11 34 23 34Z"/>
+    <path id="sim" d="M39 21H55C55 34 64 43 76 43H77L82 54Q88 69 73 69H43Q32 69 28 59L20 40Q19 37 21 35L33 23Q35 21 39 21Z"/>
+    <clipPath id="clip-sim"><use xlink:href="#sim"/></clipPath>
+    <path id="status" d="M63 28C61 22 64 18 70 18C76 18 82 22 84 28C86 34 83 38 77 38C71 38 65 34 63 28Z"/>
+    <clipPath id="clip-status"><use xlink:href="#status"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <g transform="translate(-1 1.5) rotate(-11 50 50)">
+        <use xlink:href="#trail" fill="none" stroke="url(#ghost)" stroke-width="3.6" opacity=".42"/>
+        <use xlink:href="#echo" fill="none" stroke="url(#ghost)" stroke-width="4.1"/>
+        <use xlink:href="#sim" fill="#0039a0" y="5.5" opacity=".49" filter="url(#soft)"/>
+        <use xlink:href="#sim" fill="#0039a0" y="1.98" opacity=".49" filter="url(#close)"/>
+        <use xlink:href="#sim" fill="url(#side)" x="-1.25" y="1.45" stroke="url(#side)" stroke-width="1"/>
+        <use xlink:href="#sim" fill="url(#ice)"/>
+        <g clip-path="url(#clip-sim)">
+          <use xlink:href="#sim" fill="none" stroke="#a1bcde" stroke-width="1.672" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#sim" fill="none" stroke="#ffffff" stroke-width="1.14" y=".75" opacity=".89" filter="url(#close)"/>
+          <use xlink:href="#sim" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#sim" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+        <g transform="matrix(1 0 .4 1 -23 0)">
+          <path d="M40 58V55M47 58V51M54 58V47" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.8" transform="translate(0 .6)"/>
+          <path d="M40 58V55M47 58V51M54 58V47" fill="none" stroke="#057aff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>
+        </g>
+        <use xlink:href="#status" fill="#036fe9" filter="url(#soft)" y="1.2"/>
+        <use xlink:href="#status" fill="url(#dot)"/>
+        <g clip-path="url(#clip-status)">
+          <use xlink:href="#status" fill="none" stroke="#99c8f1" stroke-width="2.244" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#status" fill="none" stroke="#ffffff" stroke-width="1.53" y=".75" opacity=".93" filter="url(#close)"/>
+          <use xlink:href="#status" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#status" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

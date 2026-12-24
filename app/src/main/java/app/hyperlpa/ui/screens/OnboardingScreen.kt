@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.SystemClock
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,7 +38,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -106,14 +104,17 @@ import app.hyperlpa.ui.OnboardingPreference
 import app.hyperlpa.ui.OnboardingReader
 import app.hyperlpa.ui.adaptive.horizontalCutoutPadding
 import app.hyperlpa.ui.adaptive.rememberIsWideWindow
+import app.hyperlpa.ui.components.FloatingActionCapsule
 import app.hyperlpa.ui.components.GroupedCard
+import app.hyperlpa.ui.components.NexioButtonMaterials
 import app.hyperlpa.ui.components.Os4DropdownPreference as OverlayDropdownPreference
 import app.hyperlpa.ui.components.PagePullToRefresh
 import app.hyperlpa.ui.components.PreferenceExpansion
 import app.hyperlpa.ui.components.PreferenceValueExpansion
 import app.hyperlpa.ui.components.ProfileArtworkState
 import app.hyperlpa.ui.components.animation.rememberSystemAnimationsEnabled
-import app.hyperlpa.ui.components.pageStateTransition
+import app.hyperlpa.ui.components.MutationContent
+import app.hyperlpa.ui.components.InlineMetadata
 import app.hyperlpa.ui.onboardingConnectedReader
 import app.hyperlpa.ui.theme.LocalBlurEnabled
 import app.hyperlpa.ui.theme.LocalDarkTheme
@@ -121,14 +122,7 @@ import app.hyperlpa.ui.theme.LocalMotionBlurEnabled
 import com.haooz.chedule.ui.activities.oobe.HyperOSGlowBackdrop
 import com.haooz.chedule.ui.activities.oobe.LanguageTitleText
 import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.nexioui.material.NexioMaterial
-import com.haooz.nexioui.material.NexioMaterialLevel
 import com.haooz.nexioui.pressfeedback.SinkFeedback
-import com.haooz.nexioui.theme.LocalNexioColorScheme
-import com.haooz.nexioui.theme.LocalNexioDark
-import com.haooz.nexioui.theme.NexioDarkColorScheme
-import com.haooz.nexioui.theme.NexioLightColorScheme
-import com.haooz.softglass.SoftGlassTheme
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -216,7 +210,7 @@ fun OnboardingScreen(
     // Play the black-to-bright intro ripple only once per launch; returning via Back stays bright.
     var introPlayed by rememberSaveable { mutableStateOf(false) }
 
-    SetupMaterials(dark) {
+    NexioButtonMaterials() {
         NavDisplay(
             backStack = setupBackStack,
             onBack = {
@@ -489,14 +483,13 @@ private fun SetupShaderWarmup(
             modifier = Modifier.align(Alignment.TopStart),
             onClick = {},
         )
-        FloatingSetupButton(
+        FloatingActionCapsule(
             label = stringResource(R.string.common_continue),
             backdrop = warmupBackdrop,
             enabled = false,
             busy = false,
             finish = false,
             bottom = 0.dp,
-            testTag = null,
             modifier = Modifier.align(Alignment.BottomCenter),
             onClick = {},
         )
@@ -930,13 +923,14 @@ private fun SetupRouteContent(
         }
 
         // Bottom floating glass action button (NO opaque footer background underneath).
-        FloatingSetupButton(
+        FloatingActionCapsule(
             label = stringResource(primaryLabel),
             backdrop = if (readyOnly) readyGlowBackdrop else backdrop,
             enabled = interactive && !busy,
             busy = busy,
             finish = step == SetupStep.Ready,
             bottom = buttonBottom,
+            actionModifier = Modifier.testTag("onboarding-next"),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .horizontalCutoutPadding(),
@@ -993,22 +987,6 @@ private fun SubtleSkipAction(
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
     )
-}
-
-@Composable
-private fun SetupMaterials(dark: Boolean, content: @Composable () -> Unit) {
-    val blurEnabled = LocalBlurEnabled.current
-    val desiredLevel = if (blurEnabled) NexioMaterialLevel.Soft else NexioMaterialLevel.None
-    if (NexioMaterial.level != desiredLevel) {
-        NexioMaterial.level = desiredLevel
-    }
-    SoftGlassTheme(isDark = dark, hasWallpaper = false) {
-        CompositionLocalProvider(
-            LocalNexioDark provides dark,
-            LocalNexioColorScheme provides if (dark) NexioDarkColorScheme else NexioLightColorScheme,
-            content = content,
-        )
-    }
 }
 
 @Composable
@@ -1336,7 +1314,7 @@ private fun LanguageChoices(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(name, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                if (selected) {
+                InlineMetadata(Unit.takeIf { selected }) {
                     Icon(
                         painterResource(R.drawable.ic_onboarding_check),
                         contentDescription = null,
@@ -1369,7 +1347,7 @@ private fun ReaderChoices(
                 onClick = { onSelect(choice) },
             )
             PreferenceValueExpansion(rowResult) { shown ->
-                ReaderInlineStatus(shown)
+                MutationContent(shown, contentKey = { it.found }) { ReaderInlineStatus(it) }
             }
         }
     }
@@ -1494,6 +1472,12 @@ private fun ProfileChoices(
         OnboardingSwitch(state.settings.showProfileSearch, R.string.profile_display_search, OnboardingPreference.SEARCH, onPreferenceChange)
         OnboardingSwitch(state.settings.showReaderSelectorOnHome, R.string.profile_display_reader_selector, OnboardingPreference.READER_SELECTOR, onPreferenceChange)
         OnboardingSwitch(state.settings.showEidOnHome, R.string.euicc_eid, OnboardingPreference.EID, onPreferenceChange)
+        SwitchPreference(
+            checked = state.settings.showStorageBarOnHome,
+            enabled = state.settings.showEidOnHome,
+            title = stringResource(R.string.profile_display_storage_bar),
+            onCheckedChange = { onPreferenceChange(OnboardingPreference.STORAGE_BAR, it) },
+        )
     }
 }
 
@@ -1609,10 +1593,8 @@ private fun OnboardingProfilePreview(state: HyperLpaUiState, singleSample: Boole
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            AnimatedContent(
-                targetState = settings.profileLayout == ProfileLayout.WATERFALL && maxWidth >= 560.dp && samples.size > 1,
-                transitionSpec = { pageStateTransition() },
-                label = "onboarding-profile-layout",
+            MutationContent(
+                settings.profileLayout == ProfileLayout.WATERFALL && maxWidth >= 560.dp && samples.size > 1,
             ) { waterfall ->
                 if (waterfall) {
                     Row(Modifier.fillMaxWidth()) {

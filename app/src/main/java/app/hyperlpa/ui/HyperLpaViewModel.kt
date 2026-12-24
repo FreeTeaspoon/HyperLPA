@@ -1666,6 +1666,7 @@ class HyperLpaViewModel(
     fun setShowProfileSwitchOnHome(value: Boolean) = launch { settingsStore.setShowProfileSwitchOnHome(value) }
     fun setShowReaderSelectorOnHome(value: Boolean) = launch { settingsStore.setShowReaderSelectorOnHome(value) }
     fun setShowEidOnHome(value: Boolean) = launch { settingsStore.setShowEidOnHome(value) }
+    fun setShowStorageBarOnHome(value: Boolean) = launch { settingsStore.setShowStorageBarOnHome(value) }
 
     fun openAppearanceEditor(initialSheet: AppearanceEditorSheet? = null) {
         val current = _appearanceEditor.value
@@ -1828,6 +1829,7 @@ class HyperLpaViewModel(
             OnboardingPreference.SEARCH -> setShowProfileSearch(value)
             OnboardingPreference.READER_SELECTOR -> setShowReaderSelectorOnHome(value)
             OnboardingPreference.EID -> setShowEidOnHome(value)
+            OnboardingPreference.STORAGE_BAR -> setShowStorageBarOnHome(value)
         }
     }
 
@@ -2051,6 +2053,7 @@ private fun NavKey?.toPersistedRoute(): String? = when (val route = this as? App
     AppRoute.ReaderSettings -> "readers"
     AppRoute.RemoteReaders -> "remote-readers"
     AppRoute.RemoteDevices -> "remote-devices"
+    AppRoute.ScanPairingCode -> null
     AppRoute.PhoneNotificationSettings -> "phone-notification-settings"
     is AppRoute.PhoneNotificationHistory -> "phone-notifications:${route.deviceId}"
     AppRoute.NotificationSettings -> "notifications"

@@ -1,6 +1,6 @@
 # HyperLPA onboarding controls
 
-This directory contains the Android sources used by the onboarding controls. The versions match the dependencies declared in Nexio Schedule 2.0.3-1212. Keeping the sources here allows offline builds and makes the local clipping fix reviewable.
+This directory contains the Android sources used by onboarding and the floating workflow buttons. The versions match the dependencies declared in Nexio Schedule 2.0.3-1212. Keeping the sources here allows offline builds and makes the local clipping fix reviewable.
 
 | Upstream | Revision | Included sources | License |
 | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ This directory contains the Android sources used by the onboarding controls. The
 ## Local changes
 
 * The Android implementations are compiled directly, with Kotlin Multiplatform declaration markers removed. The theme keeps the composition locals and defaults used by the buttons. HyperLPA provides the light or dark color scheme.
-* TextButton applies the upstream drag transform to the completed capsule. Its translation and scale are bounded so it stays inside the footer. This keeps the glass sample, text, highlight and shadow together during a pull. Floating buttons sample the live full-screen LayerBackdrop directly with no opaque footer bar underneath. The label retains its color while navigation temporarily locks clicks. The action modifier exposes the clickable surface to accessibility and UI tests.
+* TextButton applies the upstream drag transform to the completed capsule. Its translation and scale are bounded so it stays inside the footer. This keeps the glass sample, text, highlight and shadow together during a pull. Onboarding samples its live full-screen LayerBackdrop. Workflow buttons reuse the Miuix page capture through WorkflowBackdrop. Both float above the content without a footer background. Disabled buttons suppress drag and press highlights. Workflow buttons reduce only the primary tint and shadow, preserving the full backdrop blur and opaque fallback so underlying text stays obscured. The label retains its color while navigation temporarily locks clicks. The action modifier exposes the clickable surface to accessibility and UI tests.
 * The Android blur helper uses the current Compose nativePaint extension. The live shader includes the capsule check from SoftGlassPanel.kt. LanguageTitleText uses the current theme and motion blur setting.
 * HyperOSGlowEngine uses Miuix's Android RuntimeShader wrapper, reuses its ShaderBrush and noise buffers, drives continuous frames with an Android Choreographer FrameCallback inside a DrawModifierNode, and accepts HyperLPA's generated wordmark and UDF textures.
 

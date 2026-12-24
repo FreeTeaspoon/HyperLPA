@@ -1,8 +1,10 @@
 package app.hyperlpa.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.hyperlpa.ui.components.rememberRowReorder
+import app.hyperlpa.ui.components.revealingPreferenceGroup
 import dev.hyperkit.ui.rememberHyperDialogFocusRequester
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.runtime.key
 import app.hyperlpa.ui.components.CheckIcon
 import app.hyperlpa.ui.components.preferenceExpansionLayer
 
@@ -82,6 +84,7 @@ import app.hyperlpa.data.settings.isValidRemoteReaderToken
 import app.hyperlpa.data.settings.normalizedInterfaceScale
 import app.hyperlpa.data.settings.validateIsdrAids
 import app.hyperlpa.data.settings.validateRemoteReaderSettings
+import app.hyperlpa.data.readerKindLabel
 import app.hyperlpa.domain.model.ReaderKind
 import app.hyperlpa.ui.HyperLpaUiState
 import app.hyperlpa.ui.HyperLpaViewModel
@@ -461,6 +464,13 @@ fun ProfileDisplaySettingsScreen(
                     title = "EID",
                     summary = stringResource(R.string.profile_display_eid_summary),
                 )
+                SwitchPreference(
+                    checked = settings.showStorageBarOnHome,
+                    enabled = settings.showEidOnHome,
+                    onCheckedChange = viewModel::setShowStorageBarOnHome,
+                    title = stringResource(R.string.profile_display_storage_bar),
+                    summary = stringResource(R.string.profile_display_storage_bar_summary),
+                )
             }
         }
     }
@@ -805,7 +815,11 @@ fun RemoteReadersScreen(
     }
     val visibility = updateTransition(settings.enableRemote, label = "Remote reader settings")
     val revealLayer = visibility.preferenceExpansionLayer(blur = true)
-    DetailLazyScaffold(title = stringResource(R.string.reader_remote_title), onBack = onBack) { _ ->
+    val listState = rememberLazyListState()
+    val urls = if (settings.enableRemote) settings.remoteReaderUrls else emptyList()
+    val endpoints = rememberRevealList(urls) { it }
+    val reorder = rememberRowReorder(urls)
+    DetailLazyScaffold(title = stringResource(R.string.reader_remote_title), onBack = onBack, listState = listState) { _ ->
         item(key = "remote-reader-options") {
             GroupedCard {
                 SwitchPreference(
@@ -828,29 +842,22 @@ fun RemoteReadersScreen(
                     )
                 }
             }
-            PreferenceValueExpansion(settings.remoteReaderUrls.takeIf { settings.enableRemote && it.isNotEmpty() }) { urls ->
-                val endpoints = rememberRevealList(urls) { it }
-                SectionHeading(stringResource(R.string.reader_remote_credentials))
-                GroupedCard {
-                    endpoints.entries.forEach { endpoint ->
-                        key(endpoint) {
-                            endpoints.Row(endpoint) {
-                                ArrowPreference(
-                                    title = endpoint.toUri().host ?: endpoint,
-                                    summary = stringResource(if (settings.remoteReaderTokens.containsKey(endpoint))
-                                        R.string.reader_remote_credential_stored else R.string.reader_remote_credential_none),
-                                    enabled = settings.enableRemote && endpoint in settings.remoteReaderUrls,
-                                    onClick = {
-                                        remoteTokenSaveFailed = false
-                                        remoteTokenEndpoint = endpoint
-                                        showRemoteToken = true
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        }
+        item("remote-reader-credentials") {
+            endpoints.Group { SectionHeading(stringResource(R.string.reader_remote_credentials)) }
+        }
+        revealingPreferenceGroup(endpoints, listState, "endpoint", key = { it }, reorder = reorder) { endpoint ->
+            ArrowPreference(
+                title = endpoint.toUri().host ?: endpoint,
+                summary = stringResource(if (settings.remoteReaderTokens.containsKey(endpoint))
+                    R.string.reader_remote_credential_stored else R.string.reader_remote_credential_none),
+                enabled = endpoint in urls,
+                onClick = {
+                    remoteTokenSaveFailed = false
+                    remoteTokenEndpoint = endpoint
+                    showRemoteToken = true
+                },
+            )
         }
     }
 
@@ -1591,11 +1598,11 @@ fun AidManagerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(top = 4.dp, bottom = if (validationMessage == null) 12.dp else 0.dp),
+                    .padding(top = 4.dp),
             )
         }
-        validationMessage?.let { message ->
-            mutationItem("aid-validation") { FieldError(message, Modifier.padding(horizontal = 28.dp)) }
+        item("aid-validation") {
+            PreferenceValueExpansion(validationMessage) { FieldError(it, Modifier.padding(horizontal = 28.dp)) }
         }
         item {
             PrimaryPageButton(
@@ -1605,7 +1612,7 @@ fun AidManagerScreen(
                     onBack()
                 },
                 enabled = validation.isSuccess && !inputTooLong,
-                modifier = Modifier.padding(top = if (validationMessage != null) 12.dp else 0.dp),
+                modifier = Modifier.padding(top = 12.dp),
             )
         }
     }
@@ -1639,7 +1646,7 @@ private fun TextEditorDialog(
                 minLines = 4, maxLines = 8,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
-            if (error != null) FieldError(error)
+            PreferenceValueExpansion(error) { FieldError(it) }
             Spacer(Modifier.height(12.dp))
             DialogActionRow(
                 onCancel = onDismiss,
@@ -1700,9 +1707,8 @@ internal fun ProfileSort.labelResource(): Int = when (this) {
 }
 
 internal fun PhoneFormatStrategy.labelResource(): Int = when (this) {
-    PhoneFormatStrategy.INTERNATIONAL_ONLY -> R.string.phone_format_e164_only
+    PhoneFormatStrategy.INTERNATIONAL_ONLY -> R.string.phone_format_international_only
     PhoneFormatStrategy.INTERNATIONAL_AND_MOBILE -> R.string.phone_format_international_mobile
-    PhoneFormatStrategy.INTERNATIONAL_AND_ALL -> R.string.phone_format_international_all
     PhoneFormatStrategy.OFF -> R.string.phone_format_off
 }
 
@@ -1718,11 +1724,4 @@ private fun RedactionMode.labelResource(): Int = when (this) {
     RedactionMode.FULL -> R.string.redaction_full
 }
 
-internal fun ReaderKind.labelResource(): Int = when (this) {
-    ReaderKind.NBRIDGE -> R.string.reader_kind_nbridge
-    ReaderKind.OMAPI -> R.string.reader_kind_omapi
-    ReaderKind.TELEPHONY -> R.string.reader_kind_telephony
-    ReaderKind.USB_CCID -> R.string.reader_kind_usb
-    ReaderKind.BLE -> R.string.reader_kind_bluetooth
-    ReaderKind.REMOTE -> R.string.reader_kind_remote
-}
+internal fun ReaderKind.labelResource(): Int = readerKindLabel()

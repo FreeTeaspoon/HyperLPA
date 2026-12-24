@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Beacon</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#faff35"/>
+      <stop offset="0.5000" stop-color="#eaff14"/>
+      <stop offset="1.0000" stop-color="#dcfe11"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".19" cy=".15" r=".46">
+      <stop offset="0.0000" stop-color="#ffff96" stop-opacity=".75"/>
+      <stop offset="1.0000" stop-color="#ffff96" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".8" cy=".93" r=".43">
+      <stop offset="0.0000" stop-color="#b7ef0a" stop-opacity=".72"/>
+      <stop offset="1.0000" stop-color="#b7ef0a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shell" x1=".2" y1="0" x2=".54" y2=".9">
+      <stop offset="0.0000" stop-color="#33323b"/>
+      <stop offset="0.3333" stop-color="#131315"/>
+      <stop offset="0.6667" stop-color="#030304"/>
+      <stop offset="1.0000" stop-color="#131316"/>
+    </linearGradient>
+    <linearGradient id="black" x1=".46" y1=".18" x2=".56" y2="1">
+      <stop offset="0.0000" stop-color="#010104"/>
+      <stop offset="0.5000" stop-color="#050507"/>
+      <stop offset="1.0000" stop-color="#39393b"/>
+    </linearGradient>
+    <linearGradient id="white" x1=".33" y1=".16" x2=".65" y2=".95">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#fffffc"/>
+      <stop offset="0.6667" stop-color="#f9faf5"/>
+      <stop offset="1.0000" stop-color="#ecf3bb"/>
+    </linearGradient>
+    <path id="ear" d="M30 75C11 53 -1 70 16 91L32 107L42 99Z"/>
+    <clipPath id="clip-ear"><use xlink:href="#ear"/></clipPath>
+    <path id="case" d="M28 51Q28 35 44 35H74Q78 35 81 38L102 59Q106 63 106 69V130H28Z"/>
+    <clipPath id="clip-case"><use xlink:href="#case"/></clipPath>
+    <path id="face" d="M34 61H96L100 65V135H34Z"/>
+    <path id="brow" d="M48 60V56M56 60V52M64 60V48"/>
+    <path id="smile" d="M56 77C57 84 66 84 68 77"/>
+    <circle id="eye" cx="47" cy="73" r="4.25"/>
+    <path id="waves" d="M16 45Q16 34 24 28M25 48Q25 40 31 36"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <g transform="rotate(12 61 62) translate(-4 -5)">
+        <g stroke-linecap="round">
+          <use xlink:href="#waves" fill="none" stroke="#bed900" stroke-width="5.3" opacity=".85"/>
+        </g>
+        <use xlink:href="#ear" fill="#7e8e0d" y="1.6" opacity=".43" filter="url(#soft)"/>
+        <use xlink:href="#ear" fill="#7e8e0d" y="0.58" opacity=".43" filter="url(#close)"/>
+        <use xlink:href="#ear" fill="url(#shell)"/>
+        <g clip-path="url(#clip-ear)">
+          <use xlink:href="#ear" fill="none" stroke="#000000" stroke-width="3.784" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#ear" fill="none" stroke="#ffffff" stroke-width="2.58" y=".75" opacity=".19" filter="url(#close)"/>
+          <use xlink:href="#ear" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#ear" fill="none" stroke="#18171c" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#case" fill="#778300" y="1.5" opacity=".61" filter="url(#soft)"/>
+        <use xlink:href="#case" fill="#778300" y="0.54" opacity=".61" filter="url(#close)"/>
+        <use xlink:href="#case" fill="url(#shell)"/>
+        <g clip-path="url(#clip-case)">
+          <use xlink:href="#case" fill="none" stroke="#000000" stroke-width="4.136" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#case" fill="none" stroke="#ffffff" stroke-width="2.82" y=".75" opacity=".16" filter="url(#close)"/>
+          <use xlink:href="#case" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#case" fill="none" stroke="#09090e" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#face" fill="url(#white)"/>
+        <path d="M34 61H96" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.48"/>
+        <path d="M54 39Q54 31 44 27M70 39Q69 32 74 25" fill="none" stroke="url(#black)" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.3"/>
+        <ellipse cx="44" cy="27" rx="5.3" ry="5.3" fill="url(#shell)"/>
+        <ellipse cx="74" cy="25" rx="5.3" ry="5.3" fill="url(#shell)"/>
+        <g stroke-linecap="round">
+          <use xlink:href="#brow" fill="none" stroke="#e5f830" stroke-width="4.3"/>
+        </g>
+        <use xlink:href="#eye" fill="#050507"/>
+        <use xlink:href="#eye" fill="#050507" x="30"/>
+        <use xlink:href="#smile" fill="none" stroke="#050507" stroke-width="2.68" stroke-linecap="round"/>
+      </g>
+    </g>
+  </g>
+</svg>

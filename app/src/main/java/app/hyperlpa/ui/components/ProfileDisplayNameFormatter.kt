@@ -99,7 +99,6 @@ fun formatProfileDisplayName(
                 val shouldFormat = when (strategy) {
                     PhoneFormatStrategy.INTERNATIONAL_ONLY -> '+' in rawPhoneNumber
                     PhoneFormatStrategy.INTERNATIONAL_AND_MOBILE -> '+' in rawPhoneNumber || isMobile
-                    PhoneFormatStrategy.INTERNATIONAL_AND_ALL -> true
                     PhoneFormatStrategy.OFF -> false
                 }
                 if (!shouldFormat || match.start() !in 0..rawName.length || match.end() > rawName.length) {

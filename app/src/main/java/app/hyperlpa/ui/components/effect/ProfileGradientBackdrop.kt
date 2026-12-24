@@ -41,6 +41,7 @@ private val artworkPalettes = WeakHashMap<Bitmap, ArtworkPaletteResult>()
 internal fun ProfileGradientBackdrop(
     bitmap: Bitmap?,
     modifier: Modifier = Modifier,
+    accentFallback: Boolean = false,
 ) {
     val surface = MiuixTheme.colorScheme.surface
     val isDark = LocalDarkTheme.current
@@ -58,8 +59,10 @@ internal fun ProfileGradientBackdrop(
             }
         }
     }
-    val primary by animateColorAsState(palette?.primary ?: surface, tween(150), label = "Artwork primary")
-    val secondary by animateColorAsState(palette?.secondary ?: surface, tween(150), label = "Artwork secondary")
+    val fallbackPrimary = if (accentFallback) MiuixTheme.colorScheme.primary else surface
+    val fallbackSecondary = if (accentFallback) MiuixTheme.colorScheme.secondaryContainer else surface
+    val primary by animateColorAsState(palette?.primary ?: fallbackPrimary, tween(150), label = "Artwork primary")
+    val secondary by animateColorAsState(palette?.secondary ?: fallbackSecondary, tween(150), label = "Artwork secondary")
     GradientBackdrop(
         palette = ProfileArtworkPalette(primary, secondary),
         surface = surface,

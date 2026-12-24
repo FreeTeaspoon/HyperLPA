@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Glide</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#19cefe"/>
+      <stop offset="0.3333" stop-color="#0988ff"/>
+      <stop offset="0.6667" stop-color="#0a4cf0"/>
+      <stop offset="1.0000" stop-color="#1c3cdb"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".88"/>
+      <stop offset="0.6667" stop-color="#f4faff" stop-opacity=".47"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".92"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".15" cy=".16" r=".49">
+      <stop offset="0.0000" stop-color="#85efff" stop-opacity=".7"/>
+      <stop offset="1.0000" stop-color="#85efff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".88" cy=".8" r=".44">
+      <stop offset="0.0000" stop-color="#313cfb" stop-opacity=".41"/>
+      <stop offset="1.0000" stop-color="#313cfb" stop-opacity="0"/>
+    </radialGradient>
+    <path id="wing" d="M25 23Q30 18 38 18H80Q88 18 83 24L65 42Q62 45 56 45H23C15 45 11 39 17 32Z"/>
+    <clipPath id="clip-wing"><use xlink:href="#wing"/></clipPath>
+    <path id="tail" d="M73 79Q70 82 62 82H20Q12 82 17 76L35 58Q38 55 44 55H76Q86 55 84 65Z"/>
+    <clipPath id="clip-tail"><use xlink:href="#tail"/></clipPath>
+    <path id="link" d="M16 42L54 78Q60 84 69 81Q72 80 75 77L83 68Q89 61 83 55L45 19Q35 15 28 22L17 32Q12 37 16 42Z"/>
+    <linearGradient id="top" x1=".29" y1=".16" x2=".57" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#f5faff"/>
+      <stop offset="0.6667" stop-color="#d8f0ff"/>
+      <stop offset="1.0000" stop-color="#b7e7ff"/>
+    </linearGradient>
+    <linearGradient id="middle" x1=".51" y1=".15" x2=".41" y2=".97">
+      <stop offset="0.0000" stop-color="#008aff"/>
+      <stop offset="0.2500" stop-color="#16b5fa"/>
+      <stop offset="0.5000" stop-color="#5ceafa"/>
+      <stop offset="0.7500" stop-color="#2ebfff"/>
+      <stop offset="1.0000" stop-color="#018aff"/>
+    </linearGradient>
+    <linearGradient id="below" x1=".3" y1=".1" x2=".55" y2="1">
+      <stop offset="0.0000" stop-color="#0086f6"/>
+      <stop offset="0.5000" stop-color="#55c2ff"/>
+      <stop offset="1.0000" stop-color="#93ecff"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <g transform="rotate(-9 50 50) translate(3 3) scale(.94)">
+        <use xlink:href="#tail" fill="#142cab" y="4" opacity=".58" filter="url(#soft)"/>
+        <use xlink:href="#tail" fill="#142cab" y="1.44" opacity=".58" filter="url(#close)"/>
+        <use xlink:href="#tail" fill="url(#below)"/>
+        <g clip-path="url(#clip-tail)">
+          <use xlink:href="#tail" fill="none" stroke="#006ed4" stroke-width="1.584" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#tail" fill="none" stroke="#ffffff" stroke-width="1.08" y=".75" opacity=".36" filter="url(#close)"/>
+          <use xlink:href="#tail" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#tail" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#link" fill="#003fa4" y="1.2" opacity=".34" filter="url(#soft)"/>
+        <use xlink:href="#link" fill="#003fa4" y="0.43" opacity=".34" filter="url(#close)"/>
+        <use xlink:href="#link" fill="url(#middle)" stroke="#92f9ff" stroke-width=".33"/>
+        <use xlink:href="#wing" fill="#005eb4" y="2.2" opacity=".68" filter="url(#soft)"/>
+        <use xlink:href="#wing" fill="#005eb4" y="0.79" opacity=".68" filter="url(#close)"/>
+        <use xlink:href="#wing" fill="url(#top)"/>
+        <g clip-path="url(#clip-wing)">
+          <use xlink:href="#wing" fill="none" stroke="#73acfa" stroke-width="2.42" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#wing" fill="none" stroke="#ffffff" stroke-width="1.65" y=".75" opacity=".87" filter="url(#close)"/>
+          <use xlink:href="#wing" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#wing" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

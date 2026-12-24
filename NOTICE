@@ -48,6 +48,8 @@ settings.gradle.kts. See docs/reference-audit.md for exact revisions.
 Phone-number detection and international formatting use Google's
 libphonenumber under Apache-2.0.
 
+Pairing QR codes are generated with ZXing Core under Apache-2.0.
+
 The optional 9eSIM-compatible release variant uses the public 9eSIM Community
 Key distributed by 9eSIM under the MIT License. The key itself is not included
 in this source tree.

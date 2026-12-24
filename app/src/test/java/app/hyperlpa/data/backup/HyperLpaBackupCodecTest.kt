@@ -15,7 +15,7 @@ class HyperLpaBackupCodecTest {
         createdAtEpochMillis = 1_753_000_000_000,
         settings = AppSettings(
             themeMode = ThemeMode.DARK,
-            phoneFormatStrategy = PhoneFormatStrategy.INTERNATIONAL_AND_ALL,
+            phoneFormatStrategy = PhoneFormatStrategy.INTERNATIONAL_ONLY,
             profileNameRedaction = ProfileNameRedactionMode.PROVIDER_ONLY,
             showProfileCountryFlagOnHome = true,
             hideProfileDeletion = true,
@@ -43,6 +43,15 @@ class HyperLpaBackupCodecTest {
     @Test
     fun roundTripPreservesSettingsMetadataAndIcons() {
         assertEquals(sampleBackup, decodeBackup(encodeBackup(sampleBackup)))
+    }
+
+    @Test
+    fun legacyNationalNumberFormattingRestoresAsInternationalAndMobile() {
+        val legacy = encodeBackup(sampleBackup).replace("INTERNATIONAL_ONLY", "INTERNATIONAL_AND_ALL")
+        val restored = decodeBackup(legacy)
+
+        assertEquals(PhoneFormatStrategy.INTERNATIONAL_AND_MOBILE, restored.settings.phoneFormatStrategy)
+        assertFalse(encodeBackup(restored).contains("INTERNATIONAL_AND_ALL"))
     }
 
     @Test

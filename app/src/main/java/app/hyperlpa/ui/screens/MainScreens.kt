@@ -4,9 +4,12 @@ package app.hyperlpa.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -66,10 +70,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -83,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hyperlpa.R
 import app.hyperlpa.data.LpaRepositoryState
@@ -148,6 +159,7 @@ import app.hyperlpa.ui.components.profileCountryFlag
 import app.hyperlpa.ui.components.redactIdentifier
 import app.hyperlpa.ui.components.rememberOverscrollOffsetCallback
 import app.hyperlpa.ui.components.rememberProfileArtworkBitmaps
+import app.hyperlpa.ui.components.rememberRevealList
 import app.hyperlpa.ui.components.rowMutation
 import app.hyperlpa.ui.navigation.AppRoute
 import java.time.Instant
@@ -171,22 +183,15 @@ import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Bluetooth
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.File
-import top.yukonga.miuix.kmp.icon.symbol.GridView
-import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.NoNetwork2
-import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.NotificationReminders
 import top.yukonga.miuix.kmp.icon.symbol.Recent
 import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -754,11 +759,12 @@ private fun ProfilesHeader(
             visible = state.settings.showProfileSearch && shownReader != null,
             blur = false,
         ) {
+            val gap by animateDpAsState(if (showEnrichmentLoading) 0.dp else 6.dp, label = "Search gap")
             app.hyperlpa.ui.components.Os4SearchField(
                 value = state.searchQuery,
                 onValueChange = { onSearchChange(it.take(MaxSearchQueryCharacters)) },
                 label = stringResource(R.string.profiles_search),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = if (showEnrichmentLoading) 0.dp else 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = gap),
             )
         }
         PreferenceExpansion(
@@ -855,8 +861,10 @@ private fun ProfilesEidRow(state: HyperLpaUiState, reading: Boolean, onOpenDetai
         val eid = redactIdentifier(info.eid, redaction)
         if (cardName == null) eid else stringResource(R.string.euicc_eid_named_summary, eid)
     }
+    val freeBytes = info?.freeNonVolatileMemory?.takeIf { state.settings.showStorageBarOnHome && it >= 0 }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     BasicComponent(
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         onClick = onOpenDetails.takeIf { info != null },
         endActions = {
             Icon(
@@ -876,17 +884,101 @@ private fun ProfilesEidRow(state: HyperLpaUiState, reading: Boolean, onOpenDetai
             )
         },
     ) {
+        // Let the bar consume the spare inset as it opens. Its measured height
+        // depends on font scaling and can differ from its nominal line height.
+        Layout(content = {
+            Column {
+                Text(
+                    text = title,
+                    fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+            Box {
+                PreferenceValueExpansion(freeBytes) { bytes ->
+                    ProfileStorageBar(bytes, state.allProfiles)
+                }
+            }
+        }) { children, constraints ->
+            val details = children[0].measure(constraints)
+            val bar = children[1].measure(constraints)
+            val height = constraints.constrainHeight(details.height + maxOf(16.dp.roundToPx(), bar.height))
+            layout(constraints.constrainWidth(maxOf(details.width, bar.width)), height) {
+                val top = (height - details.height - bar.height) / 2
+                details.placeRelative(0, top)
+                bar.placeRelative(0, top + details.height)
+            }
+        }
+    }
+}
+
+// Rounded median of the 1,637 positive reference_size values in the NekokoLPA2
+// dataset pinned by ProfileSizePredictor (7d5a426d). No network access is needed.
+private const val TypicalProfileBytes = 32L * 1024
+
+internal data class ProfileStorageUsage(val profileBytes: Long, val fraction: Float)
+
+internal fun profileStorageUsage(freeBytes: Int, profiles: List<ProfileInfo>): ProfileStorageUsage? {
+    if (freeBytes < 0) return null
+    val sizes = profiles.mapNotNull { it.estimatedBytes?.takeIf { bytes -> bytes > 0 } }
+    val missing = profiles.size - sizes.size
+    // Fill gaps only in this aggregate. A single unusually large install should
+    // never set the estimate for every other profile on the card.
+    val typical = if (missing > 0 && sizes.size >= 3) {
+        val sorted = sizes.sorted()
+        val lower = sorted[(sorted.size - 1) / 2]
+        lower + (sorted[sorted.size / 2] - lower) / 2
+    } else {
+        TypicalProfileBytes
+    }
+    if (missing > 0 && typical > Long.MAX_VALUE / missing) return null
+    var used = typical * missing
+    for (bytes in sizes) {
+        if (bytes > Long.MAX_VALUE - used) return null
+        used += bytes
+    }
+    val total = used.toDouble() + freeBytes
+    if (total == 0.0) return null
+    return ProfileStorageUsage(used, (used / total).toFloat())
+}
+
+@Composable
+private fun ProfileStorageBar(freeBytes: Int, profiles: List<ProfileInfo>) {
+    val usage = remember(freeBytes, profiles) { profileStorageUsage(freeBytes, profiles) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (usage != null) {
+            val label = stringResource(R.string.statistics_estimated_data)
+            val size = formatProfileBytes(usage.profileBytes)
+            val shape = RoundedCornerShape(50)
+            Box(
+                Modifier.weight(1f).height(3.dp)
+                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.16f), shape)
+                    .semantics { contentDescription = "$label, $size" },
+            ) {
+                val fraction by animateFloatAsState(usage.fraction, spring(stiffness = 420f), label = "Profile storage")
+                Spacer(
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight()
+                        .background(MiuixTheme.colorScheme.primary, shape),
+                )
+            }
+        }
         Text(
-            text = title,
-            fontSize = MiuixTheme.textStyles.headline1.fontSize,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = summary,
-            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            text = stringResource(R.string.download_storage_free, formatProfileBytes(freeBytes.toLong())),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -963,14 +1055,7 @@ internal fun ProfileCard(
     val hasProfileInfoRow = showProfileName ||
         profileIccidText != null ||
         showProfileProvider
-    val inlineProfileSizeText = profileSizeText?.takeIf {
-        profileTags.isEmpty() && reminderAt == null && hasProfileInfoRow
-    }
-    val footerProfileSizeText = if (inlineProfileSizeText == null) {
-        profileSizeText
-    } else {
-        null
-    }
+    val hasFooter = profileTags.isNotEmpty() || reminderAt != null || (!hasProfileInfoRow && profileSizeText != null)
     val cardDescription = buildList {
         add(stringResource(R.string.profile_open_named, displayName.fullText))
         if (profileTags.isNotEmpty()) {
@@ -1055,41 +1140,52 @@ internal fun ProfileCard(
                     )
                 }
             }
-            Column(Modifier.weight(1f)) {
-                PreferenceExpansion(visible = showProfileName, blur = true) {
-                    val size = inlineProfileSizeText.takeIf { profileIccidText == null && !showProfileProvider }
-                    ProfileCardInfoRow(size) {
-                        ProfileCardName(
-                            text = displayName.fullText,
-                            countryFlag = countryFlag,
-                        )
+            // One trailing label follows the bottom edge through every footer/field change.
+            Box(Modifier.weight(1f)) {
+                var labelSize by remember { mutableStateOf(IntSize.Zero) }
+                val reserved = with(LocalDensity.current) { labelSize.width.toDp() } + 8.dp
+                val inlineSize = profileSizeText != null && !hasFooter
+                Column(Modifier.fillMaxWidth()) {
+                    PreferenceExpansion(visible = showProfileName, blur = true) {
+                        ProfileCardInfoRow(reserved, inlineSize && profileIccidText == null && !showProfileProvider) {
+                            ProfileCardName(
+                                text = displayName.fullText,
+                                countryFlag = countryFlag,
+                            )
+                        }
                     }
-                }
-                PreferenceValueExpansion(profileIccidText) { displayedIccid ->
-                    key(state.settings.iccidRedaction) {
-                        ProfileCardInfoRow(inlineProfileSizeText.takeUnless { showProfileProvider }) {
+                    PreferenceValueExpansion(profileIccidText) { displayedIccid ->
+                        key(state.settings.iccidRedaction) {
+                            ProfileCardInfoRow(reserved, inlineSize && !showProfileProvider) {
+                                Text(
+                                    text = displayedIccid,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    PreferenceExpansion(visible = showProfileProvider, blur = true) {
+                        ProfileCardInfoRow(reserved, inlineSize) {
                             Text(
-                                text = displayedIccid,
-                                style = MiuixTheme.textStyles.footnote1,
+                                text = profile.providerName.ifBlank { unknownOperator },
+                                style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    ProfileCardMetadataFooter(
+                        profileTags, reminderAt, hasFooter, reserved, profileSizeText != null,
+                        with(LocalDensity.current) { labelSize.height.toDp() },
+                    )
                 }
-                PreferenceExpansion(visible = showProfileProvider, blur = true) {
-                    ProfileCardInfoRow(inlineProfileSizeText) {
-                        Text(
-                            text = profile.providerName.ifBlank { unknownOperator },
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                InlineMetadata(profileSizeText, Modifier.align(Alignment.BottomEnd)) { text ->
+                    Box(Modifier.onSizeChanged { labelSize = it }) { ProfileSizeMeta(text) }
                 }
-                ProfileCardMetadataFooter(profileTags, reminderAt, footerProfileSizeText)
             }
             AnimatedVisibility(
                 visible = state.settings.showProfileSwitchOnHome,
@@ -1152,20 +1248,12 @@ private fun ProfileCardName(
 
 @Composable
 private fun ProfileCardInfoRow(
-    size: String?,
+    reserved: Dp,
+    reserveSize: Boolean,
     content: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            content()
-        }
-        InlineMetadata(size) { text ->
-            Box(Modifier.padding(start = 8.dp)) { ProfileSizeMeta(text) }
-        }
-    }
+    val share by animateFloatAsState(if (reserveSize) 1f else 0f, spring(stiffness = 420f), label = "Size inset")
+    Box(Modifier.fillMaxWidth().padding(end = reserved * share)) { content() }
 }
 
 @Composable
@@ -1177,12 +1265,14 @@ private fun ProfileTagsRow(
         // Keep tags to one compact row. Very narrow cards show one tag; wider cards show two,
         // followed by a compact overflow chip when necessary.
         val visibleTagCount = if (maxWidth < 210.dp) 1 else 2
-        val maxTagWidth = when {
-            maxWidth < 180.dp -> 88.dp
-            maxWidth < 260.dp -> 88.dp
-            maxWidth < 320.dp -> 112.dp
-            else -> 128.dp
-        }
+        val maxTagWidth by animateDpAsState(
+            when {
+                maxWidth < 260.dp -> 88.dp
+                maxWidth < 320.dp -> 112.dp
+                else -> 128.dp
+            },
+            spring(stiffness = 420f), label = "Tag width",
+        )
 
         ProfileTagChips(tags, visibleTagCount, { stringResource(R.string.profile_tags_overflow, it) }) { label ->
             ProfileTagChip(text = label, modifier = Modifier.widthIn(max = maxTagWidth))
@@ -1202,6 +1292,7 @@ private fun ProfileTagChip(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
+            .animateContentSize(ExpansionHeightSpring)
             .background(
                 color = MiuixTheme.colorScheme.secondaryContainerVariant,
                 shape = RoundedCornerShape(percent = 50),
@@ -1214,40 +1305,27 @@ private fun ProfileTagChip(
 private fun ProfileCardMetadataFooter(
     tags: List<String>,
     reminderAt: Instant?,
-    profileSizeText: String?,
+    hasFooter: Boolean,
+    reserved: Dp,
+    hasSize: Boolean,
+    labelHeight: Dp,
 ) {
-    val hasFooter = tags.isNotEmpty() || reminderAt != null || profileSizeText != null
-    var retainedTags by remember { mutableStateOf(tags) }
-    var retainedReminder by remember { mutableStateOf(reminderAt) }
-    var retainedSize by remember { mutableStateOf(profileSizeText) }
-    if (hasFooter) {
-        retainedTags = tags
-        retainedReminder = reminderAt
-        retainedSize = profileSizeText
-    }
-    PreferenceExpansion(visible = hasFooter, blur = true) {
-        val shownTags = if (hasFooter) tags else retainedTags
-        val shownReminder = if (hasFooter) reminderAt else retainedReminder
-        val shownSize = if (hasFooter) profileSizeText else retainedSize
+    PreferenceValueExpansion((tags to reminderAt).takeIf { hasFooter }) { (shownTags, shownReminder) ->
+        val share by animateFloatAsState(if (hasSize) 1f else 0f, spring(stiffness = 420f), label = "Footer inset")
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = 6.dp, end = reserved * share)
+                .heightIn(min = labelHeight * share),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            InlineMetadata(shownTags.takeIf { it.isNotEmpty() }, Modifier.weight(1f, fill = false)) { displayed ->
-                ProfileTagsRow(tags = displayed)
+            // Measure against the full available width throughout the reveal so tag
+            // breakpoints stay stable while the date slides across the remaining space.
+            InlineMetadata(shownTags.takeIf { it.isNotEmpty() }, Modifier.weight(1f, fill = false)) {
+                ProfileTagsRow(tags = it)
             }
             InlineMetadata(shownReminder) { date ->
-                ProfileReminderChip(
-                    dateText = date.formatReminderDate(),
-                    fullDateText = date.formatReminderDate(),
-                    modifier = Modifier.padding(end = if (shownSize != null) 6.dp else 0.dp),
-                )
-            }
-            if (shownSize != null && shownTags.isEmpty()) Spacer(Modifier.weight(1f))
-            InlineMetadata(shownSize) { size ->
-                ProfileSizeMeta(text = size)
+                val dateText = date.formatReminderDate()
+                ProfileReminderChip(dateText = dateText, fullDateText = dateText)
             }
         }
     }
@@ -1265,6 +1343,7 @@ private fun ProfileReminderChip(
     )
     Row(
         modifier = modifier
+            .animateContentSize(ExpansionHeightSpring)
             .semantics {
                 contentDescription = reminderDescription
             }
@@ -1682,22 +1761,27 @@ private fun NotificationHistoryCard(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val actionLabel = entry.action.localizedLabel()
-    val statusLabel = entry.status.localizedLabel()
-    val operationLabel = localizedNotificationOperation(entry.notificationOperation)
-    val profileLabel = entry.profileName?.takeIf(String::isNotBlank)
-        ?: stringResource(R.string.common_unavailable)
-    val timestamp = entry.timestamp.formatReminderDateTime()
     GroupedCard(modifier = modifier, onClick = onClick, onLongPress = onLongPress) {
-        BasicComponent(
-            title = "$actionLabel, $operationLabel",
-            summary = "$profileLabel\n$statusLabel, $timestamp",
-            startAction = { app.hyperlpa.ui.components.AppIcon(
-                packageName = app.hyperlpa.BuildConfig.APPLICATION_ID, label = stringResource(R.string.app_name),
-                modifier = Modifier.padding(end = 12.dp),
-            ) },
-        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            HistoryOutcome(entry)
+            entry.profileName?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = MiuixTheme.textStyles.body2)
+            }
+            Text(entry.timestamp.formatReminderDateTime(), style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
     }
+}
+
+@Composable
+private fun HistoryOutcome(entry: NotificationHistoryEntry) {
+    Text(localizedNotificationOperation(entry.notificationOperation),
+        style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
+    Text("${entry.action.localizedLabel()}, ${entry.status.localizedLabel()}",
+        style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+        color = if (entry.status == NotificationHistoryStatus.FAILED) MiuixTheme.colorScheme.error
+            else MiuixTheme.colorScheme.primary)
 }
 
 @Composable
@@ -1721,7 +1805,7 @@ private fun NotificationCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (profileName != null) {
+            PreferenceExpansion(visible = profileName != null, blur = true) {
                 Text(
                     text = operationLabel,
                     style = MiuixTheme.textStyles.footnote1,
@@ -1730,7 +1814,7 @@ private fun NotificationCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            providerName?.let { provider ->
+            PreferenceValueExpansion(providerName) { provider ->
                 Text(
                     text = provider,
                     style = MiuixTheme.textStyles.body2,
@@ -1797,30 +1881,30 @@ private fun NotificationDetailsSheet(
                     value = notification.operation.localizedLabel(),
                 )
             }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_profile),
-                    value = profileName ?: stringResource(R.string.profile_unavailable_title),
-                )
-            }
-            profile?.let { selectedProfile ->
-                item {
+            item("notification-profile-details") {
+                Column {
                     NotificationDetailLine(
-                        title = stringResource(R.string.profile_provider),
-                        value = selectedProfile.providerName.ifBlank {
-                            stringResource(R.string.profile_unknown_operator)
-                        },
+                        title = stringResource(R.string.notification_details_profile),
+                        value = profileName ?: stringResource(R.string.profile_unavailable_title),
                     )
-                }
-                item {
-                    NotificationDetailLine(
-                        title = stringResource(R.string.notification_details_profile_state),
-                        value = if (selectedProfile.state == ProfileState.ENABLED) {
-                            stringResource(R.string.profile_enabled)
-                        } else {
-                            stringResource(R.string.profile_disabled)
-                        },
-                    )
+                    PreferenceValueExpansion(profile) { selectedProfile ->
+                        Spacer(Modifier.height(12.dp))
+                        NotificationDetailLine(
+                            title = stringResource(R.string.profile_provider),
+                            value = selectedProfile.providerName.ifBlank {
+                                stringResource(R.string.profile_unknown_operator)
+                            },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        NotificationDetailLine(
+                            title = stringResource(R.string.notification_details_profile_state),
+                            value = if (selectedProfile.state == ProfileState.ENABLED) {
+                                stringResource(R.string.profile_enabled)
+                            } else {
+                                stringResource(R.string.profile_disabled)
+                            },
+                        )
+                    }
                 }
             }
             item {
@@ -1863,13 +1947,11 @@ private fun NotificationHistoryDetailsSheet(
     onDismissRequest: () -> Unit,
     onDismissFinished: () -> Unit,
 ) {
-    val operationLabel = localizedNotificationOperation(entry.notificationOperation)
     val sheetList = rememberLazyListState()
     WindowBottomSheet(
         show = show,
-        title = entry.profileName ?: operationLabel,
+        title = stringResource(R.string.notification_details_title),
         startAction = { NotificationSheetCloseButton(onDismissRequest) },
-        insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
         scrollOffset = { if (sheetList.firstVisibleItemIndex > 0) Float.MAX_VALUE else sheetList.firstVisibleItemScrollOffset.toFloat() },
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
@@ -1878,95 +1960,52 @@ private fun NotificationHistoryDetailsSheet(
             state = sheetList,
             contentPadding = padding,
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_action),
-                    value = entry.action.localizedLabel(),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_status),
-                    value = entry.status.localizedLabel(),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_trigger),
-                    value = entry.trigger.localizedLabel(),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_operation),
-                    value = operationLabel,
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_profile),
-                    value = entry.profileName ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.profile_provider),
-                    value = entry.providerName ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_eid),
-                    value = entry.eid ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_iccid),
-                    value = entry.iccid
-                        ?: entry.redactedIccid
-                        ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.profile_notification_address),
-                    value = entry.notificationAddress
-                        ?: entry.endpointHost
-                        ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_sequence),
-                    value = entry.sequenceNumber?.toString()
-                        ?: stringResource(R.string.common_unavailable),
-                )
-            }
-            item {
-                NotificationDetailLine(
-                    title = stringResource(R.string.notification_details_time),
-                    value = entry.timestamp.formatReminderDateTime(),
-                )
-            }
-            entry.failureCode?.let { failureCode ->
-                item {
-                    NotificationDetailLine(
-                        title = stringResource(R.string.notification_details_failure),
-                        value = failureCode.localizedFailureLabel(),
-                    )
+                GlassCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HistoryOutcome(entry)
+                        entry.failureCode?.let {
+                            Text(it.localizedFailureLabel(), style = MiuixTheme.textStyles.body2)
+                        }
+                        Text(entry.timestamp.formatReminderDateTime(), style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
                 }
             }
             item {
-                Spacer(
-                    modifier = Modifier.height(
-                        24.dp +
-                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                            WindowInsets.captionBar.asPaddingValues().calculateBottomPadding(),
-                    ),
+                HistoryFields(
+                    R.string.notification_details_profile to entry.profileName,
+                    R.string.profile_provider to entry.providerName,
+                    R.string.notification_details_iccid to (entry.iccid ?: entry.redactedIccid),
+                    R.string.notification_details_eid to entry.eid,
                 )
+            }
+            item {
+                HistoryFields(
+                    R.string.notification_details_trigger to entry.trigger.localizedLabel(),
+                    R.string.notification_details_sequence to entry.sequenceNumber?.toString(),
+                    R.string.notification_details_server to (entry.notificationAddress ?: entry.endpointHost),
+                )
+            }
+            item { ProfileActionSheetFooterSpacer() }
+        }
+    }
+}
+
+@Composable
+private fun HistoryFields(vararg fields: Pair<Int, String?>) {
+    val available = fields.filterNot { it.second.isNullOrBlank() }
+    if (available.isEmpty()) return
+    GlassCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            available.forEach { (label, value) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(label), style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(value.orEmpty(), style = MiuixTheme.textStyles.body1)
+                }
             }
         }
     }
@@ -2005,6 +2044,7 @@ private fun NotificationHistoryActionsSheet(
                 ArrowPreference(
                     title = stringResource(R.string.notification_history_option_delete),
                     summary = stringResource(R.string.notification_history_option_delete_summary),
+                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                     onClick = onDelete,
                 )
             }
@@ -2120,66 +2160,39 @@ fun ToolsScreen(
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tools_profile_management)) }
         item {
             GroupedCard {
-                ToolPreference(
-                    stringResource(R.string.action_download_profile),
-                    stringResource(R.string.tools_download_profile_summary),
-                    MiuixIcons.Symbol.Download,
-                ) {
-                    onNavigate(AppRoute.DownloadProfile)
-                }
-                ToolPreference(
-                    stringResource(R.string.tools_batch_download),
-                    stringResource(R.string.tools_batch_download_summary),
-                    MiuixIcons.Symbol.Layers,
-                ) {
-                    onNavigate(AppRoute.BatchDownload)
-                }
-                ToolPreference(
-                    stringResource(R.string.tools_euicc_information),
-                    state.lpa.euiccInfo?.let { redactIdentifier(it.eid, state.settings.eidRedaction) }
-                        ?: stringResource(R.string.tools_connect_reader_first),
-                    MiuixIcons.Symbol.Info,
-                ) {
-                    onNavigate(AppRoute.EuiccDetails)
-                }
-            }
-        }
-        item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tools_organisation)) }
-        item {
-            GroupedCard {
-                ToolPreference(
-                    stringResource(R.string.tools_tags_reminders),
-                    stringResource(R.string.tools_tags_reminders_summary),
-                    MiuixIcons.Symbol.Alarm,
-                ) {
-                    onNavigate(AppRoute.TagsAndReminders)
-                }
-                ToolPreference(
-                    stringResource(R.string.tools_statistics),
-                    stringResource(R.string.tools_statistics_summary),
-                    MiuixIcons.Symbol.GridView,
-                ) {
-                    onNavigate(AppRoute.Statistics)
-                }
+                ArrowPreference(
+                    title = stringResource(R.string.tools_batch_download),
+                    summary = stringResource(R.string.tools_batch_download_summary),
+                    onClick = { onNavigate(AppRoute.BatchDownload) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.tags_manager),
+                    onClick = { onNavigate(AppRoute.TagManager) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.reminders_profile),
+                    onClick = { onNavigate(AppRoute.ReminderSettings) },
+                )
             }
         }
         item(contentType = PageStart.Heading) { SectionHeading(stringResource(R.string.tools_diagnostics)) }
         item {
             GroupedCard {
-                ToolPreference(
-                    stringResource(R.string.tools_isdr_aids),
-                    stringResource(R.string.tools_isdr_aids_summary),
-                    MiuixIcons.Symbol.Tune,
-                ) {
-                    onNavigate(AppRoute.AidManager)
+                // The EID row on Profiles is normally the entry point for card details.
+                if (!state.settings.showEidOnHome && state.lpa.euiccInfo != null) {
+                    ArrowPreference(
+                        title = stringResource(R.string.tools_euicc_information),
+                        onClick = { onNavigate(AppRoute.EuiccDetails) },
+                    )
                 }
-                ToolPreference(
-                    stringResource(R.string.tools_activity_logs),
-                    stringResource(R.string.tools_activity_logs_summary),
-                    MiuixIcons.Symbol.Notes,
-                ) {
-                    onNavigate(AppRoute.Logs)
-                }
+                ArrowPreference(
+                    title = stringResource(R.string.tools_statistics),
+                    onClick = { onNavigate(AppRoute.Statistics) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.tools_activity_logs),
+                    onClick = { onNavigate(AppRoute.Logs) },
+                )
             }
         }
     }
@@ -2389,27 +2402,33 @@ fun SettingsScreen(
                             useMonet = useMonet,
                         )
                     } else {
-                        result.entries.forEachIndexed { index, entry ->
-                            SettingsSearchResultRow(
-                                entry = entry,
-                                query = trimmedQuery,
-                                showIcon = index == 0,
-                                useMonet = useMonet,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    val route = entry.route
-                                    if (
-                                        onOpenAppearanceEditor != null &&
-                                        (route == AppRoute.AppearanceSettings || route == AppRoute.ProfileDisplaySettings)
-                                    ) {
-                                        searchQuery = ""
-                                        onOpenAppearanceEditor(entry.editorSheet)
-                                    } else {
-                                        route?.let(onNavigate)
-                                    }
-                                },
-                            )
+                        val rows = rememberRevealList(result.entries) { it.id }
+                        rows.entries.forEach { entry ->
+                            key(entry.id) {
+                                rows.Row(entry.id) {
+                                    SettingsSearchResultRow(
+                                        entry = entry,
+                                        enabled = entry in result.entries,
+                                        query = trimmedQuery,
+                                        showIcon = entry.id == result.entries.firstOrNull()?.id,
+                                        useMonet = useMonet,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            val route = entry.route
+                                            if (
+                                                onOpenAppearanceEditor != null &&
+                                                (route == AppRoute.AppearanceSettings || route == AppRoute.ProfileDisplaySettings)
+                                            ) {
+                                                searchQuery = ""
+                                                onOpenAppearanceEditor(entry.editorSheet)
+                                            } else {
+                                                route?.let(onNavigate)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2495,27 +2514,6 @@ private fun PreferencePage(
             )
         }
     }
-}
-
-@Composable
-private fun ToolPreference(
-    title: String,
-    summary: String,
-    icon: VariableSymbol,
-    onClick: () -> Unit,
-) {
-    ArrowPreference(
-        title = title,
-        summary = summary,
-        startAction = {
-            Icon(
-                painter = rememberSymbolPainter(icon),
-                contentDescription = null,
-                modifier = Modifier.padding(end = 6.dp).size(24.dp).matchLegacyExtendedIconSize(icon),
-            )
-        },
-        onClick = onClick,
-    )
 }
 
 private const val MaxSearchQueryCharacters = 256

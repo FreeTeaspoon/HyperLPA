@@ -1,5 +1,11 @@
 package app.hyperlpa.ui.components
 
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dev.hyperkit.motion.HyperDisclosureChevron
 import dev.hyperkit.ui.HyperLoadingState
 import dev.hyperkit.ui.HyperEmptyState
@@ -359,12 +365,26 @@ fun <T> androidx.compose.foundation.lazy.LazyListScope.lazyGroup(
     }
 }
 
+/** Track positions even before the first reorder. Membership changes already move
+ * adjacent rows through HyperKit's reveal, so those offsets should follow it directly. */
+@Composable
+internal fun <K> rememberRowReorder(keys: List<K>): Boolean {
+    var previous by remember { mutableStateOf(keys) }
+    val reordered = remember(keys) {
+        val retained = keys.toSet().intersect(previous.toSet())
+        previous.filter { it in retained } != keys.filter { it in retained }
+    }
+    SideEffect { previous = keys }
+    return reordered
+}
+
 /** Each lazy item paints its slice of the same rounded card, outside the row's blur layer. */
 internal fun <T, K> LazyListScope.revealingPreferenceGroup(
     rows: RevealList<T, K>,
     state: LazyListState,
     contentType: String,
     key: (T) -> K,
+    reorder: Boolean? = null,
     content: @Composable (T) -> Unit,
 ) {
     if (rows.entries.isEmpty()) {
@@ -378,12 +398,15 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
         val entry = rows.entries[index]
         val rowKey = itemKey(entry)
         val fill = MiuixTheme.colorScheme.surfaceContainer
-        val bottomGap = 6.dp
         val rowClipPath = remember { Path() }
+        val placement = if (reorder == null) Modifier else Modifier.animateItem(
+            fadeInSpec = null,
+            placementSpec = if (reorder) spring(stiffness = 420f) else snap(),
+            fadeOutSpec = null,
+        )
         Box(
-            Modifier.fillMaxWidth()
+            placement.fillMaxWidth()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = if (rowKey == lastKey) bottomGap else 0.dp)
                 .drawWithCache {
                     val visible = state.layoutInfo.visibleItemsInfo
                     val offset = visible.firstOrNull { it.key == rowKey }?.offset ?: 0
@@ -392,7 +415,7 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
                     val radius = 16.dp.toPx()
                     // An offscreen end continues beyond this slice with a straight edge.
                     val top = first?.let { (it.offset - offset).toFloat() } ?: -radius
-                    val bottom = last?.let { (it.offset + it.size - bottomGap.roundToPx() - offset).toFloat() }
+                    val bottom = last?.let { (it.offset + it.size - offset).toFloat() }
                         ?: (size.height + radius)
                     rowClipPath.rewind()
                     rowClipPath.addRoundRect(RoundRect(0f, top, size.width, bottom, CornerRadius(radius)))
@@ -406,5 +429,8 @@ internal fun <T, K> LazyListScope.revealingPreferenceGroup(
         ) {
             rows.Row(key(entry)) { content(entry) }
         }
+    }
+    item("group-gap:$contentType", contentType = "group-gap") {
+        rows.Group { Spacer(Modifier.height(6.dp)) }
     }
 }

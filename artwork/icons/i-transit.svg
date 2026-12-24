@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Transit</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#343335"/>
+      <stop offset="0.5000" stop-color="#1d1d20"/>
+      <stop offset="1.0000" stop-color="#0d0d0e"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".21" cy=".1" r=".47">
+      <stop offset="0.0000" stop-color="#646164" stop-opacity=".45"/>
+      <stop offset="1.0000" stop-color="#646164" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".85" cy=".96" r=".49">
+      <stop offset="0.0000" stop-color="#3c3b3d" stop-opacity=".62"/>
+      <stop offset="1.0000" stop-color="#3c3b3d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="black" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#08080a"/>
+      <stop offset="0.3333" stop-color="#111113"/>
+      <stop offset="0.6667" stop-color="#434347"/>
+      <stop offset="1.0000" stop-color="#848487"/>
+    </linearGradient>
+    <linearGradient id="case" x1=".2" y1=".03" x2=".63" y2="1">
+      <stop offset="0.0000" stop-color="#5a5a5c"/>
+      <stop offset="0.3333" stop-color="#272729"/>
+      <stop offset="0.6667" stop-color="#171719"/>
+      <stop offset="1.0000" stop-color="#0a0a0a"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1=".12" x2="1" y2=".69">
+      <stop offset="0.0000" stop-color="#f8f8f8"/>
+      <stop offset="0.2000" stop-color="#92929a"/>
+      <stop offset="0.4000" stop-color="#57565a"/>
+      <stop offset="0.6000" stop-color="#dddde0"/>
+      <stop offset="0.8000" stop-color="#f9f9fc"/>
+      <stop offset="1.0000" stop-color="#818184"/>
+    </linearGradient>
+    <rect id="slot" x="11.5" y="34" width="77" height="36" rx="18"/>
+    <rect id="pit" x="14" y="36" width="72" height="31" rx="15.5"/>
+    <clipPath id="clip-pit"><use xlink:href="#pit"/></clipPath>
+    <circle id="disc" cx="68" cy="51.5" r="19"/>
+    <circle id="ring" cx="68" cy="51.5" r="16"/>
+    <circle id="button" cx="68" cy="51.5" r="13.7"/>
+    <linearGradient id="orange" x1=".46" y1="0" x2=".54" y2="1">
+      <stop offset="0.0000" stop-color="#ffbf47"/>
+      <stop offset="0.3333" stop-color="#ff7222"/>
+      <stop offset="0.6667" stop-color="#fa4610"/>
+      <stop offset="1.0000" stop-color="#cd2b00"/>
+    </linearGradient>
+    <linearGradient id="bar" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#fffcbb"/>
+      <stop offset="0.5000" stop-color="#ffe5ca"/>
+      <stop offset="1.0000" stop-color="#fff7e7"/>
+    </linearGradient>
+    <path id="bars" d="M24 56V54M30 56V50M36 56V46M42 56V42"/>
+    <radialGradient id="glow" cx=".4" cy=".51" r=".6">
+      <stop offset="0.0000" stop-color="#ff7311" stop-opacity=".88"/>
+      <stop offset="0.5000" stop-color="#ff4800" stop-opacity=".23"/>
+      <stop offset="1.0000" stop-color="#e43100" stop-opacity="0"/>
+    </radialGradient>
+    <path id="pointer" d="M62 51L66 55L74 47"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <use xlink:href="#slot" fill="#050505" y="2" filter="url(#soft)"/>
+      <use xlink:href="#slot" fill="url(#black)" stroke="url(#black)" stroke-width="2.3"/>
+      <use xlink:href="#slot" fill="none" stroke="#b4b3b6" stroke-width="0.5" opacity=".75"/>
+      <use xlink:href="#pit" fill="#08080a" stroke="#08080a" stroke-width="1.7"/>
+      <use xlink:href="#pit" fill="url(#glow)"/>
+      <g clip-path="url(#clip-pit)">
+        <use xlink:href="#pit" fill="none" stroke="#ff3a02" stroke-width="1.4" opacity=".6"/>
+        <use xlink:href="#pit" fill="none" stroke="#ff6712" stroke-width="4" filter="url(#soft)" opacity=".62"/>
+        <g stroke-linecap="round">
+          <use xlink:href="#bars" fill="none" stroke="#ff5915" stroke-width="5.7" filter="url(#soft)"/>
+          <use xlink:href="#bars" fill="none" stroke="#ff6100" stroke-width="3.8" filter="url(#fine)"/>
+          <use xlink:href="#bars" fill="none" stroke="url(#bar)" stroke-width="2.95"/>
+        </g>
+      </g>
+      <use xlink:href="#disc" fill="#030104" y="2.3" opacity=".79" filter="url(#soft)"/>
+      <use xlink:href="#disc" fill="#030104" y="0.83" opacity=".79" filter="url(#close)"/>
+      <use xlink:href="#disc" fill="url(#side)" stroke="#040405" stroke-width=".82"/>
+      <use xlink:href="#disc" fill="none" stroke="#ffffff" stroke-width="0.48" opacity=".48"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(0 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(4 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(8 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(12 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(16 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(20 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(24 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(28 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(32 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(36 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(40 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(44 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(48 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(52 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(56 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(60 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(64 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(68 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(72 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(76 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(80 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(84 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(88 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(92 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(96 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(100 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(104 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(108 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(112 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(116 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(120 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(124 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(128 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(132 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(136 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(140 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(144 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(148 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(152 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(156 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(160 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(164 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(168 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(172 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(176 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(180 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(184 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(188 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(192 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(196 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(200 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(204 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(208 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(212 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(216 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(220 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(224 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(228 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(232 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(236 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(240 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(244 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(248 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(252 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(256 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(260 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(264 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(268 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(272 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(276 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(280 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(284 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(288 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(292 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(296 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(300 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(304 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(308 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(312 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(316 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(320 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(324 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(328 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(332 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(336 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(340 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(344 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(348 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(352 68 51.5)" opacity=".55"/>
+      <path d="M68 33V35" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.27" transform="rotate(356 68 51.5)" opacity=".55"/>
+      <use xlink:href="#ring" fill="url(#case)" stroke="#080709" stroke-width=".75"/>
+      <use xlink:href="#button" fill="url(#orange)" stroke="#ff8e43" stroke-width=".5"/>
+      <use xlink:href="#button" fill="none" stroke="#800400" stroke-width="0.56" opacity=".84"/>
+      <use xlink:href="#pointer" fill="none" stroke="#a91e00" stroke-width="2.9" stroke-linejoin="round" stroke-linecap="round" y=".48" opacity=".83" filter="url(#fine)"/>
+      <use xlink:href="#pointer" fill="none" stroke="#fff9ef" stroke-width="2.94" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

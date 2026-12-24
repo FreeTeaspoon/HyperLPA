@@ -221,6 +221,7 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
     itemEntry("profile-switch", display, text(R.string.profile_display_switch), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_switch_summary), cardsSection, editorSheet = AppearanceEditorSheet.CARDS)
     itemEntry("profile-reader-selector", display, text(R.string.profile_display_reader_selector), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_reader_selector_summary), homeReaderSection, editorSheet = AppearanceEditorSheet.PAGE)
     itemEntry("profile-eid", display, "EID", AppRoute.ProfileDisplaySettings, text(R.string.profile_display_eid_summary), homeReaderSection, editorSheet = AppearanceEditorSheet.PAGE)
+    itemEntry("profile-storage-bar", display, text(R.string.profile_display_storage_bar), AppRoute.ProfileDisplaySettings, text(R.string.profile_display_storage_bar_summary), homeReaderSection, editorSheet = AppearanceEditorSheet.PAGE)
 
     // Reader types
     val readers = SettingsGroup.READERS
@@ -242,6 +243,8 @@ internal fun buildSettingsSearchIndex(text: (Int) -> String): List<SettingsSearc
     val remote = SettingsGroup.REMOTE_DEVICES
     groupEntry("remote-devices", remote, AppRoute.RemoteDevices, R.string.remote_settings_summary)
     itemEntry("remote-access", remote, text(R.string.remote_access), AppRoute.RemoteDevices, text(R.string.remote_access_summary))
+    itemEntry("remote-add-device", remote, text(R.string.remote_add_device), AppRoute.RemoteDevices, text(R.string.remote_enter_code))
+    itemEntry("remote-create-code", remote, text(R.string.remote_create_code), AppRoute.RemoteDevices, text(R.string.remote_show_code))
     itemEntry("remote-relay", remote, text(R.string.remote_relay_address), AppRoute.RemoteDevices)
     itemEntry("remote-device-name", remote, text(R.string.remote_device_name), AppRoute.RemoteDevices)
     itemEntry("remote-phone-notifications", remote, text(R.string.phone_notifications_title), AppRoute.PhoneNotificationSettings)
@@ -355,6 +358,7 @@ internal fun highlightedSearchTitle(
 @Composable
 internal fun SettingsSearchResultRow(
     entry: SettingsSearchEntry,
+    enabled: Boolean = true,
     query: String,
     showIcon: Boolean,
     useMonet: Boolean,
@@ -365,6 +369,7 @@ internal fun SettingsSearchResultRow(
         highlightedSearchTitle(entry.title, query, colors.primary)
     }
     BasicComponent(
+        enabled = enabled,
         startAction = {
             if (showIcon) {
                 SettingsRowIcon(group = entry.group, useMonet = useMonet)

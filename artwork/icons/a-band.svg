@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Band</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#1d1d1f"/>
+      <stop offset="0.5000" stop-color="#121214"/>
+      <stop offset="1.0000" stop-color="#09090a"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".27" cy=".09" r=".49">
+      <stop offset="0.0000" stop-color="#47474a" stop-opacity=".4"/>
+      <stop offset="1.0000" stop-color="#47474a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".75" cy=".97" r=".49">
+      <stop offset="0.0000" stop-color="#252528" stop-opacity=".45"/>
+      <stop offset="1.0000" stop-color="#252528" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ice" x1=".62" y1=".12" x2=".35" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.5000" stop-color="#fdfdfd"/>
+      <stop offset="1.0000" stop-color="#e8e9ea"/>
+    </linearGradient>
+    <path id="symbol" d="M21 21H34V45H78V77H65V58H34V77H21Z M40 32H49V39H40Z M54 25H63V39H54Z M68 18H78V39H68Z"/>
+    <path id="stripe" d="M-35 26H135 M-35 76H135"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <g transform="translate(0 2) matrix(1 -.14 0 1 0 7)">
+        <use xlink:href="#stripe" fill="none" stroke="#ffffff" stroke-width="0.65" stroke-dasharray="1.5 1.25" opacity=".15"/>
+        <use xlink:href="#symbol" fill="#000000" y="1.2" opacity=".75" filter="url(#soft)"/>
+        <use xlink:href="#symbol" fill="#000000" y="0.43" opacity=".75" filter="url(#close)"/>
+        <use xlink:href="#symbol" fill="url(#ice)" stroke="url(#ice)" stroke-linejoin="round" stroke-width="1.4"/>
+      </g>
+    </g>
+  </g>
+</svg>

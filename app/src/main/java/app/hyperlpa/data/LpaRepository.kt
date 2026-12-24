@@ -1,6 +1,8 @@
 package app.hyperlpa.data
 
 import android.content.Context
+import android.os.SystemClock
+import androidx.annotation.StringRes
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import app.hyperlpa.BuildConfig
@@ -532,6 +534,7 @@ class LpaRepository(
                 slowProviders.isNotEmpty() &&
                 !preferredSlowReader
             val initialProviders = if (deferSlowProviders) fastProviders else enabledProviders
+            val scanStart = SystemClock.elapsedRealtime()
             val discoveredByProvider = supervisorScope {
                 initialProviders.map { (kind, provider) ->
                     async {
@@ -568,6 +571,7 @@ class LpaRepository(
                     }
                 }
             }
+            logReaderScan(initialProviders.map { it.first }, discoveredEndpoints, scanStart)
             // A manually selected reader remains part of discovery while its live session is
             // usable, even when that provider is omitted from automatic discovery (notably a
             // remote reader when auto-load is disabled). A refresh below still proves whether
@@ -653,6 +657,7 @@ class LpaRepository(
 
             if (deferSlowProviders) {
                 val slowJob = backgroundScope.launch {
+                    val deferredStart = SystemClock.elapsedRealtime()
                     val slowResults = supervisorScope {
                         slowProviders.map { (kind, provider) ->
                             async {
@@ -684,6 +689,7 @@ class LpaRepository(
                                 }
                             }
                         }
+                        logReaderScan(slowProviders.map { it.first }, addedEndpoints, deferredStart)
                         if (addedEndpoints.isEmpty()) return@withLock
                         mutableState.value = mutableState.value.copy(
                             readers = (mutableState.value.readers + addedEndpoints.map(ReaderEndpoint::info))
@@ -1316,7 +1322,7 @@ class LpaRepository(
     }
 
     private suspend fun processNotificationLocked(sequenceNumber: Long) =
-        withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
+        withOperation(LpaOperation.ProcessingNotification(sequenceNumber), activity = R.string.logs_send) {
             prepareNotificationSession()
             val assistant = requireSession().assistant
             val notification = mutableState.value.notifications
@@ -1384,7 +1390,7 @@ class LpaRepository(
     }
 
     private suspend fun deleteNotificationLocked(sequenceNumber: Long) =
-        withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
+        withOperation(LpaOperation.ProcessingNotification(sequenceNumber), activity = R.string.logs_remove) {
             prepareNotificationSession()
             val notification = mutableState.value.notifications
                 .firstOrNull { it.sequenceNumber == sequenceNumber }
@@ -1433,7 +1439,7 @@ class LpaRepository(
     private suspend fun resendNotificationLocked(entry: NotificationHistoryEntry): OperationOutcome {
         val sequenceNumber = entry.sequenceNumber
             ?: throw IllegalStateException(appContext.getString(R.string.failure_notification_resend_unavailable))
-        return withOperation(LpaOperation.ProcessingNotification(sequenceNumber)) {
+        return withOperation(LpaOperation.ProcessingNotification(sequenceNumber), activity = R.string.notification_history_option_resend) {
                 val payload = entry.pendingNotificationPayload
                 if (payload != null) {
                     prepareOperationSession()
@@ -1588,6 +1594,7 @@ class LpaRepository(
     private suspend fun setDefaultSmdpAddressLocked(address: String) =
         withOperation(
             LpaOperation.Refreshing(appContext.getString(R.string.operation_updating_default_smdp)),
+            activity = R.string.euicc_default_smdp_dialog,
         ) {
             prepareMutationSession()
             val normalized = normalizeRspServerAddress(address)
@@ -1607,6 +1614,7 @@ class LpaRepository(
     private suspend fun discoverProfilesLocked(smdsAddress: String? = null) =
         withOperation(
             LpaOperation.Refreshing(appContext.getString(R.string.operation_discovering_profiles)),
+            activity = R.string.euicc_discover_profiles,
         ) {
             prepareOperationSession()
             val cachedAddress = smdsAddress
@@ -1640,6 +1648,7 @@ class LpaRepository(
         return operationMutex.withLock {
             withOperation(
                 LpaOperation.Refreshing(appContext.getString(R.string.operation_disconnecting_reader)),
+                activity = R.string.reader_disconnect,
             ) {
                 clearSelectedReaderLocked()
             }
@@ -1720,7 +1729,6 @@ class LpaRepository(
     ) = withContext(ioDispatcher) {
         beforeLocalHardwareAccess?.invoke()
         val reconnectingSelectedReader = presentedReconnect ?: presentConnectionTarget(endpoint)
-        log(LogLevel.INFO, "Reader", "Connecting to ${endpoint.info.name}")
         var opened: LpaSession? = null
         try {
             opened = LpaSessionFactory.open(endpoint, settings, verboseLoggingEnabled)
@@ -1746,7 +1754,12 @@ class LpaRepository(
                 currentReaderAffinity()?.let(::scheduleInitialEuiccMetadataRefresh)
                 currentReaderAffinity()?.let(::scheduleInitialNotificationRefresh)
             }
-            log(LogLevel.INFO, "Reader", "Connected to ${endpoint.info.name}")
+            // Explicit connections are recorded by withOperation. Include automatic
+            // connections and reconnects too, without storing the reader name or ID.
+            if (mutableState.value.operation !is LpaOperation.Connecting) {
+                log(LogLevel.INFO, appContext.getString(R.string.common_connected),
+                    "${endpoint.info.kind.displayName()}, ${profileCounts()}")
+            }
         } catch (error: Throwable) {
             if (session === opened) session = null
             opened?.close()
@@ -2744,20 +2757,53 @@ class LpaRepository(
         )
     }
 
+    // Each pass has its own result. A retained session isn't a reader found by
+    // this scan, and Bluetooth/network discovery may finish much later.
+    private fun logReaderScan(kinds: List<ReaderKind>, found: List<ReaderEndpoint>, start: Long) {
+        val result = if (found.isEmpty()) appContext.getString(R.string.reader_no_readers_found)
+        else appContext.resources.getQuantityString(R.plurals.reader_diagnostics_found_line, found.size, found.size) +
+            ", ${appContext.getString(R.string.reader_available_now)}: ${found.count { it.info.available }}"
+        val sources = kinds.joinToString { it.displayName() }.takeIf { it.isNotBlank() }
+        log(LogLevel.INFO, appContext.getString(R.string.logs_reader_scan),
+            listOfNotNull(sources, result, elapsedSince(start)).joinToString())
+    }
+
+    private fun elapsedSince(start: Long) =
+        appContext.getString(R.string.logs_elapsed, SystemClock.elapsedRealtime() - start)
+
+    private fun profileCounts(): String {
+        val profiles = mutableState.value.profiles
+        return "${appContext.getString(R.string.nav_profiles)}: ${profiles.size}, " +
+            "${appContext.getString(R.string.profile_enabled)}: ${profiles.count { it.state == ProfileState.ENABLED }}"
+    }
+
+    private fun ReaderKind.displayName() = appContext.getString(readerKindLabel())
+
     private suspend fun withOperation(
         operation: LpaOperation,
         clearFailure: Boolean = true,
+        @StringRes activity: Int = operation.activityTitle(),
         block: suspend () -> Unit,
     ): OperationOutcome {
         mutableState.value = mutableState.value.copy(
             operation = operation,
             failure = if (clearFailure) null else mutableState.value.failure,
         )
-        val operationName = operation.logName()
-        log(LogLevel.INFO, "LPA", "$operationName started")
+        val title = appContext.getString(activity)
+        val start = SystemClock.elapsedRealtime()
         try {
             withContext(ioDispatcher) { block() }
-            log(LogLevel.INFO, "LPA", "$operationName completed")
+            if (operation !is LpaOperation.DiscoveringReaders) {
+                val state = mutableState.value
+                val details = when (activity) {
+                    R.string.logs_read_profiles, R.string.logs_connect -> profileCounts()
+                    R.string.euicc_discover_profiles ->
+                        "${appContext.getString(R.string.euicc_discovered_profiles)}: ${state.discoveredSmdpAddresses.size}"
+                    else -> appContext.getString(R.string.notification_history_status_succeeded)
+                }
+                log(LogLevel.INFO, title,
+                    listOfNotNull(state.selectedReader?.kind?.displayName(), details, elapsedSince(start)).joinToString())
+            }
             return OperationOutcome.Success
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -2765,12 +2811,12 @@ class LpaRepository(
             // Server-provided download errors have been observed to echo request
             // fields. Keep detailed diagnostics volatile in the operation UI, but
             // never copy them into the activity log/support-report pipeline.
-            val logMessage = if (operation is LpaOperation.Downloading) {
-                "The secure profile download session failed"
-            } else {
-                failure.message
+            val logMessage = when {
+                error is OutcomeUnverifiedException -> appContext.getString(R.string.provisioning_error_outcome_unverified)
+                operation is LpaOperation.Downloading -> appContext.getString(R.string.failure_download_session)
+                else -> failure.message
             }
-            log(LogLevel.ERROR, failure.title, logMessage)
+            log(LogLevel.ERROR, title, "$logMessage  ${elapsedSince(start)}")
             mutableState.value = mutableState.value.copy(failure = failure)
             return if (error is OutcomeUnverifiedException) {
                 OperationOutcome.Unverified(failure)
@@ -2869,17 +2915,28 @@ private fun LocalProfileAssistant.switchProfile(
     disableProfile(iccid, refresh)
 }
 
-private fun LpaOperation.logName(): String = when (this) {
-    LpaOperation.Idle -> "LPA operation"
-    is LpaOperation.DiscoveringReaders -> "Reader discovery"
-    is LpaOperation.Connecting -> "Reader connection"
-    is LpaOperation.Refreshing -> "Card refresh"
-    is LpaOperation.Switching -> if (enable) "Profile enable" else "Profile disable"
-    is LpaOperation.Deleting -> "Profile deletion"
-    is LpaOperation.Renaming -> "Profile rename"
-    is LpaOperation.Downloading -> "Profile download"
-    is LpaOperation.ProcessingNotification -> "Notification processing"
-    is LpaOperation.Resetting -> "eUICC memory reset"
+@StringRes
+internal fun ReaderKind.readerKindLabel(): Int = when (this) {
+    ReaderKind.NBRIDGE -> R.string.reader_kind_nbridge
+    ReaderKind.OMAPI -> R.string.reader_kind_omapi
+    ReaderKind.TELEPHONY -> R.string.reader_kind_telephony
+    ReaderKind.USB_CCID -> R.string.reader_kind_usb
+    ReaderKind.BLE -> R.string.reader_kind_bluetooth
+    ReaderKind.REMOTE -> R.string.reader_kind_remote
+}
+
+@StringRes
+internal fun LpaOperation.activityTitle(): Int = when (this) {
+    LpaOperation.Idle -> R.string.logs_title
+    is LpaOperation.DiscoveringReaders -> R.string.logs_reader_scan
+    is LpaOperation.Connecting -> R.string.logs_connect
+    is LpaOperation.Refreshing -> R.string.logs_read_profiles
+    is LpaOperation.Switching -> if (enable) R.string.profile_action_enable else R.string.profile_action_disable
+    is LpaOperation.Deleting -> R.string.profile_delete
+    is LpaOperation.Renaming -> R.string.profile_rename
+    is LpaOperation.Downloading -> R.string.action_download_profile
+    is LpaOperation.ProcessingNotification -> R.string.operation_processing_notification
+    is LpaOperation.Resetting -> R.string.euicc_reset_memory
 }
 
 private fun ReaderKind.enabledBy(settings: AppSettings): Boolean = when (this) {

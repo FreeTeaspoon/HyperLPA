@@ -17,6 +17,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import app.hyperlpa.ui.components.rememberRevealList
+import app.hyperlpa.ui.components.rememberRowReorder
 import app.hyperlpa.ui.components.revealingPreferenceGroup
 import kotlin.math.abs
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
 import app.hyperlpa.data.settings.AppSettings
 import app.hyperlpa.domain.model.ProfileClass
@@ -55,8 +58,10 @@ class TagManagerSearchTest {
         }
 
         compose.onNodeWithText("Work eSIM").assertIsDisplayed()
-        val search = compose.onNodeWithContentDescription("Search tags or profiles")
-        search.performTextInput("holiday")
+        val search = compose.onNode(hasSetTextAction())
+        search.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search tags or profiles").performClick()
+        search.assertIsFocused().performTextInput("holiday")
         compose.onNodeWithText("Travel eSIM").assertIsDisplayed()
         compose.onNodeWithText("Work eSIM").assertDoesNotExist()
         compose.onNodeWithText("Business", substring = true).assertDoesNotExist()
@@ -66,6 +71,13 @@ class TagManagerSearchTest {
         compose.onNodeWithContentDescription("Clear").performClick()
         compose.onNodeWithText("Work eSIM").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear").assertDoesNotExist()
+        search.performTextInput("business")
+        compose.onAllNodesWithText("Business")[0].performClick()
+        search.assertDoesNotExist()
+        compose.onNodeWithText("Work eSIM").assertIsDisplayed()
+        compose.onNodeWithText("Travel eSIM").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.onNodeWithText("Travel eSIM").assertIsDisplayed()
     }
 
     @Test
@@ -123,6 +135,32 @@ class TagManagerSearchTest {
             compose.onNodeWithContentDescription("Clear").performClick()
             compose.mainClock.advanceTimeBy(96)
         }
+    }
+
+    @Test
+    fun retainedTagsSlideOnTheirFirstReorder() {
+        val entries = mutableStateOf(listOf("Work", "Travel"))
+        compose.setContent {
+            HyperLpaTheme(AppSettings(blurEnabled = true)) {
+                val rows = rememberRevealList(entries.value) { it }
+                val reorder = rememberRowReorder(entries.value)
+                val state = rememberLazyListState()
+                LazyColumn(Modifier.size(180.dp), state = state) {
+                    revealingPreferenceGroup(rows, state, "tag", key = { it }, reorder = reorder) {
+                        Box(Modifier.fillMaxWidth().height(60.dp).testTag(it))
+                    }
+                }
+            }
+        }
+        fun top() = compose.onNodeWithTag("Work").getUnclippedBoundsInRoot().top
+        val start = top()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { entries.value = entries.value.reversed() }
+        compose.mainClock.advanceTimeBy(96)
+        val middle = top()
+        compose.mainClock.advanceTimeBy(600)
+        val end = top()
+        assertTrue("tag position: $start, $middle, $end", start < middle && middle < end)
     }
 
     @Test

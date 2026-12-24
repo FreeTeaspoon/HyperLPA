@@ -15,11 +15,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
 import java.io.IOException
 import java.net.URI
 import java.nio.charset.StandardCharsets
@@ -92,11 +94,12 @@ enum class ProfileSort {
     STATE,
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 enum class PhoneFormatStrategy {
     INTERNATIONAL_ONLY,
+    @JsonNames("INTERNATIONAL_AND_ALL")
     INTERNATIONAL_AND_MOBILE,
-    INTERNATIONAL_AND_ALL,
     OFF,
 }
 
@@ -145,6 +148,7 @@ data class AppSettings(
     val showProfileSwitchOnHome: Boolean = true,
     val showReaderSelectorOnHome: Boolean = true,
     val showEidOnHome: Boolean = true,
+    val showStorageBarOnHome: Boolean = true,
     val autoLoadProfiles: Boolean = true,
     val autoLoadRemoteReaders: Boolean = false,
     val enableNBridge: Boolean = true,
@@ -285,6 +289,7 @@ class AppSettingsStore(context: Context) {
     suspend fun setShowProfileSwitchOnHome(value: Boolean) = set(Keys.ShowProfileSwitchOnHome, value)
     suspend fun setShowReaderSelectorOnHome(value: Boolean) = set(Keys.ShowReaderSelectorOnHome, value)
     suspend fun setShowEidOnHome(value: Boolean) = set(Keys.ShowEidOnHome, value)
+    suspend fun setShowStorageBarOnHome(value: Boolean) = set(Keys.ShowStorageBarOnHome, value)
 
     /** Persists all appearance and profile-display preferences in one atomic DataStore edit. */
     suspend fun updateAppearanceAndDisplay(settings: AppSettings) {
@@ -314,6 +319,7 @@ class AppSettingsStore(context: Context) {
             preferences[Keys.ShowProfileSwitchOnHome] = settings.showProfileSwitchOnHome
             preferences[Keys.ShowReaderSelectorOnHome] = settings.showReaderSelectorOnHome
             preferences[Keys.ShowEidOnHome] = settings.showEidOnHome
+            preferences[Keys.ShowStorageBarOnHome] = settings.showStorageBarOnHome
         }
     }
     suspend fun setAutoLoadProfiles(value: Boolean) = set(Keys.AutoLoadProfiles, value)
@@ -472,6 +478,7 @@ class AppSettingsStore(context: Context) {
         this[Keys.ShowProfileSwitchOnHome] = settings.showProfileSwitchOnHome
         this[Keys.ShowReaderSelectorOnHome] = settings.showReaderSelectorOnHome
         this[Keys.ShowEidOnHome] = settings.showEidOnHome
+        this[Keys.ShowStorageBarOnHome] = settings.showStorageBarOnHome
         this[Keys.AutoLoadProfiles] = settings.autoLoadProfiles
         this[Keys.AutoLoadRemoteReaders] = settings.autoLoadRemoteReaders
         this[Keys.EnableNBridge] = settings.enableNBridge
@@ -579,6 +586,7 @@ class AppSettingsStore(context: Context) {
         showProfileSwitchOnHome = preferences[Keys.ShowProfileSwitchOnHome] ?: true,
         showReaderSelectorOnHome = preferences[Keys.ShowReaderSelectorOnHome] ?: true,
         showEidOnHome = preferences[Keys.ShowEidOnHome] ?: true,
+        showStorageBarOnHome = preferences[Keys.ShowStorageBarOnHome] ?: true,
         autoLoadProfiles = preferences[Keys.AutoLoadProfiles] ?: true,
         autoLoadRemoteReaders = preferences[Keys.AutoLoadRemoteReaders] ?: false,
         enableNBridge = preferences[Keys.EnableNBridge] ?: true,
@@ -734,6 +742,7 @@ class AppSettingsStore(context: Context) {
         val ShowProfileSwitchOnHome = booleanPreferencesKey("show_profile_switch_on_home")
         val ShowReaderSelectorOnHome = booleanPreferencesKey("show_reader_selector_on_home")
         val ShowEidOnHome = booleanPreferencesKey("show_eid_on_home")
+        val ShowStorageBarOnHome = booleanPreferencesKey("show_storage_bar_on_home")
         val AutoLoadProfiles = booleanPreferencesKey("auto_load_profiles")
         val AutoLoadRemoteReaders = booleanPreferencesKey("auto_load_remote_readers")
         val EnableNBridge = booleanPreferencesKey("reader_nbridge")

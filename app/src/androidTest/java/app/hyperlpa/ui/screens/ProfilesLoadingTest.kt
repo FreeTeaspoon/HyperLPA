@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import android.graphics.Bitmap
@@ -31,6 +33,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import app.hyperlpa.data.LpaRepositoryState
 import app.hyperlpa.data.settings.AppSettings
@@ -72,6 +75,69 @@ class ProfilesLoadingTest {
             profiles = listOf(profile), euiccInfo = info, initialized = true,
         ),
     )
+
+    @Test
+    fun storageBarSharesEidRowAndCanBeHiddenIndependently() {
+        val state = mutableStateOf(loaded)
+        show({ state.value })
+        val row = compose.onNodeWithText("EID")
+        val originalHeight = row.fetchSemanticsNode().boundsInRoot.height
+        val free = compose.onNodeWithText("160 KiB free", useUnmergedTree = true)
+        val bar = compose.onNodeWithContentDescription(
+            "Estimated profile data, 224 KiB", useUnmergedTree = true,
+        )
+        val partial = compose.onNodeWithContentDescription(
+            "Estimated profile data, 160 KiB", useUnmergedTree = true,
+        )
+        val unmeasured = compose.onNodeWithContentDescription(
+            "Estimated profile data, 64.0 KiB", useUnmergedTree = true,
+        )
+        free.assertDoesNotExist()
+        unmeasured.assertDoesNotExist()
+        val withStorage = loaded.copy(
+            lpa = loaded.lpa.copy(
+                euiccInfo = info.copy(freeNonVolatileMemory = 160 * 1024),
+                profiles = listOf(profile, profile.copy(iccid = "other", name = "Travel")),
+            ),
+            profileSizePredictions = mapOf(profile.iccid to 96L * 1024, "other" to 128L * 1024),
+        )
+        compose.runOnIdle { state.value = withStorage }
+        free.assertIsDisplayed()
+        bar.assertIsDisplayed().assertHeightIsEqualTo(3.dp)
+        val bounds = row.fetchSemanticsNode().boundsInRoot
+        assertEquals(originalHeight, bounds.height, 1f)
+        val eid = compose.onNodeWithText(info.eid, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val indicator = bar.fetchSemanticsNode().boundsInRoot
+        val label = free.fetchSemanticsNode().boundsInRoot
+        assertTrue(eid.bottom <= label.top && label.bottom <= bounds.bottom)
+        assertEquals(eid.left, indicator.left, 1f)
+        assertTrue(indicator.width > indicator.height && indicator.right < label.left)
+        assertEquals(label.center.y, indicator.center.y, 1f)
+
+        compose.runOnIdle {
+            state.value = withStorage.copy(settings = withStorage.settings.copy(showStorageBarOnHome = false))
+        }
+        free.assertDoesNotExist()
+        bar.assertDoesNotExist()
+        compose.onNodeWithText(info.eid, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(originalHeight, row.fetchSemanticsNode().boundsInRoot.height, 1f)
+
+        compose.runOnIdle { state.value = withStorage.copy(searchQuery = "Travel") }
+        bar.assertIsDisplayed()
+        compose.runOnIdle { state.value = withStorage.copy(profileSizePredictions = mapOf("other" to 128L * 1024)) }
+        free.assertIsDisplayed()
+        bar.assertDoesNotExist()
+        partial.assertIsDisplayed()
+        assertEquals(indicator, partial.fetchSemanticsNode().boundsInRoot)
+        assertEquals(originalHeight, row.fetchSemanticsNode().boundsInRoot.height, 1f)
+        compose.runOnIdle { state.value = withStorage.copy(profileSizePredictions = emptyMap()) }
+        free.assertIsDisplayed()
+        unmeasured.assertIsDisplayed()
+        assertEquals(indicator, unmeasured.fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { state.value = loaded }
+        free.assertDoesNotExist()
+        unmeasured.assertDoesNotExist()
+    }
 
     @Test
     fun artworkAndCloudLoadingLeaveBrowsingAndSwitchingEnabled() {

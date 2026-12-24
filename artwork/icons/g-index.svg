@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Index</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#f7f6f2"/>
+      <stop offset="0.5000" stop-color="#eceae7"/>
+      <stop offset="1.0000" stop-color="#d5d3d0"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".88"/>
+      <stop offset="0.6667" stop-color="#f4faff" stop-opacity=".47"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".92"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".26" cy=".18" r=".52">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".87"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".88" cy=".82" r=".49">
+      <stop offset="0.0000" stop-color="#908d8d" stop-opacity=".26"/>
+      <stop offset="1.0000" stop-color="#908d8d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1=".15" y1="0" x2=".86" y2="1">
+      <stop offset="0.0000" stop-color="#5a5a5d"/>
+      <stop offset="0.1429" stop-color="#d8d8da"/>
+      <stop offset="0.2857" stop-color="#ffffff"/>
+      <stop offset="0.4286" stop-color="#bcbcc0"/>
+      <stop offset="0.5714" stop-color="#757578"/>
+      <stop offset="0.7143" stop-color="#f1f1f3"/>
+      <stop offset="0.8571" stop-color="#ffffff"/>
+      <stop offset="1.0000" stop-color="#6b6b70"/>
+    </linearGradient>
+    <rect id="file" x="18" y="17" width="64" height="59" rx="9"/>
+    <clipPath id="clip-file"><use xlink:href="#file"/></clipPath>
+    <rect id="slide" x="16" y="22" width="68" height="53" rx="9"/>
+    <clipPath id="clip-slide"><use xlink:href="#slide"/></clipPath>
+    <linearGradient id="rubber" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#3a3a3d"/>
+      <stop offset="0.5000" stop-color="#171719"/>
+      <stop offset="1.0000" stop-color="#0c0c0d"/>
+    </linearGradient>
+    <linearGradient id="pewter" x1="0" y1=".03" x2=".84" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.2500" stop-color="#f7f7f7"/>
+      <stop offset="0.5000" stop-color="#c4c5c8"/>
+      <stop offset="0.7500" stop-color="#eaeaea"/>
+      <stop offset="1.0000" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="slate" x1=".55" y1=".02" x2=".45" y2=".96">
+      <stop offset="0.0000" stop-color="#525256"/>
+      <stop offset="0.3333" stop-color="#37373c"/>
+      <stop offset="0.6667" stop-color="#222225"/>
+      <stop offset="1.0000" stop-color="#151517"/>
+    </linearGradient>
+    <rect id="plate" x="21" y="26" width="59" height="44" rx="5.6"/>
+    <clipPath id="clip-plate"><use xlink:href="#plate"/></clipPath>
+    <rect id="chip" x="39.5" y="35" width="24" height="22" rx="5"/>
+    <linearGradient id="foil" x1=".07" y1=".16" x2=".95" y2=".93">
+      <stop offset="0.0000" stop-color="#fafafa"/>
+      <stop offset="0.2500" stop-color="#b9b9ba"/>
+      <stop offset="0.5000" stop-color="#747474"/>
+      <stop offset="0.7500" stop-color="#bfbfbf"/>
+      <stop offset="1.0000" stop-color="#e5e5e5"/>
+    </linearGradient>
+    <path id="contacts" d="M47 35V39Q47 42 44 42H39 M56 35V39Q56 42 59 42H64 M47 57V53Q47 50 44 50H39 M56 57V53Q56 50 59 50H64 M46 41V51M57 41V51"/>
+    <circle id="rivet" cx="27" cy="63" r="4.1"/>
+    <circle id="status" cx="44" cy="87" r="1.82"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <rect x="29" y="-25" width="7.1" height="51" fill="#ff77a6"/>
+      <rect x="36" y="-25" width="7.1" height="51" fill="#ff665a"/>
+      <rect x="43" y="-25" width="7.1" height="51" fill="#ffb244"/>
+      <rect x="50" y="-25" width="7.1" height="51" fill="#ffe45d"/>
+      <rect x="57" y="-25" width="7.1" height="51" fill="#b3db54"/>
+      <rect x="64" y="-25" width="7.1" height="51" fill="#31bcf1"/>
+      <g transform="rotate(9 50 49)">
+        <use xlink:href="#file" fill="#262433" y="3.2" opacity=".26" filter="url(#soft)"/>
+        <use xlink:href="#file" fill="#262433" y="1.15" opacity=".26" filter="url(#close)"/>
+        <use xlink:href="#file" fill="#aaa9aa" stroke="#f2f2f3" stroke-width=".7"/>
+      </g>
+      <use xlink:href="#file" fill="#19161c" y="2.3" opacity=".42" filter="url(#soft)"/>
+      <use xlink:href="#file" fill="#19161c" y="0.83" opacity=".42" filter="url(#close)"/>
+      <use xlink:href="#file" fill="url(#rubber)"/>
+      <g clip-path="url(#clip-file)">
+        <use xlink:href="#file" fill="none" stroke="#0a0a0c" stroke-width="1.892" y="-1" opacity=".46" filter="url(#close)"/>
+        <use xlink:href="#file" fill="none" stroke="#ffffff" stroke-width="1.29" y=".75" opacity=".25" filter="url(#close)"/>
+        <use xlink:href="#file" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+        <use xlink:href="#file" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+      </g>
+      <g transform="rotate(-12 50 49)">
+        <use xlink:href="#slide" fill="#060405" y="2.7" opacity=".64" filter="url(#soft)"/>
+        <use xlink:href="#slide" fill="#060405" y="0.97" opacity=".64" filter="url(#close)"/>
+        <use xlink:href="#slide" fill="url(#pewter)" stroke="#a9a8a8" stroke-width=".58" y=".6"/>
+        <use xlink:href="#slide" fill="url(#pewter)"/>
+        <g clip-path="url(#clip-slide)">
+          <use xlink:href="#slide" fill="none" stroke="#666467" stroke-width="2.2" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#slide" fill="none" stroke="#ffffff" stroke-width="1.5" y=".75" opacity=".87" filter="url(#close)"/>
+          <use xlink:href="#slide" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#slide" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#plate" fill="url(#slate)" stroke="#faf9f9" stroke-width=".59"/>
+        <g clip-path="url(#clip-plate)">
+          <use xlink:href="#plate" fill="none" stroke="#030308" stroke-width="2.8" filter="url(#close)" y="1" opacity=".47"/>
+          <path d="M73 19L84 30V44L63 23Z" fill="none" stroke="#efefef" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" opacity=".65"/>
+          <use xlink:href="#chip" fill="url(#foil)" stroke="#17171a" stroke-width=".6"/>
+          <use xlink:href="#contacts" fill="none" stroke="#28282b" stroke-width="1.34"/>
+          <ellipse cx="70.0" cy="59" rx="0.73" ry="0.73" fill="#acacad"/>
+          <ellipse cx="66.8" cy="59" rx="0.73" ry="0.73" fill="#acacad"/>
+          <ellipse cx="63.6" cy="59" rx="0.73" ry="0.73" fill="#acacad"/>
+          <ellipse cx="60.4" cy="59" rx="0.73" ry="0.73" fill="#acacad"/>
+          <path d="M13 18H83L16 55Z" fill="white" opacity=".06"/>
+          <path d="M2 69Q38 52 83 68V78H2Z" fill="#050506" opacity=".38"/>
+        </g>
+        <use xlink:href="#rivet" fill="#000000" y="1" filter="url(#close)"/>
+        <use xlink:href="#rivet" fill="url(#metal)" stroke="#ececee" stroke-width=".45"/>
+      </g>
+      <g transform="translate(0 0)">
+        <use xlink:href="#status" fill="#fffefe" y=".52"/>
+        <use xlink:href="#status" fill="url(#rubber)"/>
+      </g>
+      <g transform="translate(6 0)">
+        <use xlink:href="#status" fill="#fffefe" y=".52"/>
+        <use xlink:href="#status" fill="url(#rubber)"/>
+      </g>
+      <g transform="translate(12 0)">
+        <use xlink:href="#status" fill="#fffefe" y=".52"/>
+        <use xlink:href="#status" fill="url(#rubber)"/>
+      </g>
+    </g>
+  </g>
+</svg>

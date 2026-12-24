@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -56,12 +59,14 @@ class PhoneNotificationInboxScreenTest {
         }
         compose.onNodeWithText("Home message").assertIsDisplayed()
         compose.onNodeWithText("Travel message").assertIsDisplayed()
-        compose.onAllNodesWithText("Messages on", substring = true).assertCountEquals(2)
-        compose.onNodeWithText("Messages on Home phone,", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Offline", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Messages on", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Message actions").assertDoesNotExist()
         compose.onNodeWithText("Unread only").assertDoesNotExist()
-        compose.onNodeWithTag("phone-notification/two/same").assertHasNoClickAction()
+        messageActions("two/same").assertHasClickAction()
         messageActions("two/same").performClick()
+        compose.onNodeWithText("Messages on Home phone", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Offline", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Message actions", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Archive", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Home message").assertDoesNotExist()
         compose.onNodeWithText("Travel message").assertIsDisplayed()
@@ -75,6 +80,67 @@ class PhoneNotificationInboxScreenTest {
         compose.onNodeWithText("Home message").assertIsDisplayed()
         compose.onNodeWithText("Pending eUICC notifications").performClick()
         assertTrue(pendingOpened)
+    }
+
+    @Test fun onlyChangesToTheSelectedTabProduceOneTick() {
+        val ticks = mutableListOf<HapticFeedbackType>()
+        val feedback = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                ticks += hapticFeedbackType
+            }
+        }
+        compose.setContent {
+            InboxTestTheme(AppSettings()) {
+                CompositionLocalProvider(LocalHapticFeedback provides feedback) {
+                    Scaffold { padding ->
+                        PhoneNotificationInboxScreen(emptyMap(), devices, emptyMap(), padding, MiuixScrollBehavior(),
+                            onRefresh = {}, onOpenDevices = {}, onOpenPendingEuicc = {})
+                    }
+                }
+            }
+        }
+        showInbox()
+        compose.runOnIdle { assertTrue(ticks.isEmpty()) }
+        compose.onNodeWithText("Archived", useUnmergedTree = true).performTouchInput { click() }
+        showArchived()
+        compose.runOnIdle { assertEquals(listOf(HapticFeedbackType.TextHandleMove), ticks) }
+        showInbox()
+        compose.runOnIdle { assertEquals(List(2) { HapticFeedbackType.TextHandleMove }, ticks) }
+    }
+
+    @Test fun finalMessageSheetSurvivesRowRemovalUntilBothExitAnimationsFinish() {
+        val message = entry("last", "Final message", now)
+        var history by mutableStateOf(PhoneInboxDevice().snapshot(listOf(message), true, now))
+        compose.setContent {
+            InboxTestTheme(AppSettings()) {
+                Scaffold { padding ->
+                    PhoneNotificationInboxScreen(mapOf("one" to history), devices, emptyMap(), padding, MiuixScrollBehavior(),
+                        onArchive = { _, item, archive -> history = if (archive) history.archive(item) else history.restore(item) },
+                        onRefresh = {}, onOpenDevices = {}, onOpenPendingEuicc = {})
+                }
+            }
+        }
+        fun checkExit(action: String, empty: String) {
+            messageActions("one/last").performClick()
+            val origin = compose.onNodeWithText("Messages on Travel phone", useUnmergedTree = true)
+            origin.assertIsDisplayed()
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithText(action, useUnmergedTree = true).performClick()
+                compose.mainClock.advanceTimeBy(64)
+                compose.onNodeWithTag("phone-notification/one/last").assertDoesNotExist()
+                origin.assertExists()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.onNodeWithText(empty).assertIsDisplayed()
+            origin.assertDoesNotExist()
+        }
+        checkExit("Archive", "No notifications yet")
+        showArchived()
+        checkExit("Restore", "No archived notifications")
+        showInbox()
+        messageActions("one/last").assertIsDisplayed()
     }
 
     @Test fun deviceDropdownFiltersAndLargeHistoryRemainsLazyAndReachesLastEntry() {
@@ -152,6 +218,54 @@ class PhoneNotificationInboxScreenTest {
         compose.onNodeWithText("Travel message").assertIsDisplayed()
     }
 
+    @Test fun sheetKeepsTimeBesideSenderAndCodeClickableBelowSource() {
+        val message = entry("code", "Northbank", now).copy(
+            packageName = "com.google.android.apps.messaging",
+            text = "Your sign-in code is 482913. It expires in 5 minutes.",
+        )
+        var copied = ""
+        compose.setContent {
+            InboxTestTheme(AppSettings()) {
+                Scaffold {
+                    PhoneNotificationActions(message, sourceName = "K90", onCopyCode = { copied = it },
+                        onDismissFinished = {}, onArchive = {}, onDelete = {})
+                }
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val sender = bounds(message.title)
+        val time = bounds(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)))
+        val source = bounds("Messages on K90")
+        val body = bounds(message.text)
+        assertTrue(sender.right < time.left && time.center.y in sender.top..sender.bottom)
+        assertTrue(source.top >= sender.bottom && body.top > source.bottom)
+        assertEquals(sender.left, source.left, 1f)
+        assertTrue(body.left < sender.left && body.bottom < bounds("Copy").top)
+        compose.onNodeWithText(message.text, useUnmergedTree = true).performFirstLinkClick()
+        compose.runOnIdle { assertEquals("482913", copied) }
+    }
+
+    @Test fun localizedCodeCopiesAsciiDigitsWhileFullCopyKeepsTheOriginalMessage() {
+        val message = entry("localized", "Northbank", now).copy(text = "您的验证码是００４３２１，５分钟内有效。")
+        var copied = ""
+        compose.setContent {
+            InboxTestTheme(AppSettings()) {
+                Scaffold {
+                    PhoneNotificationActions(message, onCopyCode = { copied = it }, onDismissFinished = {})
+                }
+            }
+        }
+        compose.onNodeWithText(message.text, useUnmergedTree = true).performFirstLinkClick()
+        compose.runOnIdle { assertEquals("004321", copied) }
+        compose.onNodeWithText("Copy", useUnmergedTree = true).performClick()
+        compose.runOnIdle {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+            assertEquals(message.text, clip?.getItemAt(0)?.text?.toString())
+        }
+    }
+
     @Test fun copyMessageCopiesBodyAsSensitiveWithoutChangingTheList() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val message = entry("copy", "Your verification code", now).copy(text = "Your code is 123456. Do not share it.")
@@ -167,7 +281,7 @@ class PhoneNotificationInboxScreenTest {
         messageActions("one/copy").performClick()
         compose.onNodeWithText("Copy", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Your verification code").assertIsDisplayed()
-        compose.onNodeWithTag("phone-notification/one/copy").assertHasNoClickAction()
+        messageActions("one/copy").assertHasClickAction()
         compose.runOnIdle {
             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
             assertNotNull(clip)
@@ -218,14 +332,15 @@ class PhoneNotificationInboxScreenTest {
             }
         }
         compose.waitUntil(5_000) { consumed }
-        compose.onNodeWithText("Messages on Travel phone").assertIsDisplayed()
+        compose.onNodeWithText("Messages on Travel phone").assertDoesNotExist()
         compose.onAllNodesWithText("Messages", substring = true).assertCountEquals(1)
-        compose.onNodeWithText("Travel phone", substring = true).assertIsDisplayed()
         messageActions("one/target").performClick()
+        compose.onNodeWithText("Travel phone", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Messages on Travel phone", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Restore", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun compactCardKeepsContentAndMenuVisibleAtDoubleTextSize() {
+    @Test fun compactCardKeepsContentAndActionsAccessibleAtDoubleTextSize() {
         checkCompactLayout(LayoutDirection.Ltr)
     }
 
@@ -245,7 +360,10 @@ class PhoneNotificationInboxScreenTest {
                 InboxTestTheme(AppSettings()) {
                     Scaffold {
                         Box(Modifier.width(320.dp)) {
+                            var opened by androidx.compose.runtime.remember { mutableStateOf(false) }
                             PhoneNotificationRow(message, Modifier.testTag("compact-card"),
+                                onCopyCode = {}, onOpen = { opened = true })
+                            if (opened) PhoneNotificationActions(message, onDismissFinished = { opened = false },
                                 sourceName = "The phone with a longer device name",
                                 onCopyCode = {}, onArchive = {}, onDelete = {})
                         }
@@ -256,32 +374,53 @@ class PhoneNotificationInboxScreenTest {
         val card = compose.onNodeWithTag("compact-card").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithText("Delivery update", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val body = compose.onNodeWithText("Ready to collect.", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val origin = compose.onNodeWithText(source, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val menu = compose.onNodeWithContentDescription("Message actions", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText(source, substring = true).assertDoesNotExist()
         assertTrue("Title $title, body $body, card $card", body.top >= title.bottom)
-        assertTrue("Source $origin, body $body", origin.top >= body.bottom)
         if (direction == LayoutDirection.Ltr) assertEquals(title.left, body.left, 1f)
         else assertEquals(title.right, body.right, 1f)
-        for (bounds in listOf(title, body, origin, menu)) {
+        for (bounds in listOf(title, body)) {
             assertTrue(bounds.left >= card.left && bounds.right <= card.right)
             assertTrue(bounds.top >= card.top && bounds.bottom <= card.bottom)
         }
-        compose.onNodeWithContentDescription("Message actions").performClick()
-        compose.onNodeWithText("Copy", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Archive", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Delete", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Delivery update").performClick()
+        val subtitle = compose.onNodeWithText(source, useUnmergedTree = true).assertIsDisplayed()
+        val heading = compose.onNode(hasText("Delivery update") and SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.Heading), useUnmergedTree = true)
+        assertTrue(heading.fetchSemanticsNode().boundsInRoot.bottom < subtitle.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("Copy", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Archive", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Delete", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun archivedTabOnlyShowsApprovedSourcesWithBlurOff() {
+        val message = entry("one", "Archived parcel", now)
+        val saved = PhoneInboxDevice().snapshot(listOf(message), true, now).archive(message)
+        val sources = devices.copy(peers = devices.peers + RemotePeerUi("unknown", "Other", false, false, true))
+        compose.setContent {
+            InboxTestTheme(AppSettings(blurEnabled = false)) {
+                Scaffold { padding ->
+                    PhoneNotificationInboxScreen(mapOf("one" to saved, "unknown" to saved), sources,
+                        emptyMap(), padding, MiuixScrollBehavior(), onRefresh = {}, onOpenDevices = {}, onOpenPendingEuicc = {})
+                }
+            }
+        }
+        showArchived()
+        compose.onAllNodesWithText("Archived parcel").assertCountEquals(1)
+        compose.onNodeWithTag("phone-notification/one/one").assertIsDisplayed()
+        compose.onNodeWithTag("phone-notification/unknown/one").assertDoesNotExist()
+        showInbox()
+        compose.onNodeWithText("Archived parcel").assertDoesNotExist()
     }
 
     private fun messageActions(key: String) = compose.onNode(
-        hasContentDescription("Message actions") and hasAnyAncestor(hasTestTag("phone-notification/$key")))
+        hasClickAction() and hasParent(hasTestTag("phone-notification/$key")),
+    )
 
     private fun showArchived() {
-        compose.onNodeWithText("Show").performClick()
         compose.onNodeWithText("Archived", useUnmergedTree = true).performClick()
     }
 
     private fun showInbox() {
-        compose.onNodeWithText("Show").performClick()
         compose.onNodeWithText("Inbox", useUnmergedTree = true).performClick()
     }
 

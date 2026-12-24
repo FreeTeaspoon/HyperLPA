@@ -83,7 +83,6 @@ import app.hyperlpa.ui.screens.AdvancedSettingsScreen
 import app.hyperlpa.ui.screens.AidManagerScreen
 import app.hyperlpa.ui.screens.AppearanceEditorMotionState
 import app.hyperlpa.ui.screens.AppearanceEditorOverlay
-import app.hyperlpa.ui.screens.AppearanceEditorSurroundColor
 import app.hyperlpa.ui.screens.AppearanceSettingsScreen
 import app.hyperlpa.ui.screens.appearanceEditorSurround
 import app.hyperlpa.ui.screens.appearanceEditorViewport
@@ -211,6 +210,18 @@ fun HyperLpaApp(
 
     val navigationOwner = backStack.lastOrNull() as? AppRoute
 
+    // The root scaffold cannot see the height of a destination's floating button or IME.
+    val detailOwnsSnackbar = when (navigationOwner) {
+        AppRoute.DownloadProfile, AppRoute.BatchDownload, AppRoute.RemoteDevices,
+        is AppRoute.ProfileDownloadResult -> true
+        AppRoute.ConfirmProfileDownload -> state.lpa.pendingProfileDownload != null
+        else -> false
+    }
+    val detailSnackbarHost: @Composable () -> Unit = {
+        if (detailOwnsSnackbar && LocalNavTransitionScope.current.entryKey == navigationOwner) {
+            SnackbarHost(state = snackbarHostState)
+        }
+    }
     val snackbarScope = rememberCoroutineScope()
     val showSnackbar: (String, top.yukonga.miuix.kmp.basic.SnackbarDuration) -> Unit = remember(
         snackbarHostState,
@@ -232,7 +243,7 @@ fun HyperLpaApp(
         isRenderEffectSupported() &&
         isRuntimeShaderSupported()
     ) {
-        rememberLayerBackdrop(backgroundColor = AppearanceEditorSurroundColor)
+        rememberLayerBackdrop()
     } else {
         null
     }
@@ -249,6 +260,7 @@ fun HyperLpaApp(
     }
     CompositionLocalProvider(
         LocalMiuixSnackbar provides showSnackbar,
+        LocalDetailSnackbarHost provides detailSnackbarHost,
         LocalDialogBackdrop provides finishedPage,
         LocalPlainTextMotion provides plainTextMotion,
     ) {
@@ -257,7 +269,7 @@ fun HyperLpaApp(
             modifier = Modifier.fillMaxSize(),
             containerColor = if (onFirstRunIntro) Color.Black else navSurface,
             snackbarHost = {
-                if (backStack.lastOrNull() != AppRoute.Shell) {
+                if (navigationOwner != AppRoute.Shell && !detailOwnsSnackbar) {
                     SnackbarHost(state = snackbarHostState)
                 }
             },
@@ -266,10 +278,9 @@ fun HyperLpaApp(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .then(if (editorBackdrop != null) Modifier.layerBackdrop(editorBackdrop) else Modifier)
                     .appearanceEditorSurround(
                         active = appearanceEditor.visible,
-                        motion = editorMotion,
+                        previewBackdrop = editorBackdrop,
                     ),
             ) {
             Box(
@@ -554,10 +565,20 @@ fun HyperLpaApp(
                 )
             }
             entry<AppRoute.RemoteDevices>(swipeDismiss = swipeBackDirection) {
-                app.hyperlpa.ui.screens.RemoteDevicesScreen(
-                    viewModel.remoteDevices, { viewModel.navigateBack(AppRoute.RemoteDevices) },
-                    onOpenDevice = { viewModel.navigate(AppRoute.PhoneNotificationHistory(it), AppRoute.RemoteDevices) },
-                    onOpenPhoneNotifications = { viewModel.navigate(AppRoute.PhoneNotificationSettings, AppRoute.RemoteDevices) },
+                Os4MenuHost(active = backStack.lastOrNull() == AppRoute.RemoteDevices) {
+                    app.hyperlpa.ui.screens.RemoteDevicesScreen(
+                        viewModel.remoteDevices, { viewModel.navigateBack(AppRoute.RemoteDevices) },
+                        onOpenDevice = { viewModel.navigate(AppRoute.PhoneNotificationHistory(it), AppRoute.RemoteDevices) },
+                        onOpenPhoneNotifications = { viewModel.navigate(AppRoute.PhoneNotificationSettings, AppRoute.RemoteDevices) },
+                        onScanPairingCode = { viewModel.navigate(AppRoute.ScanPairingCode, AppRoute.RemoteDevices) },
+                    )
+                }
+            }
+            entry<AppRoute.ScanPairingCode>(swipeDismiss = swipeBackDirection) {
+                app.hyperlpa.ui.screens.ScanPairingCodeScreen(
+                    active = backStack.lastOrNull() == AppRoute.ScanPairingCode,
+                    onBack = { viewModel.navigateBack(AppRoute.ScanPairingCode) },
+                    onPair = { viewModel.remoteDevices.pair(it) },
                 )
             }
             entry<AppRoute.PhoneInboxSettings>(swipeDismiss = swipeBackDirection) {
@@ -855,7 +876,7 @@ private fun MainShell(
     rootTabBack: RootTabBackState,
 ) {
     val inbox by viewModel.remoteDevices.phoneInbox.collectAsStateWithLifecycle()
-    val arrivalCount = remember(inbox) { inbox.values.sumOf { history -> history.entries.count(history::isNew) } }
+    val arrivalCount = remember(inbox) { inbox.values.sumOf { history -> history.messages.count(history::isNew) } }
     val currentArrivalCount = rememberUpdatedState(arrivalCount)
     val arrivalDescription = stringResource(app.hyperlpa.R.string.phone_inbox_new_arrivals)
     val inboxBadge: @Composable () -> Unit = remember(arrivalDescription) {

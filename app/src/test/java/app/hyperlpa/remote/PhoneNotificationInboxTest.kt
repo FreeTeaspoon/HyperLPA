@@ -1,9 +1,61 @@
 package app.hyperlpa.remote
 
+import android.app.Notification
 import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneNotificationInboxTest {
+    @Test fun ignoresBookkeepingWithoutDroppingIncomingMessages() {
+        assertTrue(isServicePost(Notification.FLAG_GROUP_SUMMARY, Notification.CATEGORY_MESSAGE))
+        assertTrue(isServicePost(Notification.FLAG_FOREGROUND_SERVICE, null))
+        assertTrue(isServicePost(0, Notification.CATEGORY_SERVICE))
+        assertTrue(isServicePost(0, Notification.CATEGORY_PROGRESS))
+        assertFalse(isServicePost(Notification.FLAG_FOREGROUND_SERVICE, Notification.CATEGORY_MESSAGE))
+        assertFalse(isServicePost(0, null))
+    }
+
+    @Test fun legacyBackgroundNoticesStayOutOfMessagesAndArrivals() {
+        val notice = entry(text = "“Messages” is doing work in the background.")
+        val heading = notice.copy(id = "heading", title = "Messages is doing work in the background", text = "")
+        val real = entry("real", "Messages is doing work in the background. Can you check?")
+        val sender = notice.copy(id = "sender", title = "Alex")
+        val previous = PhoneInboxDevice().snapshot(emptyList(), true, now)
+        val next = previous.snapshot(listOf(notice, heading, real, sender), true, now)
+        assertEquals(listOf("real", "sender"), next.messages.map { it.id })
+        assertEquals(next.messages, previous.arrivals(next))
+        assertEquals(4, next.entries.size)
+    }
+
+    @Test fun runningNoticesAreExcludedFromInboxArchiveAndAlertsButKeepActualSms() {
+        val notice = entry("status", "Messaging is running").copy(title = "Messaging")
+        val system = notice.copy(id = "system", title = "“Messaging” is running in the background.",
+            text = "Tap for more information.", appLabel = "Android System")
+        val legacy = notice.copy(id = "legacy", title = "MESSAGING IS RUNNING", text = "", appLabel = "")
+        val sender = notice.copy(id = "sender", title = "Alex")
+        val update = notice.copy(id = "update", text = "Messaging is running again. Code 123456")
+        val unrelated = notice.copy(id = "unrelated", text = "Alex is running")
+        val previous = PhoneInboxDevice().snapshot(emptyList(), true, now)
+        val next = previous.snapshot(listOf(notice, system, legacy, sender, update, unrelated), true, now)
+        assertEquals(listOf("sender", "update", "unrelated"), next.messages.map { it.id })
+        assertEquals(next.messages, next.archive(notice).messages)
+        assertEquals(next.messages, previous.arrivals(next))
+    }
+
+    @Test fun legacyRunningNoticeWithStopPromptIsHiddenWithoutRemovingAnSms() {
+        val prompt = "Tap for more information or to stop the app."
+        val status = entry("status", prompt).copy(title = "Messaging is running", appLabel = "Messaging")
+        val legacy = status.copy(id = "legacy", appLabel = "")
+        val sms = status.copy(id = "sms", title = "Alex")
+        val other = status.copy(id = "other", text = "Tap for more information about delivery.")
+        val cached = PhoneInboxDevice().snapshot(listOf(status, legacy, sms, other), true, now)
+        val restored = DeviceJson.decodeFromString(PhoneInboxDevice.serializer(),
+            DeviceJson.encodeToString(PhoneInboxDevice.serializer(), cached))
+        assertEquals(listOf("sms", "other"), restored.messages.map { it.id })
+        val empty = PhoneInboxDevice().snapshot(emptyList(), true, now)
+        assertEquals(restored.messages, empty.arrivals(restored))
+        assertTrue(status.copy(title = "Messaging is still running").isBackgroundNotice())
+    }
+
     @Test fun onlyApprovedPhonePeersCanHostNotifications() {
         val phone = PairedDevice("phone", "Phone", "pair", "secret", approved = true)
         assertTrue(phone.canHostPhoneNotifications())

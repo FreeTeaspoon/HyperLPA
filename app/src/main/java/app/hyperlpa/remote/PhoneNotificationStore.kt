@@ -55,6 +55,8 @@ internal class PhoneNotificationStore(context: Context) {
         return resolved
     }
 
+    fun messages() = list().filterNot { it.isBackgroundNotice() }
+
     @Synchronized
     fun list(): List<PhoneNotificationEntry> {
         val now = System.currentTimeMillis()

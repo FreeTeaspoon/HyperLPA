@@ -72,9 +72,9 @@ internal class PhoneNotificationAlerts(private val context: Context) {
 
     fun reconcile(inbox: Map<String, PhoneInboxDevice>) {
         val newTags = inbox.flatMap { (id, history) ->
-            history.entries.filter(history::isNew).map { tag(id, it.id) }
+            history.messages.filter(history::isNew).map { tag(id, it.id) }
         }.toSet()
-        val groups = inbox.filterValues { history -> history.entries.any(history::isNew) }.keys.map(::group).toSet()
+        val groups = inbox.filterValues { history -> history.messages.any(history::isNew) }.keys.map(::group).toSet()
         manager.activeNotifications.filter { notification ->
             val tag = notification.tag.orEmpty()
             tag.startsWith(Prefix) && tag !in newTags && tag !in groups

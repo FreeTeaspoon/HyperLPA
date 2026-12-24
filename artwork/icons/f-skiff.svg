@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 100 100">
+  <title>HyperLPA · Skiff</title>
+  <defs>
+    <path id="tileShape" d="M50 0 C73 0 84 0 92 8 S100 27 100 50 S100 84 92 92 S73 100 50 100 S16 100 8 92 S0 73 0 50 S0 16 8 8 S27 0 50 0Z"/>
+    <clipPath id="tile"><use xlink:href="#tileShape"/></clipPath>
+    <linearGradient id="base" x1=".4" y1=".16" x2=".61" y2=".85">
+      <stop offset="0.0000" stop-color="#ff9366"/>
+      <stop offset="0.5000" stop-color="#ff5a42"/>
+      <stop offset="1.0000" stop-color="#ff3343"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".4" y1="0" x2=".6" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff" stop-opacity=".98"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".49"/>
+      <stop offset="0.6667" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.3333" stop-color="#ffffff" stop-opacity=".88"/>
+      <stop offset="0.6667" stop-color="#f4faff" stop-opacity=".47"/>
+      <stop offset="1.0000" stop-color="#ffffff" stop-opacity=".92"/>
+    </linearGradient>
+    <filter id="fine" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".44"/></filter>
+    <filter id="close" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3.3"/></filter>
+    <radialGradient id="light0" cx=".09" cy=".06" r=".55">
+      <stop offset="0.0000" stop-color="#ffd888" stop-opacity=".84"/>
+      <stop offset="1.0000" stop-color="#ffd888" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1" cx=".76" cy=".82" r=".52">
+      <stop offset="0.0000" stop-color="#ff546d" stop-opacity=".9"/>
+      <stop offset="1.0000" stop-color="#ff546d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="snow" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#fffdf8"/>
+      <stop offset="0.5000" stop-color="#ffffff"/>
+      <stop offset="1.0000" stop-color="#ffe8de"/>
+    </linearGradient>
+    <linearGradient id="seal" x1=".18" y1=".02" x2=".71" y2=".86">
+      <stop offset="0.0000" stop-color="#333242"/>
+      <stop offset="0.5000" stop-color="#191a27"/>
+      <stop offset="1.0000" stop-color="#0c0d19"/>
+    </linearGradient>
+    <path id="hood" d="M11 134L10 107C9 78 20 39 47 36C81 32 92 70 86 110L84 134Z"/>
+    <clipPath id="clip-hood"><use xlink:href="#hood"/></clipPath>
+    <path id="face" d="M21 79C20 63 29 51 39 51C46 51 50 59 55 53C63 46 81 51 80 72C79 85 75 86 75 106V127H16V98Z"/>
+    <path id="bill" d="M43 72Q49 68 55 72Q57 74 54 76L50 78Q49 79 47 78L43 76Q40 74 43 72Z"/>
+    <linearGradient id="orange" x1=".35" y1="0" x2=".64" y2="1">
+      <stop offset="0.0000" stop-color="#ffcf1d"/>
+      <stop offset="0.5000" stop-color="#ff921d"/>
+      <stop offset="1.0000" stop-color="#fd5f18"/>
+    </linearGradient>
+    <circle id="eye" cx="35" cy="67" r="4"/>
+    <path id="fin" d="M18 84Q-1 78 4 49C7 43 10 43 14 51L24 72Z"/>
+    <clipPath id="clip-fin"><use xlink:href="#fin"/></clipPath>
+    <path id="chip" d="M57 19Q57 13 63 13H76Q78 13 80 15L85 20Q87 22 87 25V39Q87 45 81 45H63Q57 45 57 39Z"/>
+    <clipPath id="clip-chip"><use xlink:href="#chip"/></clipPath>
+    <rect id="gold" x="62.5" y="22" width="19" height="17.5" rx="3.2"/>
+    <linearGradient id="golden" x1=".27" y1="0" x2=".63" y2="1">
+      <stop offset="0.0000" stop-color="#fff4af"/>
+      <stop offset="0.5000" stop-color="#ffc455"/>
+      <stop offset="1.0000" stop-color="#ff9219"/>
+    </linearGradient>
+    <path id="pins" d="M69 22V26Q69 28 67 28H62 M75 22V26Q75 28 77 28H82 M69 40V36Q69 34 67 34H62 M75 40V36Q75 34 77 34H82 M68 28V34M76 28V34"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <g id="background">
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#base)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light0)"/>
+      <rect x="-25" y="-25" width="150" height="150" fill="url(#light1)"/>
+    </g>
+    <g id="edgeLight">
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="2.6" opacity=".48" filter="url(#close)"/>
+      <use xlink:href="#tileShape" fill="none" stroke="url(#edge)" stroke-width="0.68"/>
+    </g>
+    <g id="foreground">
+      <g transform="translate(-8 2.6) rotate(14 72 29)">
+        <use xlink:href="#chip" fill="#c63921" y="2.4" opacity=".56" filter="url(#soft)"/>
+        <use xlink:href="#chip" fill="#c63921" y="0.86" opacity=".56" filter="url(#close)"/>
+        <use xlink:href="#chip" fill="url(#snow)"/>
+        <g clip-path="url(#clip-chip)">
+          <use xlink:href="#chip" fill="none" stroke="#e1aa84" stroke-width="1.848" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#chip" fill="none" stroke="#ffffff" stroke-width="1.26" y=".75" opacity=".87" filter="url(#close)"/>
+          <use xlink:href="#chip" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#chip" fill="none" stroke="url(#shine)" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#gold" fill="url(#golden)" stroke="#cf7f21" stroke-width=".54"/>
+        <use xlink:href="#pins" fill="none" stroke="#c06e13" stroke-width="0.76"/>
+      </g>
+      <g transform="translate(-2 1) rotate(-17 49 72)">
+        <use xlink:href="#fin" fill="none" stroke="#ffffff" stroke-width="3.75"/>
+        <use xlink:href="#fin" fill="url(#seal)"/>
+        <g clip-path="url(#clip-fin)">
+          <use xlink:href="#fin" fill="none" stroke="#111123" stroke-width="2.024" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#fin" fill="none" stroke="#ffffff" stroke-width="1.38" y=".75" opacity=".33" filter="url(#close)"/>
+          <use xlink:href="#fin" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#fin" fill="none" stroke="#161423" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#hood" fill="none" stroke="#ffffff" stroke-width="4"/>
+        <use xlink:href="#hood" fill="url(#seal)"/>
+        <g clip-path="url(#clip-hood)">
+          <use xlink:href="#hood" fill="none" stroke="#09091f" stroke-width="2.464" y="-1" opacity=".46" filter="url(#close)"/>
+          <use xlink:href="#hood" fill="none" stroke="#ffffff" stroke-width="1.68" y=".75" opacity=".26" filter="url(#close)"/>
+          <use xlink:href="#hood" fill="none" stroke="#ffffff" stroke-width="1.1" opacity=".71" filter="url(#fine)"/>
+          <use xlink:href="#hood" fill="none" stroke="#141420" stroke-width="0.8"/>
+        </g>
+        <use xlink:href="#face" fill="url(#snow)"/>
+        <use xlink:href="#eye" fill="#16151b"/>
+        <use xlink:href="#eye" fill="#16151b" x="28"/>
+        <use xlink:href="#bill" fill="url(#orange)"/>
+        <ellipse cx="28" cy="74" rx="4.4" ry="2.25" fill="#ffb9a7"/>
+        <ellipse cx="70" cy="74" rx="4.4" ry="2.25" fill="#ffb9a7"/>
+      </g>
+    </g>
+  </g>
+</svg>

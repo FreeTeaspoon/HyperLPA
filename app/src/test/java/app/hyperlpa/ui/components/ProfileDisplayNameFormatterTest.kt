@@ -98,16 +98,16 @@ class ProfileDisplayNameFormatterTest {
     }
 
     @Test
-    fun allNumbersStrategyFormatsNationalFixedLine() {
+    fun mobileStrategyLeavesNationalFixedLineUntouched() {
         val result = formatProfileDisplayName(
             rawName = "Office 02 5550 1234",
-            strategy = PhoneFormatStrategy.INTERNATIONAL_AND_ALL,
+            strategy = PhoneFormatStrategy.INTERNATIONAL_AND_MOBILE,
             mcc = "505",
         )
 
-        assertEquals("Office +61 2 5550 1234", result.fullText)
-        assertEquals("Office", result.nameText)
-        assertEquals("+61 2 5550 1234", result.phoneText)
+        assertEquals("Office 02 5550 1234", result.fullText)
+        assertEquals(result.fullText, result.nameText)
+        assertFalse(result.hasPhoneNumber)
     }
 
     @Test

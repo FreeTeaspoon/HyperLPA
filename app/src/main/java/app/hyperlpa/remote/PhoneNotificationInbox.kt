@@ -20,6 +20,11 @@ internal data class PhoneInboxDevice(
         entries.associate { it.id to it.inboxVersion() }
     }
 
+    @kotlinx.serialization.Transient
+    val messages: List<PhoneNotificationEntry> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        entries.filterNot { it.isBackgroundNotice() }
+    }
+
     fun isArchived(entry: PhoneNotificationEntry): Boolean =
         dispositions[entry.id]?.let { it.state == PhoneInboxMessageState.ARCHIVED && it.version == entry.inboxVersion() } == true
 
@@ -66,7 +71,7 @@ internal data class PhoneInboxDevice(
     fun arrivals(next: PhoneInboxDevice): List<PhoneNotificationEntry> {
         if (!loaded || !next.available) return emptyList()
         val previous = seenVersions.ifEmpty { versions }
-        return next.entries.filter { !next.isArchived(it) && previous[it.id] != it.inboxVersion() }
+        return next.messages.filter { !next.isArchived(it) && previous[it.id] != it.inboxVersion() }
     }
 }
 

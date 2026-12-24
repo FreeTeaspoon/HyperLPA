@@ -60,9 +60,10 @@ an APK, Git, or public logs.
 2. Open **Settings → Remote devices**, enter the same relay origin and enrollment
    key, and give each phone a distinct name.
 3. Enable **Remote access** on each phone. This starts a foreground service.
-4. On one phone, create and copy a pairing code. Transfer it privately to the other
-   phone and paste it into its pairing field. Codes expire after ten minutes and
-   are consumed by the first pairing request.
+4. On one phone, choose **Create pairing code**. On the other, choose **Add device**
+   and scan the QR code. Alternatively, copy the pairing code, transfer it privately
+   and choose **Enter pairing code** to paste it. The first phone can show the same
+   code again until it expires after ten minutes or receives a pairing request.
 5. Approve the incoming request on the phone that created the code. Approval gives
    both phones control of each other's compatible readers. Pair other devices
    separately; pairing does not transitively authorize an entire group.
@@ -101,9 +102,10 @@ SM-DP+ settings, SM-DS discovery, and confirmed memory reset. Batch downloads us
 the selected remote reader. App settings, backups, and Android permissions stay
 on each phone.
 
-Phone notification sharing is a separate option. On the source phone, grant
-notification access, turn on sharing, choose apps, and approve each paired viewer
-in **Settings → Remote devices**. The source keeps up to 150 entries for seven days
+On the source phone, open **Settings → Remote devices → Phone notifications**.
+Turn on sharing and grant notification access. Select the paired devices under
+**Share with** and choose which apps to include under **Apps**.
+The source keeps up to 150 entries for seven days
 in encrypted local storage. Viewers receive temporary encrypted snapshots and can
 ask the source to delete entries. Android may redact sensitive notifications.
 There is no cloud archive or offline browser history.
@@ -121,8 +123,9 @@ Remote access is opt-in. Turning it off stops the connection and cancels an
 outstanding download preview. A card operation already accepted can finish.
 Removing a peer revokes future commands and discards its pairing key. If the
 other phone is offline, remove the pairing there too before pairing again.
-Removing the relay unregisters this phone and discards its local relay settings;
-resolve outstanding operations first.
+Resolve outstanding operations before choosing **More options → Remove relay**
+in **Remote devices**. This unregisters the phone and removes its local relay
+settings and pairings.
 
 ## Privacy and operation recovery
 

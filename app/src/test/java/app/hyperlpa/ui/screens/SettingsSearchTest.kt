@@ -141,5 +141,6 @@ class SettingsSearchTest {
         assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.CARDS, index.getValue("profile-phone-format").editorSheet)
         assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.PAGE, index.getValue("profile-layout").editorSheet)
         assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.PAGE, index.getValue("profile-reader-selector").editorSheet)
+        assertEquals(app.hyperlpa.ui.AppearanceEditorSheet.PAGE, index.getValue("profile-storage-bar").editorSheet)
     }
 }

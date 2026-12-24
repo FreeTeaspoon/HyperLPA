@@ -2,12 +2,14 @@ package app.hyperlpa.remote
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,6 +20,21 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+
+/** A failed handshake should retry. Only cancellation of the connection job should stop retries. */
+internal suspend fun awaitRelayReady(
+    ready: Deferred<Unit>,
+    closed: Deferred<Unit>,
+    timeoutMillis: Long = 30_000,
+) {
+    val connected = withTimeoutOrNull(timeoutMillis) {
+        select<Boolean> {
+            closed.onAwait { false }
+            ready.onAwait { true }
+        }
+    }
+    check(connected == true) { "Relay closed or timed out before ready" }
+}
 
 /** TLS authenticates the relay; DeviceCrypto separately authenticates paired devices. */
 internal class RelayConnection(
@@ -121,12 +138,12 @@ internal class RelayConnection(
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); closed.complete(Unit) }
                         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { closed.complete(Unit) }
-                        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { ready.completeExceptionally(t); closed.complete(Unit) }
+                        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { closed.complete(Unit) }
                     })
                     ownedSocket = ws
                     if (owner != generation) { ws.cancel(); return@launch }
                     socket = ws
-                    withTimeout(30_000) { ready.await() }
+                    awaitRelayReady(ready, closed)
                     failures = 0
                     onConnection(true)
                     closed.await()
